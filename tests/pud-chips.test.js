@@ -116,3 +116,32 @@ test('с другим API полоска прячется', () => {
   assert.equal(document.getElementById(BAR_ID).hidden, true);
   undo();
 });
+
+test('регексы: читаются из списка расширения Regex, стоят на полоске отдельной группой и переключаются родной галочкой', async () => {
+  const { document } = tavern();
+  document.body.insertAdjacentHTML('beforeend', `<div id="regex_container"><input type="checkbox" id="regex_preset_toggle">
+    <div id="saved_preset_scripts"><div id="r1"><span class="regex_script_name">Скрыть блок</span><input type="checkbox" class="disable_regex"></div></div>
+    <div id="saved_regex_scripts"><div id="r2"><span class="regex_script_name">Кавычки</span><input type="checkbox" class="disable_regex" checked></div></div></div>`);
+  let inputs = 0;
+  document.querySelector('#r1 .disable_regex').addEventListener('input', () => { inputs++; });
+  const settings = migrateSettings({ chips: { 'NoriMyn::p1': [{ id: 'think', label: '' }] } });
+  const hub = { addTab: () => { const pane = document.createElement('section'); document.body.append(pane); return { pane, remove: () => pane.remove() }; }, open() {} };
+  const undo = startChips(document, { context, settings, save() {}, hub });
+  assert.equal(document.querySelectorAll('.pud-tg-rx').length, 2);
+  document.querySelector('.pud-tg[data-id="r1"] .pud-tg-pin').click();
+  document.querySelector('.pud-tg[data-id="r2"] .pud-tg-pin').click();
+  assert.deepEqual(settings.regexChips['NoriMyn::p1'].map(chip => chip.id), ['r1', 'r2']);
+  assert.deepEqual(settings.chips['NoriMyn::p1'].map(chip => chip.id), ['think'], 'тогглы отдельно');
+  const bar = document.getElementById(BAR_ID);
+  assert.deepEqual([...bar.children].map(node => node.dataset.id ?? node.textContent.trim()), ['think', 'регексы', 'r1', 'r2', '']);
+  const first = () => bar.querySelector('.pud-chip-rx[data-id="r1"]');
+  assert.ok(first().classList.contains('on'));
+  assert.ok(first().classList.contains('blocked'), 'набор пресета не разрешён');
+  assert.ok(!bar.querySelector('.pud-chip-rx[data-id="r2"]').classList.contains('on'));
+  first().click();
+  await frame();
+  assert.equal(inputs, 1, 'таверна узнала о переключении');
+  assert.equal(document.querySelector('#r1 .disable_regex').checked, true);
+  assert.ok(!first().classList.contains('on'));
+  undo();
+});

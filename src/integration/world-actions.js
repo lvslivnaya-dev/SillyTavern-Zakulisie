@@ -22,6 +22,24 @@ export function createReminders() {
 }
 
 /**
+ * A hand-set day or time is only a fact in the prompt, and the model keeps narrating the old moment.
+ * So the next reply gets one line telling it the time has moved (nothing when the clock was empty: that is just the start).
+ */
+export function clockJumpReminder(before, payload) {
+  const day0 = Number(before?.day) || 0;
+  const t0 = parseTime(before?.time);
+  if (!day0 && t0 == null) return '';
+  const day1 = payload.day != null && Number.isFinite(payload.day) ? payload.day : day0;
+  const t1 = payload.time != null ? parseTime(payload.time) : t0;
+  if (day1 === day0 && (t1 == null || t1 === t0)) return '';
+  const now = [day1 ? `day ${day1}` : '', t1 != null ? `${String(Math.floor(t1 / 60)).padStart(2, '0')}:${String(t1 % 60).padStart(2, '0')}` : ''].filter(Boolean).join(', ');
+  const minutes = (day0 && day1 ? (day1 - day0) * 1440 : 0) + (t0 != null && t1 != null ? t1 - t0 : 0);
+  if (minutes < 0 || (!minutes && day1 === day0)) return `The author set the story clock to ${now}: treat it as the present moment.`;
+  const gap = minutes >= 1440 ? `${Math.floor(minutes / 1440)} d${minutes % 1440 >= 60 ? ` ${Math.floor((minutes % 1440) / 60)} h` : ''}` : minutes >= 60 ? `${Math.floor(minutes / 60)} h` : minutes ? `${minutes} min` : '';
+  return `The author moved the story clock${gap ? ` forward by ${gap}` : ''}: now ${now}. Time has passed since the last post: open this reply at that moment with a clean break, showing what changed (light, place, what each is doing); no recap.`;
+}
+
+/**
  * deps: { getState(), commitOperations(ops), chat(), saveChat(), markerKey, input(title, text, value) → string|null,
  *         swipe(messageIndex), editMessage(messageIndex), reminders, openStudio(tab, options), refresh() }
  */
@@ -59,6 +77,8 @@ export function createWorldCallbacks(deps) {
       if (flashback != null) payload.flashback = Boolean(flashback);
       if (mode != null) payload.mode = String(mode);
       if (!Object.keys(payload).length) return null;
+      const reminder = clockJumpReminder(getState().world?.clock, payload);
+      if (reminder) deps.reminders?.add(reminder);
       return run('clock.set', payload, mode != null && Object.keys(payload).length === 1 ? 'Тип сцены задан вручную' : 'Ручная правка времени');
     },
     /** Weather by hand: { kind, temp, text, lock }, or { clear: true } to hand it back to the forecast. */
@@ -103,7 +123,9 @@ export function createWorldCallbacks(deps) {
     onSetOutfit: ({ entityId, outfit, locked, keepCards = false }) => {
       requireCharacter(entityId);
       // Words alone mean "changed into something else" (the cards come off); keepCards keeps them on.
-      const cardIds = keepCards ? getState().world?.wardrobe?.[entityId]?.cardIds : undefined;
+      const worn = getState().world?.wardrobe?.[entityId]?.cardIds;
+      // new clothes told in words take the cards off, but not the tattoos and the manicure
+      const cardIds = keepCards ? worn : outfit != null && deps.lastingCards ? deps.lastingCards(worn) : undefined;
       return run('wardrobe.set', { entityId, ...(outfit != null ? { outfit } : {}), ...(cardIds?.length ? { cardIds } : {}), ...(locked != null ? { locked: Boolean(locked) } : {}) },
         outfit != null ? `Одежда ${nameOf(entityId)}: ${String(outfit).slice(0, 80)}` : `${locked ? 'Закреплено' : 'Откреплено'}: одежда ${nameOf(entityId)}`);
     },
@@ -162,11 +184,13 @@ export function createWorldCallbacks(deps) {
 
     // ---- Quests (Мир → Квесты) ------------------------------------------------
     /** dueIn: days from today (the story day), dueDay: the day itself; reward/penalty: { text, shifts }. */
-    onAddQuest: ({ name, text = '', steps = [], secret = false, knownByIds = [], participantIds = [], dueDay = 0, dueIn = 0, reward, penalty }) => {
+    onAddQuest: ({ name, text = '', steps = [], secret = false, knownByIds = [], participantIds = [], fromDay = 0, dueDay = 0, dueIn = 0, reward, penalty }) => {
       if (!String(name ?? '').trim()) throw new Error('Назовите квест.');
       const today = getState().world?.clock?.day || 0;
       const due = Number(dueDay) || (Number(dueIn) > 0 && today ? today + Math.round(Number(dueIn)) : 0);
-      return run('quest.add', { item: { id: questId(), name, text, steps, secret, knownByIds, participantIds, ...(due ? { dueDay: due } : {}), ...(reward ? { reward } : {}), ...(penalty ? { penalty } : {}) } }, `Новый квест: ${name}`);
+      const id = questId();
+      // the answer is the new quest's ID (the editor sends its first step, the calendar links its event to it)
+      return Promise.resolve(run('quest.add', { item: { id, name, text, steps, secret, knownByIds, participantIds, ...(Number(fromDay) > 0 ? { fromDay: Number(fromDay) } : {}), ...(due ? { dueDay: due } : {}), ...(reward ? { reward } : {}), ...(penalty ? { penalty } : {}) } }, `Новый квест: ${name}`)).then(() => id);
     },
     onUpdateQuest: ({ questId: id, changes }) => run('quest.update', { questId: id, changes }, 'Ручная правка квеста'),
     onQuestStep: ({ questId: id, stepId, done }) => run('quest.step', { questId: id, stepId, done }, 'Шаг квеста отмечен'),
@@ -235,11 +259,13 @@ export function createWorldCallbacks(deps) {
       const slip = slipOf(messageIndex, slipIndex);
       const state = getState();
       const who = slip.entityId ? nameOf(slip.entityId) : '';
-      const truth = slip.kind === 'outfit' ? `${who} is still wearing: ${state.world?.wardrobe?.[slip.entityId]?.outfit ?? '(as recorded)'}`
+      const truth = slip.kind === 'persona' ? 'never write the words, thoughts, feelings or actions of {{user}}: they are the player\'s alone'
+        : slip.kind === 'outfit' ? `${who} is still wearing: ${state.world?.wardrobe?.[slip.entityId]?.outfit ?? '(as recorded)'}`
         : slip.kind === 'time' ? `the time is still ${state.world?.clock?.time || 'as recorded'}`
           : slip.kind === 'place' ? `the scene is still at ${state.knowledge?.scene?.location || 'the recorded place'}`
             : slip.kind === 'looks' ? `${who}'s lasting looks are: ${(state.world?.wardrobe?.[slip.entityId]?.features ?? []).map(feature => feature.text).join('; ') || 'as recorded'}`
-            : `${who ? `${who}: ` : ''}${slip.note || 'the item is not where the last reply put it'}`;
+            : slip.kind === 'world' ? 'this cannot happen in this world, keep to its rules'
+              : `${who ? `${who}: ` : ''}${slip.note || 'the item is not where the last reply put it'}`;
       deps.reminders.add(`correction of the last reply ("${slip.quote}"): ${truth}${slip.note ? ` — ${slip.note}` : ''}`);
       await dropSlip(messageIndex, slipIndex);
       deps.refresh();

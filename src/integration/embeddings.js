@@ -27,6 +27,38 @@ export const LOCAL_MODELS = Object.freeze({
 export const DEFAULT_LOCAL_MODEL = 'Xenova/multilingual-e5-small';
 
 const memory = new Map();
+const LOCAL_BATCH = 8;
+const LOCAL_TEXT_LIMIT = 1500; // the models read about 512 tokens anyway
+const breathe = () => new Promise(resolve => setTimeout(resolve, 0));
+const progressListeners = new Set();
+const filesProgress = new Map();
+
+/**
+ * The download of a local model, for a window that wants to show it: `listener({ stage, percent, loadedMb, totalMb, file })`, stage is 'download' | 'ready'.
+ * Returns the function that stops listening. The numbers come from the progress of transformers.js (one record per file, summed here).
+ */
+export function onEmbeddingProgress(listener) {
+  progressListeners.add(listener);
+  return () => progressListeners.delete(listener);
+}
+
+function reportProgress(data) {
+  try {
+    if (!data || !progressListeners.size) return;
+    if (data.status === 'ready') { for (const listener of progressListeners) listener({ stage: 'ready', percent: 100, loadedMb: 0, totalMb: 0, file: '' }); return; }
+    if (!['initiate', 'download', 'progress', 'done'].includes(data.status) || !data.file) return;
+    const known = filesProgress.get(data.file) ?? { loaded: 0, total: 0 };
+    if (data.status === 'done') known.loaded = known.total || known.loaded;
+    if (Number.isFinite(data.total) && data.total > 0) known.total = data.total;
+    if (data.status === 'progress' && Number.isFinite(data.loaded)) known.loaded = data.loaded;
+    filesProgress.set(data.file, known);
+    const loaded = [...filesProgress.values()].reduce((sum, item) => sum + item.loaded, 0);
+    const total = [...filesProgress.values()].reduce((sum, item) => sum + item.total, 0);
+    const info = { stage: 'download', percent: total ? Math.min(100, Math.round((loaded / total) * 100)) : 0, loadedMb: loaded / 1048576, totalMb: total / 1048576, file: data.file };
+    for (const listener of progressListeners) listener(info);
+  } catch { /* a window that cannot show it is not a reason to stop the download */ }
+}
+
 let extractor = null;
 let extractorKey = '';
 
@@ -65,8 +97,11 @@ export async function embedTexts(config, texts, kind = 'passage') {
     if (cached) { memory.set(cacheKey, cached); result[index] = cached; }
     else missing.push({ index, text, cacheKey });
   }
-  for (let start = 0; start < missing.length; start += 32) {
-    const batch = missing.slice(start, start + 32);
+  // A local model thinks on the page's own device: small batches and a breath between them keep the page answering (an API takes bigger ones).
+  const step = config.mode === 'local' ? LOCAL_BATCH : 32;
+  for (let start = 0; start < missing.length; start += step) {
+    if (start) await breathe();
+    const batch = missing.slice(start, start + step);
     const vectors = config.mode === 'local'
       ? await embedLocal(config, batch.map(item => item.text), kind)
       : await embedApi(config, batch.map(item => item.text));
@@ -81,21 +116,40 @@ export async function embedTexts(config, texts, kind = 'passage') {
   return result;
 }
 
-async function embedLocal(config, texts, kind) {
+/** One local call at a time: two callers at once would stack two heavy runs on top of each other. */
+let localQueue = Promise.resolve();
+function embedLocal(config, texts, kind) {
+  const job = localQueue.then(() => embedLocalNow(config, texts, kind));
+  localQueue = job.catch(() => {});
+  return job;
+}
+
+async function embedLocalNow(config, texts, kind) {
   const model = LOCAL_MODELS[config.localModel] ? config.localModel : DEFAULT_LOCAL_MODEL;
   const key = `${model}:q8`;
   if (!extractor || extractorKey !== key) {
     extractorKey = key;
+    filesProgress.clear();
     extractor = (async () => {
       const { pipeline, env } = await import(TRANSFORMERS_URL);
       env.allowLocalModels = false;
-      return pipeline('feature-extraction', model, { dtype: 'q8' });
+      const make = () => pipeline('feature-extraction', model, { dtype: 'q8', progress_callback: reportProgress });
+      // The model counts in a worker of its own (env.backends.onnx.wasm.proxy of onnxruntime-web), so the page does not freeze while it thinks.
+      // If the worker cannot start here, it counts on the page itself, as before.
+      try {
+        if (env.backends?.onnx?.wasm) env.backends.onnx.wasm.proxy = true;
+        return await make();
+      } catch (error) {
+        if (!env.backends?.onnx?.wasm?.proxy) throw error;
+        env.backends.onnx.wasm.proxy = false;
+        return make();
+      }
     })();
     extractor.catch(() => { extractor = null; extractorKey = ''; });
   }
   const run = await extractor;
   const prefix = LOCAL_MODELS[model][kind] ?? '';
-  const output = await run(texts.map(text => `${prefix}${text}`), { pooling: LOCAL_MODELS[model].pooling ?? 'mean', normalize: true });
+  const output = await run(texts.map(text => `${prefix}${String(text).slice(0, LOCAL_TEXT_LIMIT)}`), { pooling: LOCAL_MODELS[model].pooling ?? 'mean', normalize: true });
   return output.tolist();
 }
 

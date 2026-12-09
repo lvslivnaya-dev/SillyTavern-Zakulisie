@@ -1,3 +1,5 @@
+import { tagFilter, tagRow } from '../tag-ui.js';
+import { hasTags, tagKey } from '../../core/tags.js';
 import { button, downloadJson, element } from '../helpers.js';
 import { SONG_RANGES, exportSongs, listSongExport, selectSongExport, findSongs, searchSongs, songLabel, songWords } from '../../core/index.js';
 
@@ -186,6 +188,7 @@ export function createSongsPages(ctx) {
       field('Атмосфера', 'Что это за песня по ощущению: светлая грусть, злость, ночной разговор.', area(song.mood, 3, 'Например: светлая грусть, как расставание на вокзале.', 'Атмосфера песни', 'mood')),
       field('Мелодия и звучание', 'Как она звучит: темп, инструменты, как нарастает, какой голос.', area(song.sound, 4, 'Например: медленная акустическая гитара, голос тихий и хрипловатый, к припеву вступает бас.', 'Мелодия и звучание', 'sound')),
       field('Слова', `Строки по порядку, пустая строка между куплетами. Пометки вроде «[Припев]» можно оставить: на узнавание они не влияют. ${words ? `Сейчас: ${countLines(song.lyrics)} строк, ${words} слов.` : ''}`, area(song.lyrics, 12, 'Ласточка моя, улетай за море…', 'Слова песни', 'lyrics')),
+      tagRow('song', song.id, { changed: render, report: setStatus }),
       element('div', { className: 'row', style: { marginTop: '6px' } }, [removeSong]),
     ]));
     return details;
@@ -268,20 +271,28 @@ export function createSongsPages(ctx) {
     ]);
   }
 
+  const picked = new Set();
+
   function renderSongs() {
     const view = element('div', { className: 'records-view ku-names ku-songs' });
     view.append(renderAdd());
     const lib = library();
-    const songs = query ? searchSongs(lib, query) : lib.songs;
-    const list = element('div', { className: 'card' }, [element('h3', { text: `Библиотека · ${lib.songs.length}${query ? ` · найдено ${songs.length}` : ''}` })]);
+    const matched = query ? searchSongs(lib, query) : lib.songs;
+    const wanted = tagKey(query.replace(/^#/, ''));
+    const all = query ? [...matched, ...lib.songs.filter(song => !matched.some(found => found.id === song.id) && (song.tags ?? []).some(tag => tagKey(tag).includes(wanted)))] : matched;
+    const bar = tagFilter(all, picked, render);
+    const songs = all.filter(song => hasTags(song, picked));
+    const narrowed = Boolean(query) || picked.size > 0;
+    const list = element('div', { className: 'card' }, [element('h3', { text: `Библиотека · ${lib.songs.length}${narrowed ? ` · найдено ${songs.length}` : ''}` })]);
     list.append(renderTools());
+    if (bar) list.append(bar);
     if (!lib.songs.length) list.append(element('p', { className: 'muted ku-small', text: 'Пока пусто. Добавьте песню выше: название, потом атмосфера, звучание и слова.' }));
     for (const folder of lib.folders) {
       const inside = songs.filter(song => song.folderId === folder.id);
-      if (inside.length || !query) list.append(renderGroup(folder, inside));
+      if (inside.length || !narrowed) list.append(renderGroup(folder, inside));
     }
     const loose = songs.filter(song => !lib.folders.some(folder => folder.id === song.folderId));
-    if (loose.length || (!lib.folders.length && !query)) list.append(renderGroup(null, loose));
+    if (loose.length || (!lib.folders.length && !narrowed)) list.append(renderGroup(null, loose));
     view.append(list);
     if (sheet) {
       const close = () => { sheet = ''; render(); };

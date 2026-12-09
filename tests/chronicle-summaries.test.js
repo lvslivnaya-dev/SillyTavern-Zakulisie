@@ -84,7 +84,14 @@ function fakeModel() {
   const calls = [];
   return {
     calls,
-    context: { async generateRaw(options) { calls.push(options); return `<think>…</think>Сводка номер ${calls.length}: что-то произошло.`; } },
+    context: {
+      async generateRaw(options) {
+        calls.push(options);
+        // the scene's list first (JSON), then its summary
+        if (/List EVERYTHING/.test(options.prompt?.[1]?.content ?? '')) return `<think>…</think>{"items":[{"text":"Что-то произошло номер ${calls.length}.","present":[]}]}`;
+        return `<think>…</think>Сводка номер ${calls.length}: что-то произошло.`;
+      },
+    },
   };
 }
 
@@ -105,7 +112,9 @@ test('a run writes scenes, marks their messages, then merges what became due', a
   assert.equal(messages[0].extra[CHRONICLE_MARKER], chronicle.summaries[0].id);
   assert.equal(messages[50].extra[CHRONICLE_MARKER], undefined, 'the newest 20 stay');
   assert.doesNotMatch(chronicle.summaries[0].text, /think/);
-  assert.match(model.calls[1].prompt[1].content, /Previous summary/);
+  assert.match(model.calls[2].prompt[1].content, /What happened just before/);
+  assert.match(model.calls[3].prompt[1].content, /Every numbered item above must be in it/);
+  assert.equal(chronicle.summaries[0].items.length, 1, 'the scene keeps the list it was written from');
 
   const prompt = messages.map(message => ({ ...message }));
   assert.equal(hideSummarized(prompt, chronicle), 50);

@@ -10,6 +10,7 @@
  * Not journaled: it is how the chat reads the library, so a swipe does not undo it.
  */
 import { applyOperation, createEntity, createOperation, normalizeAlias, uniqueId } from '../core/index.js';
+import { cardsOfWorld } from '../core/world-cards.js';
 
 const ALIASES_MAX = 30;
 
@@ -212,25 +213,55 @@ export function unlinkCards(state, cardIds, library = null) {
   return { ...next, ui };
 }
 
-/** A chat just opened: attachments to cards that left the library or to characters that left the chat are let go. */
+/**
+ * A hero who appeared in the chat because of a card is called as that card is called now: a card renamed in the library renames him.
+ * Left alone: a hero the card was merely attached to, a tavern character, one whose main name the user chose by hand, and a name
+ * that another hero of the chat (or the persona) already goes by.
+ */
+function followCardNames(state, library) {
+  const made = new Set(state.ui?.cardMade ?? []);
+  if (!made.size) return state;
+  const byId = new Map((library?.characters ?? []).map(card => [card.id, card]));
+  const chosen = new Set((state.operations ?? [])
+    .filter(operation => operation.type === 'entity.upsert' && operation.transactionId?.startsWith('manual:name:'))
+    .map(operation => operation.payload?.id));
+  let next = state;
+  for (const [cardId, entityId] of cardLinks(state)) {
+    const entity = next.entities[entityId];
+    const name = byId.get(cardId)?.name?.trim();
+    if (!name || !made.has(entityId) || entity.sourceId || chosen.has(entityId) || entity.name === name) continue;
+    const key = normalizeAlias(name);
+    if (Object.values(next.entities).some(other => other.id !== entityId && normalizeAlias(other.name) === key)) continue;
+    // the earlier name stays as another name, unless it is a file-like one with a note in brackets
+    const aliases = [...(entity.name.includes('(') ? [] : [entity.name]), ...(entity.aliases ?? [])].filter(alias => normalizeAlias(alias) !== key);
+    next = applyOperation(next, createOperation('entity.upsert', { ...entity, name, aliases: aliases.slice(0, ALIASES_MAX) }, meta(`Карточка переименована: ${entity.name} → ${name}`)));
+  }
+  return next;
+}
+
+/** A chat just opened or the library changed: dead attachments are let go, heroes made by cards take the cards' present names. */
 export function syncCardLinks(state, library) {
   const known = new Set((library?.characters ?? []).map(card => card.id));
   const cards = Object.fromEntries(Object.entries(state.ui?.cards ?? {}).filter(([cardId, entityId]) => known.has(cardId) && state.entities?.[entityId]));
-  return Object.keys(cards).length === Object.keys(state.ui?.cards ?? {}).length ? state : { ...state, ui: { ...(state.ui ?? {}), cards } };
+  const kept = Object.keys(cards).length === Object.keys(state.ui?.cards ?? {}).length ? state : { ...state, ui: { ...(state.ui ?? {}), cards } };
+  return followCardNames(kept, library);
 }
 
 /**
- * A chat opened with the tavern character `avatar` (its narrator): the cards tied to that narrator are switched on, ONCE per card. The card is
- * then written down in `state.ui.cardsAuto`, so a card the user switched off in this chat does not come back by itself.
- * A card that could not be attached (several heroes with its name) is written down too, so it does not complain at every opening.
- * → { state, linked, skipped, replaced } (state is the same object when nothing was due).
+ * A chat of a world: every character of that world is switched on in it by themselves (a hero who is not in the chat yet is added), once
+ * per card, so a card switched off by hand stays off. Remembered apart from the old narrator ties (`ui.cardsWorld`).
+ * A card that could not be attached (several heroes with its name, or it is the persona's name) is remembered too and does not complain
+ * at every opening. → { state, linked, skipped } (the same state when nothing was due).
  */
-export function autoLinkNarratorCards(state, library, avatar) {
-  const key = String(avatar ?? '');
-  const done = new Set(state.ui?.cardsAuto ?? []);
-  const due = key ? (library?.characters ?? []).filter(card => !card.persona && (card.narrators ?? []).includes(key) && !done.has(card.id)) : [];
-  if (!due.length) return { state, linked: [], skipped: [], replaced: [] };
+export function autoLinkWorldCards(state, library, worldId) {
+  const done = new Set(state.ui?.cardsWorld ?? []);
+  const attached = cardLinks(state);
+  const cards = cardsOfWorld(library, worldId);
+  const due = cards.filter(card => !done.has(card.id) && !attached.has(card.id));
+  // what is attached already is remembered as well: switched off later, it does not come back
+  const seen = cards.filter(card => !done.has(card.id));
+  if (!seen.length) return { state, linked: [], skipped: [] };
   const result = linkCards(state, library, due.map(card => card.id));
-  const cardsAuto = [...new Set([...done, ...due.map(card => card.id)])];
-  return { ...result, state: { ...result.state, ui: { ...(result.state.ui ?? {}), cardsAuto } } };
+  const cardsWorld = [...new Set([...done, ...seen.map(card => card.id)])];
+  return { linked: result.linked, skipped: result.skipped, state: { ...result.state, ui: { ...(result.state.ui ?? {}), cardsWorld } } };
 }

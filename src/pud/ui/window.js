@@ -3,28 +3,14 @@
  * Закрываются только крестиком: клик мимо и Esc их не трогают. Позиция и размер запоминаются.
  */
 import { icon } from './icons.js';
+import { barInsets } from '../../integration/bar-position.js';
+import { openPopout, popoutSupported } from '../../shared/popout.js';
+import { createResizeHandles, fitRect, nextZ } from '../../shared/win-frame.js';
 
 export const LAYER_ID = 'pud-layer';
 export const DOCK_ID = 'pud-dock';
 
-const MIN_W = 360;
-const MIN_H = 240;
-const MARGIN = 8;
-
-export const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
-
-/** Держит прямоугольник окна внутри экрана и ниже верхней панели (viewport.top), чтобы шапку всегда можно было схватить. */
-export function fitRect(rect, viewport) {
-  const top0 = (viewport.top ?? 0) + MARGIN;
-  const width = clamp(rect.width, MIN_W, viewport.width - MARGIN * 2);
-  const height = clamp(rect.height, MIN_H, viewport.height - top0 - MARGIN);
-  return {
-    width,
-    height,
-    left: clamp(rect.left, MARGIN, viewport.width - width - MARGIN),
-    top: clamp(rect.top, top0, viewport.height - height - MARGIN),
-  };
-}
+export { clamp, fitRect } from '../../shared/win-frame.js';
 
 function layer(doc) {
   let root = doc.getElementById(LAYER_ID);
@@ -36,8 +22,6 @@ function layer(doc) {
   }
   return root;
 }
-
-let zTop = 10;
 
 /**
  * @param {Document} doc
@@ -62,6 +46,7 @@ export function createWindow(doc, options) {
       ${icon(options.icon, 'pud-win-icon')}
       <h2 class="pud-win-title"></h2>
       <div class="pud-win-actions"></div>
+      <button type="button" class="pud-win-pop" title="Вынести в отдельное окно браузера: его можно унести на другой экран. Ещё раз — вернуть">${icon('popout')}</button>
       <button type="button" class="pud-win-min" title="Свернуть">${icon('min')}</button>
       <button type="button" class="pud-win-close" title="Закрыть">${icon('x')}</button>
     </header>
@@ -70,7 +55,7 @@ export function createWindow(doc, options) {
   root.append(win);
 
   // окна лежат под верхней панелью таверны, поэтому их верх не поднимается выше её края
-  const viewport = () => ({ width: view.innerWidth, height: view.innerHeight, top: doc.getElementById('top-bar')?.getBoundingClientRect().bottom ?? 0 });
+  const viewport = () => ({ width: view.innerWidth, height: view.innerHeight, ...barInsets(doc) });
   const saved = store[options.id];
   const startW = saved?.width ?? options.width ?? 860;
   const startH = saved?.height ?? options.height ?? Math.round(viewport().height * 0.8);
@@ -94,12 +79,14 @@ export function createWindow(doc, options) {
     store[options.id] = next;
     save();
   };
-  const front = () => { win.style.zIndex = String(++zTop); };
+  const front = () => { if (!popped) win.style.zIndex = String(nextZ(view)); };
+  /** The window carried out to a window of the browser of its own (shared/popout.js), or null. */
+  let popped = null;
 
   // перетаскивание за шапку
   const head = win.querySelector('.pud-win-head');
   head.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || event.target.closest('button, input, select, a')) return;
+    if (event.button !== 0 || event.target.closest('button, input, select, a') || popped) return;
     front();
     const start = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top };
     head.setPointerCapture?.(event.pointerId);
@@ -122,7 +109,7 @@ export function createWindow(doc, options) {
   // размер: родной уголок resize, запоминаем после отпускания
   let resizeTimer = null;
   const resizeObserver = view.ResizeObserver ? new view.ResizeObserver(() => {
-    if (win.hidden || win.classList.contains('pud-dragging')) return;
+    if (win.hidden || popped || win.classList.contains('pud-dragging')) return;
     const box = win.getBoundingClientRect();
     if (!box.width || !box.height) return;
     rect.width = box.width; rect.height = box.height;
@@ -132,6 +119,16 @@ export function createWindow(doc, options) {
   resizeObserver?.observe(win);
   const onViewport = () => { if (!win.hidden) apply(); };
   view.addEventListener('resize', onViewport);
+
+  // размер: восемь ручек по краям и углам (родной уголок resize тянулся только за правый нижний и плохо ловился)
+  const grip = createResizeHandles(doc, {
+    getRect: () => rect,
+    getViewport: viewport,
+    setRect: next => { rect = next; apply(); },
+    onStart: front,
+    onEnd: () => { remember(); options.onDragEnd?.(); },
+  });
+  win.append(...grip.handles);
 
   // док для свёрнутого окна
   const pill = doc.createElement('button');
@@ -152,25 +149,46 @@ export function createWindow(doc, options) {
     /** Put the window somewhere (kept inside the screen); the place is not remembered, the user's own drag is. */
     place(next) { rect = { ...rect, ...next }; if (!win.hidden) apply(); },
     get viewport() { return viewport(); },
+    get isPopped() { return Boolean(popped); },
+    /** Carry the window out into a window of the browser (to another screen); called again it brings the window back. */
+    popOut() {
+      if (popped) { popped.close(); return true; }
+      if (win.hidden || !popoutSupported(doc)) return false;
+      const box = win.getBoundingClientRect();
+      const result = openPopout(win, {
+        title: options.title, width: box.width, height: box.height,
+        onBack: () => { popped = null; win.classList.remove('pud-popped'); grip.handles.forEach(handle => { handle.hidden = false; }); popButton.classList.remove('on'); if (!win.hidden) apply(); },
+      });
+      if (!result) { globalThis.toastr?.warning?.('Браузер не открыл новое окно: разрешите всплывающие окна для таверны и нажмите ещё раз.', 'Закулисье'); return false; }
+      popped = result;
+      win.classList.add('pud-popped');
+      grip.handles.forEach(handle => { handle.hidden = true; });
+      popButton.classList.add('on');
+      return true;
+    },
     open() {
       pill.hidden = true;
+      if (popped) { try { popped.window.focus(); } catch { /* the window is gone */ } return; }
       if (win.hidden) { win.hidden = false; apply(); options.onToggle?.(true); }
       front();
     },
     minimize() {
       if (win.hidden) return;
+      popped?.close();
       win.hidden = true;
       pill.hidden = false;
       options.onToggle?.(false);
     },
     close() {
       pill.hidden = true;
+      popped?.close();
       if (win.hidden) return;
       win.hidden = true;
       options.onToggle?.(false);
     },
     toggle() { if (win.hidden) api.open(); else api.close(); },
     destroy() {
+      popped?.close();
       resizeObserver?.disconnect();
       clearTimeout(resizeTimer);
       view.removeEventListener('resize', onViewport);
@@ -179,6 +197,8 @@ export function createWindow(doc, options) {
       if (!root.querySelector('.pud-win')) root.remove();
     },
   };
+  const popButton = win.querySelector('.pud-win-pop');
+  popButton.addEventListener('click', () => { try { api.popOut(); } catch (error) { console.error('[Закулисье] Окно не вынесено.', error); } });
   win.querySelector('.pud-win-min').addEventListener('click', () => api.minimize());
   win.querySelector('.pud-win-close').addEventListener('click', () => api.close());
   pill.addEventListener('click', () => api.open());

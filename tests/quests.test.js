@@ -158,3 +158,21 @@ test('the chronicler reads quests: tolerant parse, proposals only for what exist
   assert.match(block, new RegExp(`${quest.id}: Найти сестру`));
   assert.match(block, new RegExp(`${quest.steps[1].id}: осмотреть склад`));
 });
+
+test('a quest with a start and an end: the calendar shows the stretch once, a linked event stands for it, the narrator waits', async () => {
+  const { questDeadlines, comingEvents, normalizeCalendar } = await import('../src/core/calendar.js');
+  const { buildQuestsPrompt, startText } = await import('../src/core/quests.js');
+  const { dayOfDate } = await import('../src/core/weather-days.js');
+  const state = op(withQuest(), 'quest.update', { questId: 'q1', changes: { fromDay: 5, dueDay: 7 } });
+  const [quest] = questsOf(state);
+  const calendar = normalizeCalendar({ anchor: '2026-03-01' });
+  assert.equal(dayOfDate(calendar, '2026-03-05'), 5);
+  const [shown] = questDeadlines(calendar, [quest]);
+  assert.deepEqual([shown.date, shown.endDate, shown.title], ['2026-03-05', '2026-03-07', 'Квест: Найти сестру']);
+  assert.equal(comingEvents(calendar, '2026-03-04', [quest]).length, 1, 'once, from its first day');
+  const linked = normalizeCalendar({ anchor: '2026-03-01', events: [{ id: 'e', title: 'Поиски', date: '2026-03-05', kind: 'quest', questId: 'q1' }] });
+  assert.equal(linked.events[0].questId, 'q1');
+  assert.equal(questDeadlines(linked, [quest]).length, 0);
+  assert.equal(startText(quest, 3), 'начнётся через 2 дня');
+  assert.match(buildQuestsPrompt(op(state, 'clock.set', { day: 3 }), { presentIds: [] }), /begins in 2 day\(s\)/);
+});

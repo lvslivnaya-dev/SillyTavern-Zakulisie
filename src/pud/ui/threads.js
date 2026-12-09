@@ -23,7 +23,10 @@ export function startThreads(doc, { context, settings, save, shared = {} }) {
   if (!tab) return () => {};
   const view = doc.defaultView;
   const pane = tab.pane;
-  settings.threads = { send: settings.threads?.send !== false, max: Math.min(10, Math.max(1, Number(settings.threads?.max) || THREAD_LIMITS.prompt)) };
+  settings.threads = {
+    send: settings.threads?.send !== false, max: Math.min(10, Math.max(1, Number(settings.threads?.max) || THREAD_LIMITS.prompt)),
+    auto: settings.threads?.auto === true, every: Math.min(100, Math.max(3, Math.round(Number(settings.threads?.every)) || 10)),
+  };
   const cfg = () => settings.threads;
   const persist = () => { try { save(); } catch (error) { report('нити: сохранение', error); } };
   const live = () => globalThis.SillyTavern?.getContext?.() ?? context;
@@ -54,9 +57,11 @@ export function startThreads(doc, { context, settings, save, shared = {} }) {
       <div class="pud-card pud-card-col">
         <label class="pud-opt"><span><b>Напоминать модели про открытые нити</b></span><input type="checkbox" data-field="send"${cfg().send ? ' checked' : ''}></label>
         <label class="pud-peek-fields"><span>Не больше нитей в напоминании</span><input type="number" data-field="max" min="1" max="10" value="${cfg().max}"></label>
+        <label class="pud-opt"><span><b>Искать нити самому</b></span><input type="checkbox" data-field="auto"${cfg().auto ? ' checked' : ''}></label>
+        <label class="pud-peek-fields"><span>Раз во сколько сообщений</span><input type="number" data-field="every" min="3" max="100" value="${cfg().every}"></label>
         <div class="pud-peek-city"><input type="text" data-field="who" placeholder="Кто (необязательно)" style="max-width:34%"><input type="text" data-field="text" placeholder="Что повисло, например: обещал рассказать про шрам"><button type="button" class="menu_button" data-act="add">Добавить</button></div>
         <div class="pud-peek-city"><button type="button" class="menu_button" data-act="find"${busy ? ' disabled' : ''}>Найти нити в чате (модель)</button><span class="pud-hint" data-status>${escapeHtml(status)}</span></div>
-        <p class="pud-hint">Поиск идёт той же моделью, что комментарии Сливы (вкладка «Слива» → «Чем писать»). Текст последних сообщений чата уходит ей.</p>
+        <p class="pud-hint">Поиск идёт той же моделью, что комментарии Сиесты (вкладка «Комментарии Сиесты» → «Чем писать»). Текст последних сообщений чата уходит ей.</p>
       </div>
       ${section(THREAD_STATUS.open, part('open'))}
       ${section(THREAD_STATUS.snoozed, part('snoozed'))}
@@ -69,6 +74,7 @@ export function startThreads(doc, { context, settings, save, shared = {} }) {
     .map(item => ({ name: item.name, text: tidyMessage(item.mes, 500), isUser: Boolean(item.is_user) }))
     .filter(item => item.text);
 
+  /** `quiet`: the search started by itself; a chat changed meanwhile gets nothing written. */
   async function find() {
     if (busy) return;
     busy = true;
@@ -76,11 +82,15 @@ export function startThreads(doc, { context, settings, save, shared = {} }) {
     render();
     try {
       const ctx = live();
+      const chatId = ctx.getCurrentChatId?.();
       const chat = readChat(ctx);
       if (!chat.length) throw new Error('В чате пока нечего читать.');
       const existing = list();
+      const read = ctx.chat?.length ?? 0;
       const raw = await askModel(ctx, helperProfile(settings), buildFindMessages({ chat, existing }), 700);
-      let next = existing;
+      if (live().getCurrentChatId?.() !== chatId) { status = ''; return; }
+      writeMeta(live(), 'threadsRead', read);
+      let next = list(); // what she wrote while the model was reading stays
       let added = 0;
       for (const item of parseFound(raw)) {
         if (isDuplicate(item.text, next)) continue;
@@ -88,7 +98,7 @@ export function startThreads(doc, { context, settings, save, shared = {} }) {
         if (result.thread) { next = result.list; added += 1; }
       }
       status = added ? `Найдено нитей: ${added}.` : 'Новых нитей не нашлось.';
-      if (added) writeMeta(ctx, 'threads', next);
+      if (added) writeMeta(live(), 'threads', next);
       applyPrompt();
     } catch (error) {
       status = `Не вышло: ${String(error?.message ?? error)}`;
@@ -148,6 +158,8 @@ export function startThreads(doc, { context, settings, save, shared = {} }) {
   const onChange = event => {
     const field = event.target.dataset?.field;
     if (field === 'send') cfg().send = event.target.checked;
+    else if (field === 'auto') cfg().auto = event.target.checked;
+    else if (field === 'every') cfg().every = Math.min(100, Math.max(3, Math.round(Number(event.target.value)) || 10));
     else if (field === 'max') cfg().max = Math.min(10, Math.max(1, Number(event.target.value) || THREAD_LIMITS.prompt));
     else return;
     persist();
@@ -162,6 +174,20 @@ export function startThreads(doc, { context, settings, save, shared = {} }) {
   const events = context.eventSource;
   const onChat = () => { status = ''; applyPrompt(); if (!pane.hidden) render(); };
   if (types.CHAT_CHANGED && events?.on) events.on(types.CHAT_CHANGED, onChat);
+  let autoTimer = 0;
+  const onReply = () => {
+    if (!cfg().auto) return;
+    view.clearTimeout(autoTimer);
+    // a moment after the reply: the other checks of the reply go first
+    autoTimer = view.setTimeout(() => {
+      const length = live().chat?.length ?? 0;
+      const read = Number(readMeta(live(), 'threadsRead', 0)) || 0;
+      // a chat that got shorter (deleted posts) counts anew
+      if (length < read) writeMeta(live(), 'threadsRead', length);
+      else if (length - read >= cfg().every) find();
+    }, 4000);
+  };
+  if (types.MESSAGE_RECEIVED && events?.on) events.on(types.MESSAGE_RECEIVED, onReply);
   applyPrompt();
   render();
 
@@ -171,6 +197,8 @@ export function startThreads(doc, { context, settings, save, shared = {} }) {
     pane.removeEventListener('click', onClick);
     pane.removeEventListener('change', onChange);
     if (types.CHAT_CHANGED) events?.removeListener?.(types.CHAT_CHANGED, onChat);
+    view.clearTimeout(autoTimer);
+    if (types.MESSAGE_RECEIVED) events?.removeListener?.(types.MESSAGE_RECEIVED, onReply);
     setPromptBlock(live(), THREADS_PROMPT_KEY, '');
     tab.remove();
   };

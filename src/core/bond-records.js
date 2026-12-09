@@ -1,5 +1,6 @@
 /**
- * Records between characters, in the library: a memory they share, a tension between them, a headcanon about how they are with each other.
+ * Records between characters, in the library: a tension between them, a headcanon about how they are with each other (and the old
+ * «воспоминания», kept under their type `memory` and shown as «Веха»: a turning point of their past).
  * One kind of record with a type, not three separate lists. A record is tied to cards of the library (the persona's card too), so it
  * belongs to the characters themselves and works in every chat, whatever the characters are called there.
  *
@@ -11,7 +12,7 @@
 import { uniqueId } from './ids.js';
 import { relativeScores } from './semantic.js';
 
-export const BOND_TYPES = Object.freeze({ memory: 'Воспоминание', tension: 'Напряжение', headcanon: 'Хедканон' });
+export const BOND_TYPES = Object.freeze({ memory: 'Веха', tension: 'Напряжение', headcanon: 'Хедканон' });
 export const BOND_LIMITS = Object.freeze({ records: 600, text: 600, people: 8, promptCharacters: 3000 });
 export const BOND_TAG = 'BONDS';
 
@@ -98,7 +99,7 @@ export function selectBonds(bonds, { presentCardIds = [], knownCardIds = null, p
 const RULES = Object.freeze([
   'These are facts between the characters named in each line. Those named know them as written and behave consistently with them in every scene, even when the others of the group are away.',
   'Only the people named in a line know it. Whoever else is in the scene was not part of it: they do not know it and do not refer to it as if they had been there.',
-  'memory: something they went through together; they remember it, but do not have to bring it up. tension: something unresolved between them; show it in small things, never solve it by yourself. headcanon: a stable habit or fact about the two of them; treat it as always true.',
+  'memory: a milestone, a turning point they went through together that explains why they feel as they do; they remember it, but do not have to bring it up. tension: something unresolved between them; show it in small things, never solve it by yourself. headcanon: a stable habit or fact about the two of them; treat it as always true.',
   'Never write the words, thoughts or actions of the persona because of these lines.',
 ]);
 

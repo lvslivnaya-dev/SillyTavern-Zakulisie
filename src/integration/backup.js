@@ -13,7 +13,7 @@ export const BACKUP_VERSION = 1;
 /** Ключи extension_settings, которые входят в копию: настройки «Кулис» и «Пудреницы» (у Закулисья они те же). */
 export const BACKUP_KEYS = Object.freeze(['kulisy', 'pudrenitsa']);
 /** Секреты внутри настроек Кулис: в файл не идут и при загрузке не затираются. */
-export const SECRET_PATHS = Object.freeze([['aux', 'key'], ['embeddings', 'key'], ['wardrobeVision', 'key']]);
+export const SECRET_PATHS = Object.freeze([['aux', 'key'], ['embeddings', 'key'], ['wardrobeVision', 'key'], ['translate', 'key'], ['askModel', 'key']]);
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 

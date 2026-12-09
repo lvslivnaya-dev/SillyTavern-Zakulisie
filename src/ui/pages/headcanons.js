@@ -105,7 +105,7 @@ export function createHeadcanonsPage(ctx) {
     const auto = Boolean(facade.invoke('onAutoHeadcanons', { key }));
     const autoInput = element('input', { type: 'checkbox', checked: auto });
     autoInput.addEventListener('change', () => act('onSetHeadcanonAuto', { key, auto: autoInput.checked }, 'headcanon-auto'));
-    const generate = button('Сгенерировать из лорбука и чата', 'btn', async () => {
+    const generate = button('Сгенерировать по карточкам и чату', 'btn', async () => {
       generate.disabled = true;
       setStatus('Генерирую хедканоны…');
       try {
@@ -123,7 +123,7 @@ export function createHeadcanonsPage(ctx) {
       ]),
       element('label', { className: 'roster-item', style: { margin: '10px 0 4px' } }, [autoInput, 'Автозаполнение по ходу игры']),
       element('p', { className: 'muted', style: { fontSize: '11px', margin: '0 0 10px' }, text: ctx.snapshot.settings?.autoHeadcanons
-        ? 'Новые устойчивые факты о паре анализатор будет добавлять сам, когда проверяет ответы.'
+        ? 'Новые устойчивые факты о паре анализатор предлагает под ответом: записываются только принятые. Сними галочку, чтобы этой паре он ничего не предлагал.'
         : 'Общее автозаполнение выключено в настройках — галочка заработает, когда его включат.' }),
       generate,
     ]);

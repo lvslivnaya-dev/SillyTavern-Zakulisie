@@ -1,6 +1,10 @@
+import { tagFilter as tagBar, tagRow } from '../tag-ui.js';
+import { collectTags, hasTags, tagKey } from '../../core/tags.js';
+import { createTags, listOf } from '../../shared/tag-hub.js';
+import { personaGone } from '../../core/world-cards.js';
 import { button, characterId, characterName, element } from '../helpers.js';
 import { icon } from '../icons.js';
-import { WARDROBE_CATEGORIES, WARDROBE_GENDERS, WARDROBE_SHELVES, cardLabel, cardsOf, composeOutfit, personalPieces, searchCards } from '../../core/index.js';
+import { PLACED_CATEGORIES, WARDROBE_CATEGORIES, hasTag, wardrobeTags, WARDROBE_GENDERS, WARDROBE_SHELVES, cardLabel, cardsOf, composeOutfit, personalPieces, searchCards } from '../../core/index.js';
 import { wardrobeFocus } from '../wardrobe-focus.js';
 import { fileToDataUrl, imageUrl } from '../../integration/wardrobe-images.js';
 import { normalizeLooksLimits } from '../../integration/world-prompt.js';
@@ -24,7 +28,6 @@ export function createWardrobePages(ctx) {
   const nameOf = id => characterName(characters().find(character => characterId(character) === id), id);
   const SECTION = Object.fromEntries(WARDROBE_CATEGORIES);
 
-  let shelf = 'characters';
   let gender = 'female';
   const THINGS = '__things'; // the section «Вещи»: things of every kind (not clothes): the library and what is in the chat only
   let chatThingsOpen = false; // the fold «Вещи в этом чате» on the section «Вещи»
@@ -37,11 +40,16 @@ export function createWardrobePages(ctx) {
   let closetFor = ''; // the card whose closet is open
   let closetQuery = '';
   let closetCat = '';
-  let closetShelfPick = '';
+  let closetLimit = 240;
   let closetGenderPick = '';
   let closetWho = ''; // search by name in the list of whose closet
-  let closetFolder = ''; // '' = all folders, '__none' = no folder, else a folder id
+  let closetWorld = ''; // first the world, then the hero: '' = every world, '__archive' = cards of no world, else a world id
   let closetOnly = false; // show only what is already in the closet
+  let closetTag = '';
+  let bulkTag = ''; // the tag picked for the ticked pieces
+  let goneOpen = false;
+  const closetDrafts = new Map(); // card id → the closet as changed on this page and not saved yet
+  let tagFilter = ''; // the wardrobe shows the pieces of one tag ('' = all)
   const LOOKS = '__looks'; // the section «Образы»: outfits as collages of their pieces, and the board to put one together
   let editing = false; // the board of an outfit is open (a new one, or the one of `lookId`)
   let pickCat = ''; // the section of the picker on the board ('' = all)
@@ -91,10 +99,10 @@ export function createWardrobePages(ctx) {
     }
   }
 
-  /** Who may wear this shelf: the persona for «Персона», the others for «Персонажи». */
-  function wearers(forShelf = shelf) {
+  /** Who may wear a thing: everybody of the chat, the persona last (the wardrobe is one for all). */
+  function wearers() {
     const persona = personaId();
-    return characters().map(characterId).filter(id => (forShelf === 'persona' ? id === persona : id !== persona));
+    return characters().map(characterId).sort((left, right) => Number(left === persona) - Number(right === persona));
   }
 
   /** Description limits as set in «Настройки → Знания и сцена». */
@@ -103,7 +111,7 @@ export function createWardrobePages(ctx) {
   /** «Нужно ~2300 (сейчас 1500)»: how far to raise the scene volume. */
   function needText(fit) {
     const now = Number(snapshot().settings?.scenePromptCharacters) || 1500;
-    return fit.need ? `Хватит объёма сцены ${fit.need} (сейчас ${now}).` : `Даже 6000 мало (сейчас ${now}): сократите описания или уберите лишнее со сцены.`;
+    return fit.need ? `Хватит объёма сцены ${fit.need} (сейчас ${now}).` : `Даже 20000 мало (сейчас ${now}): сократите описания или уберите лишнее со сцены.`;
   }
 
   /** Does the narrator get the descriptions of what `id` wears? A line, with «Поднять объём сцены» when they did not fit. */
@@ -160,7 +168,7 @@ export function createWardrobePages(ctx) {
         const imageDataUrl = await fileToDataUrl(file);
         setStatus(`Сохраняю картинку ${added + 1} из ${images.length}…`);
         await act('onWardrobeAddCard', {
-          shelf, gender, category: category || 'top', imageDataUrl,
+          gender, category: category || 'top', imageDataUrl,
           describe: describeOnUpload, adoptSection: !category,
         }, 'wardrobe-add');
         added += 1;
@@ -264,9 +272,13 @@ export function createWardrobePages(ctx) {
     return list;
   }
 
+  const galleryTags = new Set();
+  const lookTags = new Set();
+
   function visibleCards() {
-    const all = query.trim() ? searchCards(wardrobe(), query, { shelf }) : cardsOf(wardrobe(), { shelf, gender });
-    return inOrder(section && !query.trim() ? all.filter(card => card.category === section) : all);
+    const all = query.trim() ? searchCards(wardrobe(), query) : cardsOf(wardrobe(), { gender });
+    const here = section && !query.trim() ? all.filter(card => card.category === section) : all;
+    return inOrder(here.filter(card => hasTags(card, galleryTags) && (!tagFilter || hasTag(card, tagFilter))));
   }
 
   function tile(card) {
@@ -290,6 +302,15 @@ export function createWardrobePages(ctx) {
       render();
     });
     return node;
+  }
+
+  /** «Все теги» and the tags of the wardrobe; null while no piece has one. */
+  function tagSelect(value, onPick) {
+    const tags = wardrobeTags(wardrobe());
+    if (!tags.length) return null;
+    const pick = element('select', { 'aria-label': 'Тег', title: 'Показать вещи с этим тегом' }, [element('option', { value: '', text: 'Все теги', selected: !value }), ...tags.map(tag => element('option', { value: tag, text: `#${tag}`, selected: tag === value }))]);
+    pick.addEventListener('change', () => onPick(pick.value));
+    return pick;
   }
 
   /** «Сортировка» and, in the order by character, whose things to show. */
@@ -329,7 +350,7 @@ export function createWardrobePages(ctx) {
         ...(held.length ? [element('i', { className: 'ku-sheld', title: 'Вещей при себе' }, [icon('bag'), String(held.length)])] : []),
       ]);
       chip.addEventListener('click', () => {
-        if (on) { sortMode = 'section'; sortPerson = ''; } else { shelf = id === personaId() ? 'persona' : 'characters'; sortMode = 'character'; sortPerson = key; section = ''; }
+        if (on) { sortMode = 'section'; sortPerson = ''; } else { sortMode = 'character'; sortPerson = key; section = ''; }
         render();
       });
       bar.append(chip);
@@ -357,53 +378,88 @@ export function createWardrobePages(ctx) {
 
   // ---- «Шкафы»: put together the closet of a character ---------------------------------------------
 
-  /** The closet of a card as the card keeps it: { cardIds, lookIds, ownIds }. */
-  const closetOfCard = card => ({ cardIds: [...(card?.closet?.cardIds ?? [])], lookIds: [...(card?.closet?.lookIds ?? [])], ownIds: [...(card?.closet?.ownIds ?? [])] });
+  /** The closet of a card as the card keeps it: { cardIds, lookIds, ownIds, fixedIds }. */
+  const closetOfCard = card => ({ cardIds: [...(card?.closet?.cardIds ?? [])], lookIds: [...(card?.closet?.lookIds ?? [])], ownIds: [...(card?.closet?.ownIds ?? [])], fixedIds: [...(card?.closet?.fixedIds ?? [])] });
 
-  /** Save a closet at once (every tick goes to the card, like the switches elsewhere on the page). */
-  function saveCloset(card, closet, done) {
-    const clean = { ...closet, ownIds: closet.ownIds.filter(id => closet.cardIds.includes(id)) };
-    return attempt(() => act('onLibraryUpdateCharacter', { cardId: card.id, changes: { closet: clean } }, 'library-update-character'), done);
+  const sameCloset = (left, right) => ['cardIds', 'lookIds', 'ownIds', 'fixedIds'].every(key => [...left[key]].sort().join('|') === [...right[key]].sort().join('|'));
+
+  /** A change of a closet waits on the page until «Сохранить шкаф». */
+  function changeCloset(card, closet) {
+    const inside = id => closet.cardIds.includes(id);
+    const next = { ...closet, ownIds: closet.ownIds.filter(inside), fixedIds: (closet.fixedIds ?? []).filter(inside) };
+    if (sameCloset(next, closetOfCard(card))) closetDrafts.delete(card.id); else closetDrafts.set(card.id, next);
+    render();
+  }
+
+  function saveCloset(card, closet) {
+    return attempt(async () => {
+      await act('onLibraryUpdateCharacter', { cardId: card.id, changes: { closet } }, 'library-update-character');
+      closetDrafts.delete(card.id);
+      render();
+    }, `Шкаф «${card.name}» сохранён`);
   }
 
   function renderClosets() {
     const pane = element('div', { className: 'ku-wgal ku-closets' });
     const library = snapshot().locationLibrary?.characters ?? [];
     const entityOf = new Map(Object.entries(snapshot().cardByEntity ?? {}).map(([entityId, card]) => [card.id, entityId]));
-    if (!library.length) { pane.append(element('p', { className: 'muted', text: 'В библиотеке пока нет карточек персонажей: сначала создайте карточку в окне «Карточки персонажей», и для неё здесь можно будет собрать шкаф.' })); return pane; }
+    if (!library.length) { pane.append(element('p', { className: 'muted', text: 'В библиотеке пока нет карточек персонажей: сначала создайте карточку в окне «Библиотека персонажей», и для неё здесь можно будет собрать шкаф.' })); return pane; }
     const ordered = [...library].sort((left, right) => Number(entityOf.has(right.id)) - Number(entityOf.has(left.id)) || Number(Boolean(right.persona)) - Number(Boolean(left.persona)) || left.name.localeCompare(right.name, 'ru'));
-    if (!library.some(card => card.id === closetFor)) closetFor = ordered[0].id;
+    const here = ordered.find(item => !personaGone(item, snapshot().tavernAvatars));
+    if (!library.some(card => card.id === closetFor)) closetFor = (here ?? ordered[0]).id;
     const card = library.find(item => item.id === closetFor);
-    const closet = closetOfCard(card);
+    for (const id of [...closetDrafts.keys()]) if (!library.some(item => item.id === id)) closetDrafts.delete(id);
+    const draft = closetDrafts.get(card.id);
+    const closet = draft ?? closetOfCard(card);
 
     // Who: every card of the library, those in this chat first.
     const who = element('nav', { className: 'ku-closet-who', 'aria-label': 'Чей шкаф' });
     // Two groups, characters and personas, with a search by name and a filter by folder.
-    const folders = (snapshot().locationLibrary?.folders ?? []).filter(folder => !folder.hidden);
+    const folders = snapshot().locationLibrary?.folders ?? [];
     const folderName = id => folders.find(folder => folder.id === id)?.name ?? '';
-    const usedFolders = folders.filter(folder => library.some(item => item.folderId === folder.id));
+    const encyclopedia = ctx.options?.encyclopedia;
+    if (encyclopedia?.status === 'idle') Promise.resolve(encyclopedia.load()).then(() => render()).catch(() => {});
+    const worlds = [...(encyclopedia?.data?.worlds ?? [])].filter(world => !world.archived).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    const inWorld = new Set(worlds.map(world => world.id));
+    if (closetWorld && closetWorld !== '__archive' && !inWorld.has(closetWorld)) closetWorld = '';
+    const ofWorld = item => !closetWorld || (closetWorld === '__archive' ? !inWorld.has(item.worldId) : item.worldId === closetWorld);
     const whoSearch = element('input', { type: 'search', value: closetWho, placeholder: 'Найти по имени', 'aria-label': 'Найти героя или персону', className: 'ku-search' });
     whoSearch.addEventListener('change', () => { closetWho = whoSearch.value; render(); });
-    const whoFolder = element('select', { 'aria-label': 'Папка' }, [
-      element('option', { value: '', text: 'Все папки', selected: !closetFolder }),
-      element('option', { value: '__none', text: 'Без папки', selected: closetFolder === '__none' }),
-      ...usedFolders.map(folder => element('option', { value: folder.id, text: folder.name, selected: closetFolder === folder.id })),
+    const whoWorld = element('select', { 'aria-label': 'Мир' }, [
+      element('option', { value: '', text: 'Все миры', selected: !closetWorld }),
+      ...worlds.map(world => element('option', { value: world.id, text: world.name, selected: closetWorld === world.id })),
+      element('option', { value: '__archive', text: 'Архив (без мира)', selected: closetWorld === '__archive' }),
     ]);
-    whoFolder.addEventListener('change', () => { closetFolder = whoFolder.value; render(); });
-    who.append(whoSearch, whoFolder);
+    whoWorld.addEventListener('change', () => {
+      closetWorld = whoWorld.value;
+      // the hero follows the world: the first one of it
+      closetFor = ordered.find(ofWorld)?.id ?? closetFor;
+      render();
+    });
+    who.append(whoWorld, whoSearch);
     const whoText = closetWho.trim().toLocaleLowerCase('ru-RU');
     const visibleWho = item => (!whoText || `${item.name} ${(item.aliases ?? []).join(' ')}`.toLocaleLowerCase('ru-RU').includes(whoText))
-      && (!closetFolder || (closetFolder === '__none' ? !item.folderId : item.folderId === closetFolder || item.id === closetFor));
-    for (const [title, isPersona] of [['Персонажи', false], ['Персоны', true]]) {
-      const group = ordered.filter(item => Boolean(item.persona) === isPersona && visibleWho(item));
-      who.append(element('div', { className: 'ku-closet-group', text: `${title} · ${group.length}` }));
+      && ofWorld(item);
+    const gone = item => personaGone(item, snapshot().tavernAvatars);
+    for (const [title, isPersona, isGone] of [['Персонажи', false, false], ['Персоны', true, false], ['Нет в таверне', true, true]]) {
+      const group = ordered.filter(item => Boolean(item.persona) === isPersona && gone(item) === isGone && visibleWho(item));
+      if (isGone && !group.length) continue;
+      let into = who;
+      if (isGone) {
+        // folded: these personas were removed in SillyTavern, their cards stay in the library until removed in the Archive
+        into = element('details', { className: 'ku-closet-gone', title: 'Эти персоны удалены в самой таверне, а их карточки и шкафы сохранены. Удалить карточки насовсем можно в «Энциклопедия миров → Архив».' }, [element('summary', { className: 'ku-closet-group', text: `${title} · ${group.length}` })]);
+        into.open = goneOpen || group.some(item => item.id === closetFor);
+        into.addEventListener('toggle', () => { goneOpen = into.open; });
+        who.append(into);
+      } else who.append(element('div', { className: 'ku-closet-group', text: `${title} · ${group.length}` }));
       if (!group.length) who.append(element('p', { className: 'muted ku-small', text: 'Никого не нашлось.' }));
       for (const item of group) {
         const count = (item.closet?.cardIds?.length ?? 0) + (item.closet?.lookIds?.length ?? 0);
         const node = element('button', { type: 'button', className: `ku-wsb${item.id === closetFor ? ' on' : ''}`, 'aria-current': item.id === closetFor ? 'true' : null, title: `${entityOf.has(item.id) ? 'Карточка включена в этом чате' : 'Карточка не включена в этом чате'}${folderName(item.folderId) ? ` · папка «${folderName(item.folderId)}»` : ''}` }, [
-          element('span', { text: `${entityOf.has(item.id) ? '● ' : ''}${item.name}` }), element('i', { text: String(count) })]);
+          ...(item.image ? [element('img', { className: 'ku-wsb-face', src: imageUrl(item.image), alt: '', loading: 'lazy' })] : []),
+          element('span', { text: `${entityOf.has(item.id) ? '● ' : ''}${item.name}` }), ...(closetDrafts.has(item.id) ? [element('b', { className: 'ku-wsb-dirty', text: 'не сохранён' })] : []), element('i', { text: String(count) })]);
         node.addEventListener('click', () => { closetFor = item.id; render(); });
-        who.append(node);
+        into.append(node);
       }
     }
 
@@ -417,31 +473,35 @@ export function createWardrobePages(ctx) {
       element('h3', { text: `Шкаф: ${card.name}`, style: { margin: '0' } }),
       element('span', { className: 'muted ku-small', text: `вещей ${closet.cardIds.length}, образов ${closet.lookIds.length}${owner ? '' : ' · карточка не включена в этом чате'}` }),
     ]));
-    main.append(element('p', { className: 'muted ku-small', style: { margin: '0 0 6px' }, text: 'Нажимайте на вещи и образы, чтобы положить их в шкаф (повторное нажатие убирает). Это тот же шкаф, что в карточке персонажа. В чате герой выбирает одежду из него.' }));
+    main.append(element('p', { className: 'muted ku-small', style: { margin: '0 0 6px' }, text: 'Нажимайте на вещи и образы, чтобы положить их в шкаф (повторное нажатие убирает), потом «Сохранить шкаф». Кнопка 📌 на вещи закрепляет её за этим героем: в чужие шкафы она не попадёт. В чате герой выбирает одежду из своего шкафа. Замок 🔒 делает вещь несъёмной (татуировка, шрам, примета): она на герое в каждом чате с самого начала и всегда описана модели. Замок сохраняет шкаф сразу, вместе с остальными изменениями.' }));
+    if (draft) main.append(element('div', { className: 'ku-row ku-ask ku-closet-save', role: 'status' }, [
+      element('span', { className: 'ku-small', text: 'Есть несохранённые изменения.' }),
+      element('span', { className: 'ku-push' }),
+      button('Отменить', 'btn small', () => { closetDrafts.delete(card.id); render(); }, 'Вернуть шкаф, каким он сохранён'),
+      button('Сохранить шкаф', 'btn primary small', () => saveCloset(card, draft)),
+    ]));
 
     // Filters and quick actions.
     const search = element('input', { type: 'search', value: closetQuery, placeholder: 'Найти вещь', 'aria-label': 'Поиск вещи для шкафа', className: 'ku-search' });
-    search.addEventListener('change', () => { closetQuery = search.value; render(); });
+    search.addEventListener('change', () => { closetQuery = search.value; closetLimit = 240; render(); });
     const category = element('select', { 'aria-label': 'Раздел' }, [element('option', { value: '', text: 'Все разделы' }), ...WARDROBE_CATEGORIES.map(([id, label]) => element('option', { value: id, text: label, selected: id === closetCat }))]);
-    category.addEventListener('change', () => { closetCat = category.value; render(); });
-    const shelfSelect = element('select', { 'aria-label': 'Полка' }, [element('option', { value: '', text: 'Все полки' }), ...Object.entries(WARDROBE_SHELVES).map(([id, label]) => element('option', { value: id, text: `Полка: ${label}`, selected: id === closetShelfPick }))]);
-    shelfSelect.addEventListener('change', () => { closetShelfPick = shelfSelect.value; render(); });
+    category.addEventListener('change', () => { closetCat = category.value; closetLimit = 240; render(); });
     const genderSelect = element('select', { 'aria-label': 'Пол вещей' }, [element('option', { value: '', text: 'Любой пол' }), ...Object.entries(WARDROBE_GENDERS).map(([id, label]) => element('option', { value: id, text: label, selected: id === closetGenderPick }))]);
     genderSelect.addEventListener('change', () => { closetGenderPick = genderSelect.value; render(); });
     const text = closetQuery.trim().toLocaleLowerCase('ru-RU');
-    const shown = everything.filter(item => (!closetCat || item.category === closetCat) && (!closetShelfPick || item.shelf === closetShelfPick) && (!closetGenderPick || item.gender === closetGenderPick)
-      && (!closetOnly || closet.cardIds.includes(item.id)) && (!text || `${cardLabel(item)} ${item.description ?? ''}`.toLocaleLowerCase('ru-RU').includes(text)));
+    const shown = everything.filter(item => (!closetCat || item.category === closetCat) && (!closetGenderPick || item.gender === closetGenderPick)
+      && (!closetOnly || closet.cardIds.includes(item.id)) && (!closetTag || hasTag(item, closetTag)) && (!text || `${cardLabel(item)} ${item.description ?? ''}`.toLocaleLowerCase('ru-RU').includes(text)));
     const wornNow = owner ? (worn()[owner]?.cardIds ?? []).filter(id => everything.some(item => item.id === id)) : [];
     const tie = (list, ids, on) => { const set = new Set(list); for (const id of ids) { if (on) set.add(id); else set.delete(id); } return [...set]; };
     main.append(element('div', { className: 'ku-row ku-wtools' }, [
-      search, category, shelfSelect, genderSelect,
+      search, category, genderSelect, ...[tagSelect(closetTag, value => { closetTag = value; render(); })].filter(Boolean),
       Object.assign(button(closetOnly ? 'Показаны только выбранные' : 'Только выбранные', `btn small${closetOnly ? ' primary' : ''}`, () => { closetOnly = !closetOnly; render(); }, 'Спрятать всё, чего ещё нет в шкафу'), {}),
     ]));
     main.append(element('div', { className: 'ku-row' }, [
-      button(`Положить всё показанное (${shown.length})`, 'btn small', () => saveCloset(card, { ...closet, cardIds: tie(closet.cardIds, shown.map(item => item.id), true) }, 'Вещи положены в шкаф'), 'Все вещи, которые видны сейчас по фильтрам'),
-      button('Убрать всё показанное', 'btn small', () => saveCloset(card, { ...closet, cardIds: tie(closet.cardIds, shown.map(item => item.id), false) }, 'Вещи убраны из шкафа')),
-      ...(owner ? [Object.assign(button(`Взять то, что надето сейчас (${wornNow.length})`, 'btn small', () => saveCloset(card, { ...closet, cardIds: tie(closet.cardIds, wornNow, true) }, 'Надетое положено в шкаф'), 'Вещи, которые на герое в этом чате'), { disabled: !wornNow.length })] : []),
-      ...(closet.cardIds.length || closet.lookIds.length ? [button('Очистить шкаф', 'btn small', () => saveCloset(card, { cardIds: [], lookIds: [], ownIds: [] }, 'Шкаф пуст'), 'Убрать из шкафа всё: вещи и образы')] : []),
+      button(`Положить всё показанное (${shown.length})`, 'btn small', () => changeCloset(card, { ...closet, cardIds: tie(closet.cardIds, shown.map(item => item.id), true) }), 'Все вещи, которые видны сейчас по фильтрам'),
+      button('Убрать всё показанное', 'btn small', () => changeCloset(card, { ...closet, cardIds: tie(closet.cardIds, shown.map(item => item.id), false) })),
+      ...(owner ? [Object.assign(button(`Взять то, что надето сейчас (${wornNow.length})`, 'btn small', () => changeCloset(card, { ...closet, cardIds: tie(closet.cardIds, wornNow, true) }), 'Вещи, которые на герое в этом чате'), { disabled: !wornNow.length })] : []),
+      ...(closet.cardIds.length || closet.lookIds.length ? [button('Очистить шкаф', 'btn small', () => changeCloset(card, { cardIds: [], lookIds: [], ownIds: [], fixedIds: [] }), 'Убрать из шкафа всё: вещи и образы')] : []),
     ]));
 
     // Outfits.
@@ -451,7 +511,7 @@ export function createWardrobePages(ctx) {
       for (const look of looks) {
         const on = closet.lookIds.includes(look.id);
         const chip = element('button', { type: 'button', className: `ku-chip ku-knower${on ? ' seen' : ''}`, 'aria-pressed': String(on), title: `${look.cardIds.length} вещей` }, [`${on ? '✓ ' : ''}${look.name}`]);
-        chip.addEventListener('click', () => saveCloset(card, { ...closet, lookIds: tie(closet.lookIds, [look.id], !on) }, on ? `Образ «${look.name}» убран из шкафа` : `Образ «${look.name}» лёг в шкаф`));
+        chip.addEventListener('click', () => changeCloset(card, { ...closet, lookIds: tie(closet.lookIds, [look.id], !on) }));
         row.append(chip);
       }
       main.append(row);
@@ -460,21 +520,60 @@ export function createWardrobePages(ctx) {
     // Things: one tap puts a thing into the closet.
     main.append(element('p', { className: 'section-title', style: { margin: '10px 0 6px' }, text: `Вещи · ${shown.length}` }));
     const grid = element('div', { className: 'ku-tiles ku-closet-tiles' });
-    for (const item of shown.slice(0, 240)) {
+    for (const item of shown.slice(0, closetLimit)) {
       const on = closet.cardIds.includes(item.id);
       const tileNode = element('button', { type: 'button', className: `ku-tile ku-ctile${on ? ' in' : ''}`, 'aria-pressed': String(on), 'aria-label': `${cardLabel(item)}: ${on ? 'убрать из шкафа' : 'положить в шкаф'}` });
       tileNode.append(item.image
         ? element('img', { className: 'ku-pic', src: imageUrl(item.image), alt: '', loading: 'lazy', draggable: false })
         : element('span', { className: 'ku-pic ku-nopic', 'aria-hidden': 'true' }, [icon('shirt'), element('span', { text: SECTION[item.category] })]));
       tileNode.append(element('span', { className: 'ku-cap', text: cardLabel(item) }), element('span', { className: 'ku-closet-tick', 'aria-hidden': 'true', text: on ? '✓' : '' }));
-      tileNode.addEventListener('click', () => saveCloset(card, { ...closet, cardIds: tie(closet.cardIds, [item.id], !on) }));
-      grid.append(tileNode);
+      tileNode.addEventListener('click', () => changeCloset(card, { ...closet, cardIds: tie(closet.cardIds, [item.id], !on) }));
+      const pinned = closet.ownIds.includes(item.id);
+      const pin = on ? button('📌', `ku-cpin${pinned ? ' on' : ''}`, () => changeCloset(card, { ...closet, ownIds: tie(closet.ownIds, [item.id], !pinned) }), pinned ? `${cardLabel(item)}: открепить, вещь снова могут брать другие` : `${cardLabel(item)}: закрепить только за этим героем`) : null;
+      pin?.setAttribute('aria-pressed', String(pinned));
+      const fixed = closet.fixedIds.includes(item.id);
+      const lock = on ? button('🔒', `ku-cpin ku-cfix${fixed ? ' on' : ''}`, () => saveCloset(card, { ...closet, fixedIds: tie(closet.fixedIds, [item.id], !fixed) }), fixed ? `${cardLabel(item)}: сейчас не снимается; нажмите, чтобы снова можно было снимать` : `${cardLabel(item)}: сделать несъёмной, всегда на этом герое`) : null;
+      lock?.setAttribute('aria-pressed', String(fixed));
+      grid.append(element('div', { className: 'ku-cwrap' }, [tileNode, ...(pin ? [pin, lock] : [])]));
     }
     main.append(grid);
     if (!shown.length) main.append(element('p', { className: 'muted ku-small', text: everything.length ? 'Под такие фильтры вещей нет.' : 'В гардеробе пока нет вещей: добавьте картинки в разделах слева.' }));
-    if (shown.length > 240) main.append(element('p', { className: 'muted ku-small', text: 'Показаны первые 240: сузьте поиск или выберите раздел.' }));
+    if (shown.length > closetLimit) {
+      main.append(element('p', { className: 'muted ku-small', text: `Показано ${closetLimit} из ${shown.length}: сузьте поиск или раздел, либо покажите ещё.` }));
+      main.append(button('Показать ещё 240', 'btn small', () => { closetLimit += 240; render(); }), button('Показать все', 'btn small', () => { closetLimit = shown.length; render(); }));
+    }
     pane.append(element('div', { className: 'ku-closet-split' }, [who, main]));
     return pane;
+  }
+
+  /** A tag for all the ticked pieces at once: put it on or take it off. Picked from the tags of their sections. */
+  function tagChosen() {
+    if (!chosen.size) return [];
+    const sections = new Set(wardrobe().cards.filter(card => chosen.has(card.id)).map(card => card.category));
+    const known = collectTags([
+      { tags: [...sections].flatMap(category => listOf('wardrobe', category).map(entry => entry.tag)) },
+      ...wardrobe().cards.filter(card => sections.has(card.category)),
+    ]).map(entry => entry.tag);
+    const NEW = '__new';
+    const pick = element('select', { 'aria-label': 'Тег для отмеченных' }, [
+      element('option', { value: '', text: 'Выберите тег' }),
+      ...known.map(tag => element('option', { value: tag, text: `#${tag}`, selected: tag === bulkTag })),
+      element('option', { value: NEW, text: '＋ Новый тег…', selected: bulkTag === NEW }),
+    ]);
+    const name = element('input', { type: 'text', maxLength: 40, placeholder: 'новый тег', 'aria-label': 'Новый тег для отмеченных', hidden: bulkTag !== NEW });
+    pick.addEventListener('change', () => { bulkTag = pick.value; name.hidden = bulkTag !== NEW; if (!name.hidden) name.focus(); });
+    const apply = add => attempt(async () => {
+      const tag = (pick.value === NEW ? name.value : pick.value).trim();
+      if (!tag) throw new TypeError('Выберите тег');
+      for (const card of wardrobe().cards.filter(item => chosen.has(item.id))) {
+        const tags = (card.tags ?? []).filter(item => tagKey(item) !== tagKey(tag));
+        await act('onWardrobeUpdateCard', { cardId: card.id, changes: { tags: add ? [...tags, tag] : tags } }, 'wardrobe-update');
+      }
+      if (add) { try { for (const category of sections) createTags('wardrobe', category, [tag]); } catch { /* tags are not set up: the cards keep theirs anyway */ } }
+      bulkTag = tag;
+      render();
+    }, add ? 'Тег добавлен отмеченным' : 'Тег убран у отмеченных');
+    return [pick, name, button('＋ Тег', 'btn small', () => apply(true), 'Добавить тег всем отмеченным'), button('− Тег', 'btn small', () => apply(false), 'Убрать этот тег у всех отмеченных')];
   }
 
   function renderWardrobe() {
@@ -501,16 +600,15 @@ export function createWardrobePages(ctx) {
     const auto = element('input', { type: 'checkbox', className: 'ku-switch', checked: describeOnUpload, 'aria-label': 'Описывать картинки сразу' });
     auto.addEventListener('change', () => rememberDescribe(auto.checked));
     if (!things && !looksTab && !closetsTab) view.append(element('div', { className: 'ku-row ku-wtools' }, [
-      seg(Object.entries(WARDROBE_SHELVES), shelf, 'Полка', key => { shelf = key; picked.clear(); lookId = ''; target = ''; render(); }),
       seg(Object.entries(WARDROBE_GENDERS), gender, 'Женское, унисекс или мужское', key => { gender = key; render(); }),
       search,
       sortControls(),
       button('+ Создать карточку', 'btn primary small', () => attempt(async () => {
-        const card = await act('onWardrobeAddCard', { shelf, gender, category: section || 'top', name: 'Новая карточка' }, 'wardrobe-add');
+        const card = await act('onWardrobeAddCard', { gender, category: section || 'top', name: 'Новая карточка' }, 'wardrobe-add');
         openId = card?.id ?? '';
       }), 'Новая карточка: картинку и описание добавите в ней (картинки можно и просто перетащить в галерею)'),
       filePicker('+ Готовый образ', { multiple: false, onFiles: files => addPictures(files, { asOutfit: true }) }),
-      button(selecting ? 'Готово' : 'Выбрать', selecting ? 'btn primary small' : 'btn small', () => { selecting = !selecting; chosen.clear(); render(); }, 'Отметить галочками несколько карточек: описать или перевести только их'),
+      button(selecting ? 'Готово' : 'Выбрать', selecting ? 'btn primary small' : 'btn small', () => { selecting = !selecting; chosen.clear(); render(); }, 'Отметить галочками несколько карточек: описать, перевести или удалить только их'),
       element('label', { className: 'ku-inline ku-small', title: 'Сразу просить модель описать новые картинки (тратит запрос на каждую)' }, [auto, 'описывать сразу']),
       ...(snapshot().inbox?.available ? [button(importing ? 'Забираю…' : 'Из папки', 'btn small', importInbox, 'Забрать картинки, которые вы положили в папку «Гардероб» на компьютере')] : []),
     ]));
@@ -519,8 +617,8 @@ export function createWardrobePages(ctx) {
 
     const body = element('div', { className: 'ku-wbody' });
     const sections = element('nav', { className: 'ku-wsec', 'aria-label': 'Подразделы' });
-    const ofShelf = cardsOf(wardrobe(), { shelf, gender });
-    const waiting = (snapshot().inbox?.places ?? []).filter(place => place.shelf === shelf && (!place.gender || place.gender === gender));
+    const ofShelf = cardsOf(wardrobe(), { gender });
+    const waiting = (snapshot().inbox?.places ?? []).filter(place => !place.gender || place.gender === gender);
     const fresh = count => (count ? [element('b', { className: 'ku-wnew', text: `+${count}`, title: 'Новых картинок в папке «Гардероб»: нажмите «Забрать»' })] : []);
     for (const [key, label] of [['', 'Всё'], ...WARDROBE_CATEGORIES]) {
       const count = key ? ofShelf.filter(card => card.category === key).length : ofShelf.length;
@@ -528,7 +626,7 @@ export function createWardrobePages(ctx) {
       node.addEventListener('click', () => { section = key; render(); });
       sections.append(node);
     }
-    const looksCount = wardrobe().looks.filter(look => look.shelf === shelf).length;
+    const looksCount = wardrobe().looks.length;
     const looksNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-things${looksTab ? ' on' : ''}`, 'aria-current': looksTab ? 'true' : null, title: 'Готовые образы: что в них входит видно по картинкам. Здесь же образ собирается и надевается.' }, [element('span', { text: 'Образы' }), element('i', { text: String(looksCount) })]);
     looksNode.addEventListener('click', () => { section = LOOKS; render(); });
     const thingsCount = (snapshot().locationLibrary?.items ?? []).length + (world().items ?? []).filter(item => !item.libraryId).length;
@@ -545,13 +643,15 @@ export function createWardrobePages(ctx) {
 
     // The folder for pictures of this section is made when it is opened (not all of them up front): once per section.
     if (section && snapshot().inbox?.available) {
-      const key = `${shelf}/${gender}/${section}`;
+      const key = `${gender}/${section}`;
       if (!preparedFolders.has(key)) {
         preparedFolders.add(key);
-        Promise.resolve(ctx.facade.invoke('onWardrobePrepareFolder', { shelf, gender, category: section })).catch(() => preparedFolders.delete(key));
+        Promise.resolve(ctx.facade.invoke('onWardrobePrepareFolder', { shelf: 'characters', gender, category: section })).catch(() => preparedFolders.delete(key));
       }
     }
     const gallery = element('div', { className: 'ku-wgal' });
+    const filterRow = tagBar(cardsOf(wardrobe(), { gender }).filter(card => !section || card.category === section), galleryTags, render);
+    if (filterRow) gallery.append(filterRow);
     const list = visibleCards();
     const title = element('p', { className: 'section-title', text: `${query.trim() ? 'Найдено' : (section ? SECTION[section] : 'Всё')} · ${list.length}` });
     // The translation of what is shown here (the open shelf, gender and section): always on the page, even for cards without pictures.
@@ -567,7 +667,7 @@ export function createWardrobePages(ctx) {
       }, 'wardrobe-translate'), result => (result === null ? '' : result?.missing
         ? `Проверено карточек: ${result.checked}, переведено: ${result.done}`
         : `Проверено карточек: ${result?.checked ?? 0}. Всё уже на английском, переводить нечего.`)).finally(() => { translating = null; render(); });
-    }, `${ticked ? `Только отмеченные карточки: ${targets.length}. ` : ''}Работает на то, что открыто сейчас: ${shelf === 'persona' ? 'полка персоны' : 'полка героев'}, ${query.trim() ? 'найденное' : section ? `раздел «${SECTION[section]}»` : 'все разделы'} (${list.length}). Что уже на английском, остаётся; русские описания переводит модель, названия не трогает. Переводит: ${modelOfTranslation()}`), { disabled: Boolean(translating) || !targets.length });
+    }, `${ticked ? `Только отмеченные карточки: ${targets.length}. ` : ''}Работает на то, что открыто сейчас: ${query.trim() ? 'найденное' : section ? `раздел «${SECTION[section]}»` : 'все разделы'} (${list.length}). Что уже на английском, остаётся; русские описания переводит модель, названия не трогает. Переводит: ${modelOfTranslation()}`), { disabled: Boolean(translating) || !targets.length });
     const redo = targets.some(card => card.image) ? (() => {
       // Every card shown here, described again from its picture: the description only.
       const node = button(redescribing ? 'Переписываю…' : ticked ? `Описать выбранные (${targets.length})` : 'Переписать описания', 'btn small', () => {
@@ -585,9 +685,13 @@ export function createWardrobePages(ctx) {
     if (translating) gallery.append(element('div', { className: 'ku-genbadge ku-joblane', role: 'status' }, [element('span', { className: 'ku-genspin', 'aria-hidden': 'true' }), element('span', { text: translating.text })]));
     if (selecting) {
       gallery.append(element('div', { className: 'ku-row ku-ask' }, [
-        element('span', { className: 'ku-small', text: chosen.size ? `Отмечено: ${chosen.size}. Кнопки справа работают только на них.` : 'Отметьте карточки галочками: описать или перевести можно только их.' }),
+        element('span', { className: 'ku-small', text: chosen.size ? `Отмечено: ${chosen.size}. Кнопки справа работают только на них.` : 'Отметьте карточки галочками: их можно описать, перевести или удалить.' }),
         button('Все показанные', 'btn small', () => { for (const card of list) chosen.add(card.id); render(); }),
         button('Снять отметки', 'btn small', () => { chosen.clear(); render(); }),
+        ...tagChosen(),
+        ...(chosen.size ? [button(`Удалить отмеченные (${chosen.size})`, 'btn small danger', () => attempt(
+          () => act('onWardrobeRemoveCards', { cardIds: [...chosen] }, 'wardrobe-remove'),
+          count => { if (count) { chosen.clear(); openId = ''; } return count ? `Удалено карточек: ${count}` : ''; }), 'Удалить все отмеченные карточки; сначала спросит')] : []),
       ]));
     }
     gallery.append(element('div', { className: 'ku-row' }, [title, element('span', { className: 'ku-push' }), translate, ...(redo ? [redo] : [])]));
@@ -634,19 +738,18 @@ export function createWardrobePages(ctx) {
 
     const typed = draft?.cardId === card.id ? draft.fields : {};
     const name = element('input', { type: 'text', value: typed.name ?? card.name, 'aria-label': 'Название', placeholder: 'Название' });
-    const shelfSelect = element('select', { 'aria-label': 'Полка' }, Object.entries(WARDROBE_SHELVES).map(([key, text]) => element('option', { value: key, text, selected: key === (typed.shelf ?? card.shelf) })));
     const genderSelect = element('select', { 'aria-label': 'Женское, унисекс или мужское' }, Object.entries(WARDROBE_GENDERS).map(([key, text]) => element('option', { value: key, text, selected: key === (typed.gender ?? card.gender) })));
     const sectionSelect = element('select', { 'aria-label': 'Подраздел' }, WARDROBE_CATEGORIES.map(([key, text]) => element('option', { value: key, text, selected: key === (typed.category ?? card.category) })));
     const description = element('textarea', { rows: 7, value: typed.description ?? card.description, 'aria-label': 'Описание', placeholder: 'Как выглядит: цвет, ткань, крой, детали. Можно написать самой или попросить модель по картинке.' });
-    // Tattoos: where it is — the description and the narrator use it.
+    // Tattoos, jewellery, accessories: where it is — the description and the narrator use it.
     const placement = element('input', { type: 'text', value: typed.placement ?? card.placement ?? '', 'aria-label': 'Где находится', placeholder: 'например: левое предплечье, вдоль позвоночника, за ухом' });
     const placementField = element('div', { className: 'field' }, [element('label', { text: 'Где находится' }), placement,
-      element('p', { className: 'muted ku-small ku-hint', text: '«Описать по картинке» напишет именно это место, рассказчик получит его вместе с тату.' })]);
-    const showPlacement = () => { placementField.hidden = sectionSelect.value !== 'tattoos'; };
+      element('p', { className: 'muted ku-small ku-hint', text: '«Описать по картинке» напишет именно это место, рассказчик получит его вместе с названием вещи.' })]);
+    const showPlacement = () => { placementField.hidden = !PLACED_CATEGORIES.includes(sectionSelect.value); };
     sectionSelect.addEventListener('change', showPlacement);
     showPlacement();
-    const fields = () => ({ name: name.value, shelf: shelfSelect.value, gender: genderSelect.value, category: sectionSelect.value, description: description.value, placement: placement.value });
-    for (const node of [name, shelfSelect, genderSelect, sectionSelect, description, placement]) {
+    const fields = () => ({ name: name.value, gender: genderSelect.value, category: sectionSelect.value, description: description.value, placement: placement.value });
+    for (const node of [name, genderSelect, sectionSelect, description, placement]) {
       for (const type of ['input', 'change']) node.addEventListener(type, () => { draft = { cardId: card.id, fields: fields() }; });
     }
     // How much of it the narrator gets: the start only, past the limit.
@@ -687,10 +790,10 @@ export function createWardrobePages(ctx) {
     ]) : null;
 
     const who = new Set(wearersOf(card.id));
-    const people = wearers(card.shelf);
+    const people = wearers();
     const wearBox = element('div', { className: 'ku-wear' }, [element('strong', { className: 'ku-small', text: 'Носит в этом чате' })]);
     if (!people.length) {
-      wearBox.append(element('p', { className: 'muted ku-small', text: card.shelf === 'persona' ? 'Персона не выбрана в этом чате.' : 'В чате пока нет персонажей.' }));
+      wearBox.append(element('p', { className: 'muted ku-small', text: 'В чате пока некого одевать.' }));
     } else {
       wearBox.append(element('div', { className: 'ku-row' }, people.map(id => {
         const on = who.has(id);
@@ -705,13 +808,14 @@ export function createWardrobePages(ctx) {
 
     const form = element('div', { className: 'ku-wform' }, [
       element('div', { className: 'ku-row' }, [
-        element('span', { className: 'muted ku-small', text: `${WARDROBE_SHELVES[card.shelf]} · ${WARDROBE_GENDERS[card.gender]} · ${SECTION[card.category]}` }),
+        element('span', { className: 'muted ku-small', text: `${WARDROBE_GENDERS[card.gender]} · ${SECTION[card.category]}` }),
         element('span', { className: 'ku-push' }),
         Object.assign(element('button', { type: 'button', className: 'ku-ib', 'aria-label': 'Закрыть', title: 'Закрыть' }, [icon('close')]), { onclick: close }),
       ]),
       element('div', { className: 'field' }, [element('label', { text: 'Название' }), name]),
-      element('div', { className: 'ku-row ku-wselects' }, [shelfSelect, genderSelect, sectionSelect]),
+      element('div', { className: 'ku-row ku-wselects' }, [genderSelect, sectionSelect]),
       placementField,
+      tagRow('wardrobe', card.id, { changed: render, report: setStatus }),
       element('div', { className: 'field' }, [element('div', { className: 'ku-row' }, [element('label', { text: 'Описание' }), element('span', { className: 'ku-push' }), translateOne, describeButton]), description, counter]),
       replaceRow,
       wearBox,
@@ -764,16 +868,18 @@ export function createWardrobePages(ctx) {
     const root = element('div', { className: 'ku-wgal ku-lk' });
     const cards = wardrobe().cards;
     for (const id of [...picked]) if (!cards.some(card => card.id === id)) picked.delete(id);
-    const looks = wardrobe().looks.filter(look => look.shelf === shelf);
+    const looks = wardrobe().looks;
     root.append(element('div', { className: 'ku-row ku-wtools' }, [
-      seg(Object.entries(WARDROBE_SHELVES), shelf, 'Полка', key => { shelf = key; closeLook(); target = ''; render(); }),
       seg(Object.entries(WARDROBE_GENDERS), gender, 'Женское, унисекс или мужское', key => { gender = key; render(); }),
       element('span', { className: 'ku-push' }),
       button('+ Новый образ', 'btn primary small', () => { startLook(); render(); }),
     ]));
-    root.append(element('p', { className: 'section-title', text: `Образы · ${looks.length}` }));
+    const lookBar = tagBar(looks, lookTags, render);
+    const shownLooks = looks.filter(look => hasTags(look, lookTags));
+    root.append(element('p', { className: 'section-title', text: `Образы · ${shownLooks.length}` }));
+    if (lookBar) root.append(lookBar);
     if (!looks.length) root.append(element('p', { className: 'muted', text: 'Образов пока нет. «+ Новый образ»: отметьте вещи по картинкам, и они сложатся в один образ.' }));
-    root.append(element('div', { className: 'ku-lkgrid' }, looks.map(look => {
+    root.append(element('div', { className: 'ku-lkgrid' }, shownLooks.map(look => {
       const node = element('button', { type: 'button', className: `ku-lkcard${editing && lookId === look.id ? ' on' : ''}`, title: composeOutfit(wardrobe(), look.cardIds) }, [
         collage(look.cardIds, cards),
         element('span', { className: 'ku-lkname', text: look.name || 'Без названия' }),
@@ -782,7 +888,7 @@ export function createWardrobePages(ctx) {
       node.addEventListener('click', () => { openLook(look); render(); });
       return node;
     })));
-    if (editing) root.append(renderLookBoard());
+    if (editing) root.append(...(looks.some(look => look.id === lookId) ? [tagRow('look', lookId, { changed: render, report: setStatus })] : []), renderLookBoard());
     return root;
   }
 
@@ -796,7 +902,7 @@ export function createWardrobePages(ctx) {
     name.addEventListener('input', () => { lookName = name.value; });
     const save = button(lookId ? 'Сохранить' : 'Сохранить образ', 'btn primary small', () => attempt(async () => {
       if (lookId) await act('onWardrobeUpdateLook', { lookId, changes: { name: lookName, cardIds: [...picked] } }, 'wardrobe-look');
-      else { const look = await act('onWardrobeAddLook', { shelf, name: lookName, cardIds: [...picked] }, 'wardrobe-look'); lookId = look?.id ?? ''; }
+      else { const look = await act('onWardrobeAddLook', { name: lookName, cardIds: [...picked] }, 'wardrobe-look'); lookId = look?.id ?? ''; }
     }, 'Образ сохранён'));
     save.disabled = !chosen.length;
     const head = element('div', { className: 'ku-lkhead' }, [
@@ -823,7 +929,7 @@ export function createWardrobePages(ctx) {
     if (!people.includes(target)) target = people[0] ?? '';
     const dress = element('div', { className: 'ku-lkwear' });
     if (!people.length) {
-      dress.append(element('span', { className: 'muted ku-small', text: shelf === 'persona' ? 'Персона не выбрана в этом чате: надеть образ пока некому.' : 'В чате пока нет персонажей: надеть образ пока некому.' }));
+      dress.append(element('span', { className: 'muted ku-small', text: 'В чате пока некого одевать.' }));
     } else {
       const who = element('select', { 'aria-label': 'Кому надеть' }, people.map(id => element('option', { value: id, text: nameOf(id), selected: id === target })));
       who.addEventListener('change', () => { target = who.value; });
@@ -838,7 +944,7 @@ export function createWardrobePages(ctx) {
     ]));
 
     // the picker: every piece of the shelf, by pictures; a click puts it in or takes it out
-    const ofShelf = cardsOf(wardrobe(), { shelf, gender });
+    const ofShelf = cardsOf(wardrobe(), { gender });
     const search = element('input', { type: 'search', value: pickQuery, placeholder: 'Поиск вещи', 'aria-label': 'Поиск вещи для образа', className: 'ku-search' });
     search.addEventListener('change', () => { pickQuery = search.value; render(); });
     const cats = element('div', { className: 'ku-lkcats', role: 'group', 'aria-label': 'Раздел' }, [['', 'Всё'], ...WARDROBE_CATEGORIES].map(([key, label]) => {
@@ -847,7 +953,7 @@ export function createWardrobePages(ctx) {
       chip.addEventListener('click', () => { pickCat = key; render(); });
       return chip;
     }));
-    const pool = pickQuery.trim() ? searchCards(wardrobe(), pickQuery, { shelf }) : ofShelf.filter(card => !pickCat || card.category === pickCat);
+    const pool = pickQuery.trim() ? searchCards(wardrobe(), pickQuery) : ofShelf.filter(card => !pickCat || card.category === pickCat);
     const grid = element('div', { className: 'ku-lkpick' }, pool.map(card => {
       const on = picked.has(card.id);
       const tileNode = element('button', { type: 'button', className: `ku-tile${on ? ' on' : ''}`, 'aria-pressed': String(on), 'aria-label': `${cardLabel(card)} — ${on ? 'убрать из образа' : 'в образ'}` }, [
@@ -921,12 +1027,12 @@ export function createWardrobePages(ctx) {
       ? `Чтобы всё дошло целиком, нужно: ${steps.join(', ')}.`
       : 'Значений больше не поднять: дело в длине самих описаний.' }));
     for (const item of need.tooLong ?? []) {
-      box.append(element('p', { className: 'ku-small', text: `«${item.label}» у ${nameOf(item.entityId)} — ${item.total} символов, а на одну вещь можно не больше 1000: целиком не уйдёт, сократите описание.` }));
+      box.append(element('p', { className: 'ku-small', text: `«${item.label}» у ${nameOf(item.entityId)} — ${item.total} символов, а на одну вещь можно не больше 3000: целиком не уйдёт, сократите описание.` }));
     }
     for (const id of need.overCharacter ?? []) {
-      box.append(element('p', { className: 'ku-small', text: `У ${nameOf(id)} все описания вместе больше 4000 символов: целиком не уйдут, сократите или снимите лишнее.` }));
+      box.append(element('p', { className: 'ku-small', text: `У ${nameOf(id)} все описания вместе больше 16000 символов: целиком не уйдут, сократите или снимите лишнее.` }));
     }
-    if (!need.scene) box.append(element('p', { className: 'ku-small', text: 'Даже с объёмом сцены 6000 описания не влезут: сократите их или уберите кого-то со сцены.' }));
+    if (!need.scene) box.append(element('p', { className: 'ku-small', text: 'Даже с объёмом сцены 20000 описания не влезут: сократите их или уберите кого-то со сцены.' }));
     if (Object.keys(patch).length) {
       box.append(button('Поставить нужные значения', 'btn primary small', () => attempt(() => act('onSettingsChange', { settings: patch }, 'settings-change'), 'Лимиты подняты'),
         'Записать эти значения в «Настройки → Знания и сцена»'));
@@ -949,7 +1055,6 @@ export function createWardrobePages(ctx) {
       ]));
     }
     box.append(button(cards.length ? 'Открыть гардероб' : 'Одеть из гардероба', 'btn small', () => {
-      shelf = id === personaId() ? 'persona' : 'characters';
       startLook('', id);
       ctx.setTab('wardrobe');
     }));
@@ -959,7 +1064,13 @@ export function createWardrobePages(ctx) {
   /** The page «Гардероб» on its section «Вещи» (the library of things lives there). */
   function openWardrobeThings() { section = THINGS; ctx.setTab('wardrobe'); }
 
-  return { needText, looksAdvice, renderWardrobe, renderWornCards, openWardrobeThings, destroyWardrobe: () => document.removeEventListener('paste', onPaste) };
+  /** The window was closed: the next opening starts from the first page. Closets not saved yet and a card being typed stay. */
+  function resetWardrobe() {
+    section = ''; query = ''; sortMode = 'section'; sortPerson = ''; closetFor = ''; closetQuery = ''; closetWho = ''; closetWorld = ''; tagFilter = ''; lookId = ''; target = '';
+    if (!draft) openId = '';
+  }
+
+  return { resetWardrobe, needText, looksAdvice, renderWardrobe, renderWornCards, openWardrobeThings, destroyWardrobe: () => document.removeEventListener('paste', onPaste) };
 }
 
 /** Styles of the wardrobe; colours only from the theme tokens. */
@@ -992,6 +1103,14 @@ export const WARDROBE_STYLE = `
 .ku-closet-main{min-width:0;display:flex;flex-direction:column;gap:8px}
 .ku-closet-looks{display:flex;flex-wrap:wrap;gap:6px}
 .ku-ctile.in{border-color:var(--k-accent);box-shadow:0 0 0 2px var(--k-accent-soft)}
+.ku-cwrap{position:relative;display:flex;min-width:0}
+.ku-cwrap>.ku-ctile{flex:1 1 auto;min-width:0}
+.ku-cpin{position:absolute;left:6px;top:6px;width:28px;height:28px;min-height:28px;padding:0;border-radius:50%;border:1px solid var(--k-line);background:var(--rs-panel);cursor:pointer;opacity:.55;font-size:13px}
+.ku-cpin.on{opacity:1;border-color:var(--k-accent);background:var(--k-accent-soft)}
+.ku-cpin.ku-cfix{top:40px}
+.ku-closet-save{position:sticky;top:0;z-index:3;background:var(--rs-panel)}
+.ku-wsb-face{width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none}
+.ku-wsb-dirty{font-size:11px;font-weight:600;color:var(--k-accent)}
 .ku-closet-tick{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--k-bg);color:var(--k-accent);border:1px solid var(--k-line)}
 .ku-ctile.in .ku-closet-tick{background:var(--k-accent);color:var(--k-bg);border-color:var(--k-accent)}
 .ku-wsb-things{margin-top:8px;border-top:1px solid var(--k-line);border-radius:0 0 8px 8px}

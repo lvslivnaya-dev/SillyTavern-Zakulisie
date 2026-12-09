@@ -97,17 +97,30 @@ test('the semantic limit: only that many unpinned records stay, the closest to t
   assert.doesNotMatch(bonds, /Ссора из-за денег/);
 });
 
-test('the chronicle: only the closest older summaries are sent even when the budget would hold all', async () => {
+test('the chronicle: the whole story goes when it fits, meaning only adds folded details', async () => {
   const { buildChroniclePrompt, normalizeChronicle } = await import('../src/core/index.js');
   const names = ['Давний пожар', 'Поездка на море', 'Спор о наследстве', 'Тихий вечер', 'Гости на пороге', 'Ночной звонок'];
   const chronicle = normalizeChronicle({ version: 1, seq: 6, summaries: names.map((text, seq) => ({ id: `s${seq}`, level: 0, seq, text, createdAt: '2026-01-01T00:00:00Z' })) });
   const near = item => (item.text === 'Поездка на море' ? 0.9 : item.text === 'Давний пожар' ? 0.85 : 0.7);
-  const all = buildChroniclePrompt(chronicle, { maxCharacters: 6000 });
-  assert.match(all, /Давний пожар/);
-  const cut = buildChroniclePrompt(chronicle, { maxCharacters: 6000, similarity: near, semanticLimit: 1 });
-  assert.match(cut, /Поездка на море/);
-  assert.doesNotMatch(cut, /Давний пожар|Спор о наследстве|Тихий вечер/);
-  assert.match(cut, /Гости на пороге/);
-  assert.match(cut, /Ночной звонок/);
-  assert.ok(cut.indexOf('Поездка') < cut.indexOf('Гости'));
+  const all = buildChroniclePrompt(chronicle, { maxCharacters: 6000, similarity: near, detailLimit: 2 });
+  for (const name of names) assert.match(all, new RegExp(name));
+  assert.doesNotMatch(all, /In more detail/, 'nothing folded: no details');
+});
+
+test('the chronicle: a folded scene close to the current one comes back in detail under its chapter', async () => {
+  const { buildChroniclePrompt, normalizeChronicle } = await import('../src/core/index.js');
+  const long = word => `${word} `.repeat(40).trim();
+  const chronicle = normalizeChronicle({ version: 1, seq: 5, summaries: [
+    { id: 's0', level: 0, seq: 0, text: long('пожар'), parentId: 'c1', when: 'день 1, 10:00', place: 'дом', createdAt: '' },
+    { id: 's1', level: 0, seq: 1, text: long('море'), parentId: 'c1', when: 'день 2, 12:00', place: 'пляж', createdAt: '' },
+    { id: 'c1', level: 1, seq: 0, text: 'Глава о лете', childIds: ['s0', 's1'], when: 'день 1, 10:00 — день 2, 12:00', createdAt: '' },
+    { id: 's2', level: 0, seq: 3, text: 'Ночной звонок', when: 'день 5, 23:00', place: 'кухня', createdAt: '' },
+  ] });
+  const near = item => (item.id === 's1' ? 0.95 : item.id === 's0' ? 0.6 : 0.7);
+  const block = buildChroniclePrompt(chronicle, { maxCharacters: 6000, similarity: near, detailLimit: 2 });
+  assert.match(block, /Глава 1 \(день 1, 10:00 — день 2, 12:00\): Глава о лете/);
+  assert.match(block, /Сцена 1 \(день 5, 23:00 · кухня\): Ночной звонок/);
+  assert.match(block, /In more detail[\s\S]*Сцена \(день 2, 12:00 · пляж\) \[Глава 1[^\]]*\]: море/);
+  assert.doesNotMatch(block, /пожар/, 'a part no closer than its chapter stays folded');
+  assert.doesNotMatch(buildChroniclePrompt(chronicle, { maxCharacters: 6000, similarity: near, detailLimit: 0 }), /In more detail/);
 });

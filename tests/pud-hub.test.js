@@ -113,7 +113,7 @@ test('кнопка с вкладками: родные настройки под
   assert.ok(!document.querySelector('.pud-tabs > [data-tab="peek"]').classList.contains('pud-grouped'), 'Слива — отдельная вкладка, не в группе «Оформление»');
   document.querySelector('[data-group="tavern"]').click();
   const subs = () => [...document.querySelectorAll('.pud-subbar > button')].map(node => node.textContent);
-  assert.deepEqual(subs(), ['Ответ ИИ', 'Соединение', 'Формат ответа', 'Пользователь']);
+  assert.deepEqual(subs(), ['Ответ ИИ', 'Соединение', 'Формат ответа', 'Пользователь', 'Лорбуки таверны']);
   assert.equal(document.querySelector('[data-pane="ai"]').hidden, false);
   document.querySelector('.pud-subbar [data-sub="api"]').click();
   assert.equal(document.querySelector('[data-pane="api"]').hidden, false);

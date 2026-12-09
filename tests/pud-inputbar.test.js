@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { CHAT_LORE_ID, MENU_HEAD_ID, startInputBar } from '../src/pud/ui/inputbar.js';
+import { MENU_HEAD_ID, startInputBar } from '../src/pud/ui/inputbar.js';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -11,8 +11,7 @@ test('одна лапка: меню расширений внутри меню �
     <div id="options" style="display: none;"><div class="options-content"><a id="option_start_new_chat">Новый чат</a></div></div>
   </body>`, { pretendToBeVisual: true });
   const { document } = window;
-  const lore = { ready: async () => {}, hasChat: () => true, chatBook: () => 'Бонтен', worldNames: () => ['Бонтен'] };
-  const undo = startInputBar(document, { lore });
+  const undo = startInputBar(document);
   // таверна создаёт меню расширений позже
   document.body.insertAdjacentHTML('beforeend', '<div id="extensionsMenu" class="options-content" style="display: none;"><div id="dice_wand_container" class="extension_container"><div id="roll_dice">Кубик</div></div><div id="x_item">Пункт</div></div>');
   document.getElementById('leftSendForm').insertAdjacentHTML('beforeend', '<div id="extensionsMenuButton" style="display: flex;"></div>');
@@ -36,9 +35,7 @@ test('одна лапка: меню расширений внутри меню �
   await wait(10);
   assert.equal(toggles, 1);
 
-  assert.ok(document.getElementById(CHAT_LORE_ID), 'в меню есть «Лорбуки чата»');
-  await wait(10);
-  assert.equal(document.querySelector(`#${CHAT_LORE_ID} span`).textContent, 'Лорбуки чата · свой: Бонтен');
+  assert.equal(document.getElementById('pud-opt-chatlore'), null, 'пункта «Лорбуки чата» больше нет');
   undo();
   assert.equal(document.getElementById('extensionsMenuButton').parentElement.id, 'leftSendForm');
   assert.equal(menu.parentElement, document.body);

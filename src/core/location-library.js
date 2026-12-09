@@ -25,6 +25,7 @@
  *
  * Every function returns a new library and never mutates its input.
  */
+import { cleanTags, tagged } from './tags.js';
 import { addBond, cleanBonds } from './bond-records.js';
 import { uniqueId } from './ids.js';
 import { auIsEmpty, normalizeAu } from './au-notes.js';
@@ -102,7 +103,7 @@ export function normalizeLibrary(input) {
     const name = cleanText(raw?.name, LIBRARY_LIMITS.name);
     if (!id || !name || folderIds.has(id) || library.folders.length >= LIBRARY_LIMITS.folders) continue;
     folderIds.add(id);
-    library.folders.push({ id, name, ...(raw.parentId ? { parentId: String(raw.parentId) } : {}), ...(raw.persona && raw.hidden ? { persona: true, hidden: true } : {}), ...(auIsEmpty(raw.au) ? {} : { au: normalizeAu(raw.au) }) });
+    library.folders.push({ id, name, ...(raw.parentId ? { parentId: String(raw.parentId) } : {}), ...(cleanText(raw.worldId, 80) ? { worldId: cleanText(raw.worldId, 80) } : {}), ...(raw.persona && raw.hidden ? { persona: true, hidden: true } : {}), ...(auIsEmpty(raw.au) ? {} : { au: normalizeAu(raw.au) }) });
   }
   for (const folder of library.folders) {
     if (folder.parentId && (!folderIds.has(folder.parentId) || !noLoop(library.folders, folder.parentId, folder.id))) delete folder.parentId;
@@ -136,6 +137,7 @@ export function normalizeLibrary(input) {
       traits: cleanList(raw.traits, LIBRARY_LIMITS.traits, LIBRARY_LIMITS.trait),
       ...(raw.parentId ? { parentId: String(raw.parentId) } : {}),
       ...(raw.lang === 'en' ? { lang: 'en' } : {}),
+      ...tagged(raw),
       ...picture(raw),
     });
   }
@@ -159,8 +161,9 @@ export function normalizeLibrary(input) {
     library.characters.push(characterEntry(id, shelfOf(raw), name, raw));
   }
   // Folders are shared by every shelf, personas included: only the hidden home of the persona cards keeps its mark (an earlier version kept folders apart for personas).
-  // Records between characters: only those whose cards are still there.
+  // Records between characters and the links of a card: only to the cards that are still there.
   const have = new Set(library.characters.map(card => card.id));
+  for (const card of library.characters) if (card.links) setLinks(card, card.links.filter(link => have.has(link.id)));
   const bonds = cleanBonds(input.bonds).map(bond => ({ ...bond, cardIds: bond.cardIds.filter(id => have.has(id)) })).filter(bond => bond.cardIds.length);
   if (bonds.length) library.bonds = bonds;
   return library;
@@ -215,31 +218,63 @@ function cleanCardWords(raw, name, aliases) {
 function withPersonaSections(sections) {
   const list = [...sections];
   const next = [];
-  for (const [kind, title] of [['visual', 'Visual'], ['voice', 'Voice']]) {
+  for (const [kind, title] of [['visual', 'Внешность'], ['voice', 'Голос']]) {
     const at = list.findIndex(section => section.kind === kind);
     next.push(at >= 0 ? list.splice(at, 1)[0] : makeSection({ kind, title, text: '' }));
   }
   // The hidden character is the last one of the sections that are always there.
   const at = list.findIndex(section => section.kind === 'private');
-  const hidden = at >= 0 ? list.splice(at, 1)[0] : makeSection({ kind: 'private', title: 'Hidden character', text: '' });
+  const hidden = at >= 0 ? list.splice(at, 1)[0] : makeSection({ kind: 'private', title: 'Скрытый характер', text: '' });
   return [...next, ...list, hidden];
 }
 
 const MONTH_LENGTHS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-/** A birthday is a day and a month, no year: 'MM-DD' (29 February allowed), or '' when it is not one. */
-export function cleanBirthday(value) {
+/**
+ * A birthday is a day and a month, no year: 'MM-DD' (29 February allowed), or '' when it is not one. `own`: it belongs to a calendar
+ * of one's own (card.birthCalendar), whose months the library does not know: any month and day such a calendar may have.
+ */
+export function cleanBirthday(value, own = false) {
   const match = /^(\d{1,2})-(\d{1,2})$/.exec(String(value ?? '').trim());
   if (!match) return '';
   const month = Number(match[1]);
   const day = Number(match[2]);
-  if (month < 1 || month > 12 || day < 1 || day > MONTH_LENGTHS[month - 1]) return '';
+  if (month < 1 || month > (own ? 36 : 12) || day < 1 || day > (own ? 99 : MONTH_LENGTHS[month - 1])) return '';
   return `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** { birthday, birthCalendar? } of a card, or nothing: a calendar without a birthday is not kept. */
+function birthdayFields(value, calendar) {
+  const own = cleanText(calendar, 80);
+  const birthday = cleanBirthday(value, Boolean(own));
+  return birthday ? { birthday, ...(own ? { birthCalendar: own } : {}) } : {};
 }
 
 /** The tavern characters (narrators) a card lives with: their avatar file names, unique, at most 30. */
 export function cleanNarrators(value) {
   return [...new Set((Array.isArray(value) ? value : []).map(item => cleanText(item, 200)).filter(Boolean))].slice(0, 30);
+}
+
+export const CARD_LINKS = Object.freeze({ max: 40, note: 80 });
+
+/** The cards a card is tied to («Связанные карточки»): [{ id, note? }], each once, never itself. `note` — who that one is to the owner. */
+export function cleanCardLinks(value, selfId = '') {
+  const seen = new Set([selfId]);
+  const list = [];
+  for (const item of Array.isArray(value) ? value : []) {
+    const id = cleanText(item?.id, 80);
+    if (!id || seen.has(id) || list.length >= CARD_LINKS.max) continue;
+    seen.add(id);
+    const note = cleanText(item.note, CARD_LINKS.note);
+    list.push({ id, ...(note ? { note } : {}) });
+  }
+  return list;
+}
+
+/** The links of a card written into it (the field goes when none is left). */
+function setLinks(card, value) {
+  const links = cleanCardLinks(value, card.id);
+  if (links.length) card.links = links; else delete card.links;
 }
 
 /** A clean library character card from loose fields. */
@@ -251,15 +286,22 @@ function characterEntry(id, folderId, name, raw) {
     aliases,
     ...(words ? { words } : {}),
     ...(raw?.gender === 'male' || raw?.gender === 'female' ? { gender: raw.gender } : {}),
-    ...(cleanBirthday(raw?.birthday) ? { birthday: cleanBirthday(raw.birthday) } : {}),
+    ...birthdayFields(raw?.birthday, raw?.birthCalendar),
+    // the record of «Народы и расы» of the card's world
+    ...(cleanText(raw?.raceId, 80) ? { raceId: cleanText(raw.raceId, 80) } : {}),
     ...(raw?.persona !== true && cleanNarrators(raw?.narrators).length ? { narrators: cleanNarrators(raw.narrators) } : {}),
     ...(raw?.persona === true ? { persona: true, ...(cleanText(raw.avatar, 200) ? { avatar: cleanText(raw.avatar, 200) } : {}), ...(cleanRecords(raw.records).length ? { records: cleanRecords(raw.records) } : {}) } : {}),
     sections: raw?.persona === true ? withPersonaSections(normalizeSections(raw?.sections)) : normalizeSections(raw?.sections),
     ...(raw?.lang === 'en' ? { lang: 'en' } : {}),
     ...(cleanText(raw?.nameId, 80) ? { nameId: cleanText(raw.nameId, 80) } : {}),
     ...(cleanCloset(raw?.closet) ? { closet: cleanCloset(raw.closet) } : {}),
+    ...(cleanCardLinks(raw?.links, id).length ? { links: cleanCardLinks(raw.links, id) } : {}),
+    // the world of the encyclopedia the card lives in (none: the Archive), and whether this persona is the one switched on there
+    ...(cleanText(raw?.worldId, 80) ? { worldId: cleanText(raw.worldId, 80) } : {}),
+    ...(raw?.persona === true && raw.active === true && cleanText(raw?.worldId, 80) ? { active: true } : {}),
     ...(cleanSource(raw?.source) ? { source: cleanSource(raw.source) } : {}),
     ...(cleanImagePath(raw?.refImage) ? { refImage: cleanImagePath(raw.refImage) } : {}),
+    ...tagged(raw),
     ...picture(raw),
   };
 }
@@ -267,11 +309,13 @@ function characterEntry(id, folderId, name, raw) {
 /** The closet of a card: wardrobe cards and saved looks tied to the character → { cardIds, lookIds }, or null when empty. */
 function cleanCloset(raw) {
   const ids = (list, max) => [...new Set((Array.isArray(list) ? list : []).map(id => cleanText(id, 80)).filter(Boolean))].slice(0, max);
-  const cardIds = ids(raw?.cardIds, 120);
-  const lookIds = ids(raw?.lookIds, 40);
+  const cardIds = ids(raw?.cardIds, 3000);
+  const lookIds = ids(raw?.lookIds, 500);
   // «Personal» pieces: only this character may have them in their closet (a subset of its pieces).
-  const ownIds = ids(raw?.ownIds, 120).filter(id => cardIds.includes(id));
-  return cardIds.length || lookIds.length ? { cardIds, lookIds, ...(ownIds.length ? { ownIds } : {}) } : null;
+  const ownIds = ids(raw?.ownIds, 3000).filter(id => cardIds.includes(id));
+  // «Locked» pieces are part of the character: on them in every chat, never taken off.
+  const fixedIds = ids(raw?.fixedIds, 100).filter(id => cardIds.includes(id));
+  return cardIds.length || lookIds.length ? { cardIds, lookIds, ...(ownIds.length ? { ownIds } : {}), ...(fixedIds.length ? { fixedIds } : {}) } : null;
 }
 
 /**
@@ -301,6 +345,7 @@ function itemEntry(id, folderId, name, raw) {
     importance: ITEM_IMPORTANCE.includes(raw?.importance) ? raw.importance : 'normal',
     ...(ownerName ? { ownerName } : {}),
     ...(raw?.lang === 'en' ? { lang: 'en' } : {}),
+    ...tagged(raw),
     ...picture(raw),
   };
 }
@@ -421,6 +466,7 @@ function applyLocationFields(next, location, fields) {
     if (parentId && !noLoop(next.locations, parentId, location.id)) throw new RangeError('Место не может находиться внутри самого себя');
     if (parentId) location.parentId = parentId; else delete location.parentId;
   }
+  if (fields.tags !== undefined) { const tags = cleanTags(fields.tags); if (tags.length) location.tags = tags; else delete location.tags; }
   applyPicture(location, fields, oldName);
 }
 
@@ -476,6 +522,7 @@ function applyItemFields(next, item, fields) {
     const ownerName = cleanText(fields.ownerName, LIBRARY_LIMITS.name);
     if (ownerName) item.ownerName = ownerName; else delete item.ownerName;
   }
+  if (fields.tags !== undefined) { const tags = cleanTags(fields.tags); if (tags.length) item.tags = tags; else delete item.tags; }
   applyPicture(item, fields, oldName);
 }
 
@@ -517,7 +564,8 @@ export function searchLibraryItems(library, query) {
 
 /** A card's name is free in its folder: the lorebook prompter must never have to guess between two cards of one name. Other folders may repeat it. */
 function assertNameFree(next, card) {
-  const clash = (next.characters ?? []).find(other => other.id !== card.id && other.folderId === card.folderId && sameName(other.name, card.name));
+  // the same name may live in two worlds: they never meet in one chat
+  const clash = (next.characters ?? []).find(other => other.id !== card.id && other.folderId === card.folderId && (other.worldId ?? '') === (card.worldId ?? '') && sameName(other.name, card.name));
   if (!clash) return;
   const folder = next.folders.find(item => item.id === card.folderId);
   throw new RangeError(`В папке «${folder?.name ?? '…'}» уже есть карточка «${clash.name}». В одной папке имена не повторяются, чтобы суфлёр не путался; в другой папке такое же имя можно.`);
@@ -531,6 +579,7 @@ function applyCharacterFields(next, card, fields) {
     card.folderId = fields.folderId;
   }
   if (fields.aliases != null) card.aliases = cleanCardAliases(fields.aliases);
+  if (fields.tags !== undefined) { const tags = cleanTags(fields.tags); if (tags.length) card.tags = tags; else delete card.tags; }
   if (fields.sections != null) card.sections = card.persona ? withPersonaSections(normalizeSections(fields.sections)) : normalizeSections(fields.sections);
   if (fields.words !== undefined || fields.name != null || fields.aliases != null) {
     const words = cleanCardWords(fields.words ?? card.words, card.name, card.aliases);
@@ -540,11 +589,19 @@ function applyCharacterFields(next, card, fields) {
     if (fields.avatar !== undefined) { const avatar = cleanText(fields.avatar, 200); if (avatar) card.avatar = avatar; else delete card.avatar; }
     if (fields.records !== undefined) { const records = cleanRecords(fields.records); if (records.length) card.records = records; else delete card.records; }
   }
+  if (fields.worldId !== undefined) { const worldId = cleanText(fields.worldId, 80); if (worldId) card.worldId = worldId; else { delete card.worldId; delete card.active; } }
+  if (fields.active !== undefined) { if (fields.active === true && card.persona && card.worldId) card.active = true; else delete card.active; }
   if (fields.closet !== undefined) { const closet = cleanCloset(fields.closet); if (closet) card.closet = closet; else delete card.closet; }
   if (fields.nameId !== undefined) { const nameId = cleanText(fields.nameId, 80); if (nameId) card.nameId = nameId; else delete card.nameId; }
   if (fields.narrators !== undefined && !card.persona) { const narrators = cleanNarrators(fields.narrators); if (narrators.length) card.narrators = narrators; else delete card.narrators; }
-  if (fields.birthday !== undefined) { const birthday = cleanBirthday(fields.birthday); if (birthday) card.birthday = birthday; else delete card.birthday; }
+  if (fields.links !== undefined) setLinks(card, fields.links);
+  if (fields.birthday !== undefined || fields.birthCalendar !== undefined) {
+    const next = birthdayFields(fields.birthday ?? card.birthday, fields.birthCalendar ?? card.birthCalendar);
+    delete card.birthday; delete card.birthCalendar;
+    Object.assign(card, next);
+  }
   if (fields.gender !== undefined) { if (fields.gender === 'male' || fields.gender === 'female') card.gender = fields.gender; else delete card.gender; }
+  if (fields.raceId !== undefined) { const raceId = cleanText(fields.raceId, 80); if (raceId) card.raceId = raceId; else delete card.raceId; }
   if (fields.lang !== undefined) { if (fields.lang === 'en') card.lang = 'en'; else delete card.lang; }
   // the texts were written again in Russian: the old mark «English» goes
   else if (card.lang === 'en' && fields.sections !== undefined && !cardIsEnglish(card)) delete card.lang;
@@ -679,6 +736,7 @@ export function moveLibraryEntries(library, kind, ids, folderId) {
 export function removeLibraryCharacter(library, cardId) {
   const next = clone(library);
   next.characters = (next.characters ?? []).filter(card => card.id !== cardId);
+  for (const card of next.characters) if (card.links) setLinks(card, card.links.filter(link => link.id !== cardId));
   return next;
 }
 
@@ -947,7 +1005,7 @@ export function importLibrary(library, data, targetFolderId = '') {
   }));
   const placed = addDrafts(library, drafts, targetFolderId);
   const things = addItemDrafts(placed.library, incoming.items.map(item => ({ ...item, folderPath: pathOf(item.folderId) })), targetFolderId);
-  const people = addCharacterDrafts(things.library, incoming.characters.map(card => ({ ...card, folderPath: pathOf(card.folderId) })), targetFolderId);
+  const people = addCharacterDrafts(things.library, incoming.characters.map(({ links: _links, ...card }) => ({ ...card, folderPath: pathOf(card.folderId) })), targetFolderId);
   const result = { library: people.library, added: [...placed.added, ...things.added, ...people.added], skipped: [...placed.skipped, ...things.skipped, ...people.skipped] };
   // Records between characters ride with their cards: the cards got new ids, so each record is tied to the card of the same name and place.
   const here = result.library;
@@ -957,6 +1015,12 @@ export function importLibrary(library, data, targetFolderId = '') {
     const path = pathOf(card.folderId);
     const found = (here.characters ?? []).find(other => Boolean(other.persona) === Boolean(card.persona) && sameName(other.name, card.name) && tail(other.folderId, path));
     if (found) newIdOf.set(card.id, found.id);
+  }
+  // the links of the cards that were added point at the cards here (a card that was already here keeps its own)
+  const added = new Set(people.added);
+  for (const card of incoming.characters) {
+    const own = added.has(newIdOf.get(card.id)) ? here.characters.find(other => other.id === newIdOf.get(card.id)) : null;
+    if (own && card.links) setLinks(own, card.links.map(link => ({ ...link, id: newIdOf.get(link.id) })));
   }
   const markOf = (cardIds, text) => `${[...cardIds].sort().join('|')}#${String(text).trim().toLocaleLowerCase('ru-RU')}`;
   const known = new Set((here.bonds ?? []).map(bond => markOf(bond.cardIds, bond.text)));

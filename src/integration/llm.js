@@ -13,12 +13,24 @@ export const AUX_PURPOSES = Object.freeze({
   discovery: 'Поиск персонажей',
   generation: 'Генерация факторов, целей и хедканонов',
   cardgen: 'Написание разделов карточек',
+  ask: 'Йормуг (вопросы к энциклопедии)',
 });
+
+/** The purposes that may have a model of their own, and where its settings lie. */
+export const OWN_MODELS = Object.freeze({ translation: 'translate', ask: 'askModel' });
+
+/** The own model of a purpose when one is chosen (a profile or an address), else null. */
+export function ownModelFor(settings, purpose) {
+  const own = settings?.[OWN_MODELS[purpose]];
+  return own?.mode === 'profile' || own?.mode === 'custom' ? own : null;
+}
 
 export function auxEnabledFor(settings, purpose) {
   const aux = settings?.aux ?? {};
-  // translation has a model of its own (settings.translate), whatever the auxiliary mode is
-  if (purpose === 'translation') return Boolean(settings?.translate?.mode && settings.translate.mode !== 'off'); // not chosen: the chat's own model, never the auxiliary one
+  // a model of its own goes before the auxiliary one, whatever the auxiliary mode is
+  if (ownModelFor(settings, purpose)) return true;
+  if (purpose === 'translation') return false; // not chosen: the chat's own model, never the auxiliary one
+  if (purpose === 'ask' && settings?.askModel?.mode === 'main') return false;
   return (aux.mode === 'profile' || aux.mode === 'custom') && aux.purposes?.[purpose] !== false;
 }
 
@@ -53,9 +65,9 @@ export function foldSystem(messages) {
 }
 
 async function routedGenerate(context, settings, options, purpose) {
-  // the translation model of its own is a profile of the connection manager; the fallback to the chat's model stays as for the rest
-  const own = purpose === 'translation' && settings.translate?.mode && settings.translate.mode !== 'off';
-  const aux = own ? { ...settings.aux, ...settings.translate } : settings.aux;
+  // the fallback to the chat's model stays as for the rest
+  const own = ownModelFor(settings, purpose);
+  const aux = own ? { ...settings.aux, ...own } : settings.aux;
   try {
     return await auxGenerate(context, aux, foldSystem(toMessages(options.prompt)));
   } catch (error) {
@@ -71,7 +83,7 @@ export async function auxGenerate(context, aux, messages) {
     const service = context.ConnectionManagerRequestService;
     if (!service) throw new Error('В этой версии SillyTavern нет профилей подключений.');
     if (!aux.profileId) throw new Error('Выберите профиль подключения для вспомогательного API.');
-    const result = await service.sendRequest(aux.profileId, messages, maxTokens);
+    const result = await sendByProfile(service, aux.profileId, messages, maxTokens);
     const content = typeof result === 'string' ? result : result?.content;
     if (typeof content !== 'string') throw new Error('Профиль подключения вернул пустой ответ.');
     return content;
@@ -80,18 +92,51 @@ export async function auxGenerate(context, aux, messages) {
   // Sent through SillyTavern's own "Custom (OpenAI-compatible)" backend: the request
   // leaves from the server, so browser CORS never applies. The key travels as a header
   // of this request only and is not written to SillyTavern's secrets.
-  const data = await serverRequest(context, '/api/backends/chat-completions/generate', {
-    ...customSource(aux),
-    model: aux.model,
-    messages,
-    max_tokens: maxTokens,
-    temperature: 0.3,
-    stream: false,
-  });
-  if (data?.error) throw new Error(`Вспомогательный API: ${data.error.message ?? 'ошибка провайдера'}`);
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string') throw new Error('Вспомогательный API вернул ответ без текста.');
+  const send = async quiet => {
+    const data = await serverRequest(context, '/api/backends/chat-completions/generate', {
+      ...customSource(aux),
+      model: aux.model,
+      messages,
+      max_tokens: maxTokens,
+      temperature: 0.3,
+      stream: false,
+      // Merged by SillyTavern into the request to the provider.
+      ...(quiet ? { custom_include_body: JSON.stringify({ reasoning: { enabled: false } }) } : {}),
+    });
+    if (data?.error) throw new Error(`Вспомогательный API: ${data.error.message ?? 'ошибка провайдера'}`);
+    return data;
+  };
+  const quiet = aux.noThinking !== false && isOpenRouter(aux.url);
+  let data;
+  try { data = await send(quiet); }
+  catch (error) {
+    // Some models refuse to answer without thinking: they say so, and are asked the usual way.
+    if (!quiet || !/reasoning|thinking/i.test(error.message)) throw error;
+    data = await send(false);
+  }
+  const choice = data?.choices?.[0];
+  const content = choice?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    if (choice?.finish_reason === 'length') throw new Error('Вспомогательный API вернул ответ без текста: модель потратила все токены ответа на размышления. Выключите размышления («Настройки → Модели и API → Вспомогательный API») или выберите другую модель.');
+    if (typeof content !== 'string') throw new Error('Вспомогательный API вернул ответ без текста.');
+  }
   return content;
+}
+
+/** The one address where «без размышлений» is asked in a known way. */
+export function isOpenRouter(url) {
+  try { return /(^|\.)openrouter\.ai$/i.test(new URL(url).hostname); }
+  catch { return false; }
+}
+
+/** A request through a connection profile; the provider's own words are put into the error. */
+export async function sendByProfile(service, profileId, messages, maxTokens) {
+  try { return await service.sendRequest(profileId, messages, maxTokens); }
+  catch (error) {
+    const reason = error?.cause?.message;
+    if (!reason) throw error;
+    throw new Error(`Профиль подключения не ответил: ${reason}`, { cause: error });
+  }
 }
 
 /** Model IDs of an OpenAI-compatible endpoint, listed through the SillyTavern server. */

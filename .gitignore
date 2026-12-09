@@ -5,3 +5,5 @@ dist/
 Thumbs.db
 desktop.ini
 coverage/
+# personal profiles of the Obsidian set (the paths of one vault)
+tools/*.local.json

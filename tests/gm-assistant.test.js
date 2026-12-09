@@ -75,27 +75,18 @@ test('stored junk is tidied: wrong roles and empty texts dropped, double ids rep
   assert.deepEqual(splitReply('просто ответ'), { text: 'просто ответ', proposal: null });
 });
 
-test('свои ассистенты: сколько угодно, прежний единственный «свой» переезжает в список, удалённый выбранный возвращает Розиту', async () => {
-  const { normalizeGmSettings, patchCustoms, resolveAssistant, GM_LIMITS } = await import('../src/core/gm-assistant.js');
-  const old = normalizeGmSettings({ assistant: 'custom', custom: { name: 'Нори', character: 'Тихая.', addresses: 'босс; шеф' } });
-  assert.deepEqual(old.customs.map(item => [item.id, item.name]), [['custom', 'Нори']]);
-  assert.equal(resolveAssistant(old).name, 'Нори');
-  assert.deepEqual(normalizeGmSettings({ custom: { name: '', character: '', addresses: [] } }).customs, [], 'пустой прежний «свой» не нужен');
+test('Сиеста одна: обращения и пол настраиваются, карточка автора идёт только ей, прежний выбор ассистентов отброшен', async () => {
+  const { normalizeGmSettings, resolveAssistant, SIESTA, AUTHOR_CARD_MAX } = await import('../src/core/gm-assistant.js');
+  const old = normalizeGmSettings({ assistant: 'dias', customs: [{ id: 'own1', name: 'Нори' }], avatars: { dias: 'data:image/png;base64,AAAA' } });
+  assert.equal(resolveAssistant(old).name, 'Сиеста', 'выбрать другого ассистента больше нельзя');
+  assert.deepEqual(Object.keys(old).sort(), ['addresses', 'authorCard', 'profileId', 'prompt', 'seeConsole', 'userGender'], 'ни списка, ни картинок прежних ассистентов');
+  assert.deepEqual(old.addresses, [...SIESTA.addresses], 'по умолчанию — обращение из характера');
+  assert.deepEqual(resolveAssistant({ addresses: 'зайка; босс, зайка' }).addresses, ['зайка', 'босс']);
+  assert.equal(normalizeGmSettings({ authorCard: 'x'.repeat(AUTHOR_CARD_MAX + 50) }).authorCard.length, AUTHOR_CARD_MAX);
 
-  let { customs, added } = patchCustoms(old.customs, { addCustom: true });
-  assert.equal(added, 'own1');
-  ({ customs } = patchCustoms(customs, { addCustom: true }));
-  ({ customs } = patchCustoms(customs, { editCustom: { id: 'own2', name: 'Ян', addresses: 'шеф, босс' } }));
-  const settings = normalizeGmSettings({ assistant: 'own2', customs, avatars: { own2: 'data:image/png;base64,AAAA', gone: 'data:image/png;base64,AAAA' } });
-  assert.equal(settings.customs.length, 3);
-  assert.deepEqual(resolveAssistant(settings).addresses, ['шеф', 'босс']);
-  assert.deepEqual(Object.keys(settings.avatars), ['own2'], 'картинка чужого id не хранится');
-
-  const without = normalizeGmSettings({ ...settings, customs: patchCustoms(settings.customs, { removeCustom: 'own2' }).customs });
-  assert.equal(without.assistant, 'rosita', 'выбранного больше нет: возвращается Розита');
-  assert.equal(without.customs.length, 2);
-
-  let many = [];
-  for (let i = 0; i < GM_LIMITS.customs + 5; i++) many = patchCustoms(many, { addCustom: true }).customs;
-  assert.equal(many.length, GM_LIMITS.customs, 'есть разумный предел');
+  const request = buildGmRequest({ prompt: '', assistant: resolveAssistant({}), userGender: 'f', authorCard: 'Любит медленный огонь.', gm: emptyGm() });
+  assert.ok(request[0].content.includes('Карточка автора') && request[0].content.includes('Любит медленный огонь.'));
+  assert.ok(request[0].content.includes('Сиеста'), 'имя в промпте');
+  assert.ok(!buildGmRequest({ prompt: '', assistant: resolveAssistant({}), gm: emptyGm() })[0].content.includes('Карточка автора'), 'пустая карточка не добавляется');
+  assert.ok(!buildGmPrompt(acceptProposal(setProposal(emptyGm(), 'x'))).includes('Любит'), 'карточка не попадает в заметки рассказчику');
 });

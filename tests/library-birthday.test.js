@@ -27,3 +27,19 @@ test('a card keeps its birthday through saving and reloading; empty clears it; a
   const persona = addLibraryCharacter(library, { name: 'Аня', persona: true, birthday: '07-01' });
   assert.equal(persona.character.birthday, '07-01');
 });
+
+test('a birthday may belong to a calendar of one’s own: its months, and the earthly limits do not apply', async () => {
+  const { addLibraryCharacter: add, updateLibraryCharacter: update, normalizeLibrary: tidy, emptyLibrary: empty } = await import('../src/core/location-library.js');
+  const made = add(empty(), { name: 'Эрлин', birthday: '11-34', birthCalendar: 'yorlug-world' });
+  assert.deepEqual([made.character.birthday, made.character.birthCalendar], ['11-34', 'yorlug-world']);
+  let library = tidy(JSON.parse(JSON.stringify(made.library)));
+  assert.equal(library.characters[0].birthCalendar, 'yorlug-world');
+  library = update(library, made.character.id, { gender: 'male' });
+  assert.equal(library.characters[0].birthday, '11-34', 'other changes leave it');
+  library = update(library, made.character.id, { birthday: '02-33', birthCalendar: 'yorlug-world' });
+  assert.equal(library.characters[0].birthday, '02-33');
+  library = update(library, made.character.id, { birthday: '02-33', birthCalendar: '' });
+  assert.deepEqual([library.characters[0].birthday, library.characters[0].birthCalendar], [undefined, undefined], 'the earth has no 33 February');
+  library = update(library, made.character.id, { birthday: '', birthCalendar: 'yorlug-world' });
+  assert.equal(library.characters[0].birthCalendar, undefined, 'no birthday, no calendar');
+});

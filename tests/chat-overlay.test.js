@@ -12,7 +12,7 @@ const dom = new JSDOM(`<!doctype html><html><body>
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 globalThis.Element = dom.window.Element;
-const { mountChatOverlay, extraPanes, mediaSection } = await import('../src/integration/chat-overlay.js');
+const { mountChatOverlay, extraPanes, mediaSection, journeySection } = await import('../src/integration/chat-overlay.js');
 
 const view = (overrides = {}) => ({
   chips: true,
@@ -24,6 +24,8 @@ const view = (overrides = {}) => ({
   location: 'гараж',
   leaks: [{ messageIndex: 4, entityId: 'm', eventId: 'alley', name: 'Майки', eventText: 'Разговор в подворотне', quote: 'Ты же была в подворотне?', canSwipe: true }],
   ...overrides,
+  // an open drawer in these tests means both of them
+  ...(overrides.director ? { director: { techOpen: overrides.director.open, ...overrides.director } } : {}),
 });
 
 const tileOf = (bar, name) => [...bar.querySelectorAll('.ku-tile')].find(item => item.querySelector('.ku-tile-name').textContent === name);
@@ -172,7 +174,7 @@ test('director: queue tags can be taken back; Alt+digit kicks the n-th on stage'
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onRemoveCue: id => removed.push(id), onCue: cue => cues.push(cue) });
   try {
     overlay.render(view({ director: { open: true, hotkeys: true, cues: [{ id: 'c1', kind: 'hold', entityId: 'm', label: 'Майки молчит', badge: '🤐', used: true, wait: 0 }] } }));
-    tileOf(document.getElementById('ku-scene-chips'), 'Что уходит').click();
+    tileOf(document.getElementById('ku-scene-tech'), 'Что уходит').click();
     const tag = document.querySelector('.ku-dir-tag');
     assert.match(tag.textContent, /Майки молчит ✓/);
     tag.querySelector('button').click();
@@ -212,8 +214,9 @@ test('director: «🎬 Новый кадр» collects text, time, place and cast
     assert.equal(kicked, 1);
     assert.equal(bar.querySelector('[data-ku-field="scene"]'), null, 'the card folds after');
 
-    tileOf(bar, 'Рассказчику / повторы').click();
-    const note = bar.querySelector('[data-ku-field="note"]');
+    const tech = document.getElementById('ku-scene-tech');
+    tileOf(tech, 'Рассказчику / повторы').click();
+    const note = tech.querySelector('[data-ku-field="note"]');
     note.value = 'короче';
     note.dispatchEvent(new window.Event('input', { bubbles: true }));
     note.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -253,21 +256,22 @@ test('the drawer has the weather: a badge when closed, kind buttons and a lock w
     const bar = document.getElementById('ku-scene-chips');
     assert.match(bar.querySelector('.ku-dir-head').textContent, /🌧 14°/);
     overlay.render(view({ weather: { kind: 'rain', temp: 14, source: 'forecast', badge: '🌧 14°' }, director: { open: true } }));
-    assert.match(tileOf(bar, 'Календарь / погода').textContent, /14° дождь/);
-    tileOf(bar, 'Календарь / погода').click();
-    const weatherButtons = () => [...bar.querySelectorAll('.ku-dir-weather .ku-dir-btn')];
+    const tech = document.getElementById('ku-scene-tech');
+    assert.match(tileOf(tech, 'Погода').textContent, /14° дождь/);
+    tileOf(tech, 'Погода').click();
+    const weatherButtons = () => [...tech.querySelectorAll('.ku-dir-weather .ku-dir-btn')];
     const buttons = weatherButtons();
     assert.equal(buttons.filter(item => item.getAttribute('aria-pressed') === 'true').length, 1, 'only the current kind is pressed (the lock is not)');
     buttons.find(item => /^Снег/.test(item.title)).click();
     await Promise.resolve();
     assert.deepEqual(sent.at(-1), { kind: 'snow', temp: '', text: '', lock: false, from: 0, days: 1 });
-    weatherButtons().find(item => item.textContent === '🔓 Держать').click();
+    weatherButtons().find(item => item.getAttribute('aria-label') === 'Держать погоду').click();
     await Promise.resolve();
     assert.deepEqual(sent.at(-1), { kind: 'rain', temp: 14, lock: true });
     weatherButtons().find(item => item.dataset.kuAction === 'studio' && item.dataset.tab === 'calendar').click();
     assert.deepEqual(opened, ['calendar']);
     overlay.render(view({ weather: { kind: 'rain', temp: 14, source: 'lock', badge: '🌧 14°' }, director: { open: true } }));
-    assert.ok([...bar.querySelectorAll('.ku-dir-weather .ku-dir-btn')].find(item => item.textContent === '🔒 Держится'));
+    assert.ok([...tech.querySelectorAll('.ku-dir-weather .ku-dir-btn')].find(item => item.getAttribute('aria-label') === 'Погода держится'));
   } finally { overlay.unmount(); }
 });
 
@@ -278,9 +282,11 @@ test('the event card has ready genres; one press arms an event cue with the genr
     overlay.render(view({ director: { open: true, cues: [] } }));
     const bar = document.getElementById('ku-scene-chips');
     tileOf(bar, 'Новый кадр').click();
-    const genres = [...bar.querySelectorAll('.ku-dir-genres .ku-dir-btn:not([data-ku-action="dir-plan-genre"])')];
-    assert.deepEqual(genres.map(item => item.textContent.replace(/^\S+\s/, '')), ['Что-нибудь случится', 'Драка', 'Конфликт', 'Драма', 'Резня', 'Изнасилование', 'Насилие', 'Психологическое давление']);
-    genres.find(item => /Драма/.test(item.textContent)).click();
+    const genres = [...bar.querySelectorAll('.ku-dir-genres .ku-genre')];
+    assert.deepEqual(genres.map(item => item.getAttribute('aria-label')), ['Драка', 'Конфликт', 'Драма', 'Резня', 'Изнасилование', 'Насилие', 'Психологическое давление'], 'directions are icons, named for the ear and the pointer');
+    assert.ok(genres.every(item => !/[А-Яа-я]/.test(item.textContent)));
+    assert.match(bar.querySelector('.ku-dir-events').textContent, /Что-нибудь случится/, 'events keep their words');
+    genres.find(item => item.getAttribute('aria-label') === 'Драма').click();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(cues.at(-1).kind, 'event');
     assert.equal(cues.at(-1).genre, 'drama');
@@ -293,7 +299,8 @@ test('«Сцена» holds the clock: type the time or shift it, and it is saved
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onSetTime: payload => { saved.push(payload); return true; } });
   try {
     overlay.render(view({ clock: { time: '23:30', day: 3, label: 'вторник' }, director: { open: true } }));
-    const bar = document.getElementById('ku-scene-chips');
+    const bar = document.getElementById('ku-scene-tech');
+    tileOf(bar, 'Время').click();
     const time = bar.querySelector('[data-ku-field="clock-time"]');
     assert.deepEqual([time.value, bar.querySelector('[data-ku-field="clock-day"]').value, bar.querySelector('[data-ku-field="clock-label"]').value], ['23:30', '3', 'вторник']);
     time.value = '07:05';
@@ -330,6 +337,7 @@ test('the dice appear in «Сцена» only in an intimate scene; options are c
     const bar = document.getElementById('ku-scene-chips');
     assert.equal(document.querySelector('#ku-scene-chips .ku-dice-chip'), null, 'no dice in a calm scene');
     overlay.render(view({ sceneMode: 'intim', dice: dice([]), director: { open: true } }));
+    tileOf(bar, 'Кубик').click();
     const chips = () => [...document.querySelectorAll('#ku-scene-chips .ku-dice-chip')];
     assert.deepEqual(chips().map(chip => chip.textContent), ['ведёт Ран', 'ведёт Майки', 'вагинальный', 'оральный: просит персону', 'оральный: требует от персоны, нажимает']);
     assert.equal(chips().filter(chip => chip.classList.contains('on')).length, 0);
@@ -378,17 +386,21 @@ test('the quests tile lists what is in play: tick the current step, bring it in,
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   try {
     overlay.render(view({ quests: [], director: { open: true } }));
-    const bar = document.getElementById('ku-scene-chips');
+    const bar = document.getElementById('ku-scene-tech');
     assert.match(tileOf(bar, 'Квесты').textContent, /нет/);
-    overlay.render(view({ quests: [{ id: 'q1', name: 'Найти сестру', secret: true, stepId: 's2', step: 'осмотреть склад', progress: '1/3', due: 'осталось 2 дня', pushed: false }], director: { open: true } }));
+    overlay.render(view({ quests: [{ id: 'q1', name: 'Найти сестру', secret: true, stepId: 's2', step: 'осмотреть склад', steps: [{ id: 's1', text: 'найти след', done: true }, { id: 's2', text: 'осмотреть склад', done: false }, { id: 's3', text: 'допросить сторожа', done: false }], progress: '1/3', due: 'осталось 2 дня', pushed: false }], director: { open: true } }));
     assert.match(tileOf(bar, 'Квесты').textContent, /1 идут/);
     tileOf(bar, 'Квесты').click();
     const card = bar.querySelector('.ku-dir-quests');
     assert.match(card.textContent, /🔒 Найти сестру/);
     assert.match(card.textContent, /1\/3 · осталось 2 дня/);
     assert.match(card.textContent, /осмотреть склад/);
-    [...card.querySelectorAll('button')].find(item => /Шаг выполнен/.test(item.textContent)).click(); await settle();
+    const lines = () => [...bar.querySelector('.ku-dir-quests').querySelectorAll('.ku-dir-quest-line')];
+    assert.deepEqual(lines().map(line => [line.getAttribute('aria-checked'), line.classList.contains('now')]), [['true', false], ['false', true], ['false', false]]);
+    lines()[1].querySelector('.ku-dir-quest-step').click(); await settle();
     assert.deepEqual(calls.at(-1), ['step', { questId: 'q1', stepId: 's2', done: true }]);
+    lines()[0].click(); await settle();
+    assert.deepEqual(calls.at(-1), ['step', { questId: 'q1', stepId: 's1', done: false }], 'a ticked step is unticked');
     [...bar.querySelector('.ku-dir-quests').querySelectorAll('button')].find(item => /Ввести сейчас/.test(item.textContent)).click(); await settle();
     assert.deepEqual(calls.at(-1), ['push', { questId: 'q1' }]);
   } finally { overlay.unmount(); }
@@ -444,8 +456,8 @@ test('there is no strip above the message box; «Что уходит модел�
     assert.equal(document.getElementById('ku-scene-strip'), null, 'no strip above the message box: the drawer has all of it');
     const sent = view2 => {
       overlay.render(view2);
-      const bar = document.getElementById('ku-scene-chips');
-      bar.querySelector('[data-pane="sent"]').click();
+      const bar = document.getElementById('ku-scene-tech');
+      if (!bar.querySelector('.ku-dir-sent')) bar.querySelector('[data-pane="sent"]').click();
       return bar.querySelector('.ku-dir-sent');
     };
     const card = sent(view({ director: { open: true, cues: [{ id: 'c1', badge: '⚡', label: 'Событие: шторм', used: false, wait: 0 }] },
@@ -516,23 +528,37 @@ test('the songs tab looks like the player: one list, a click pins a song, who si
   } finally { overlay.unmount(); }
 });
 
-test('the rail stands at either wall and tells the docked panels how much room it takes', () => {
+test('two rails stand at the two walls and tell the docked panels how much room they take', () => {
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {} });
   const root = document.documentElement.style;
   try {
     overlay.render(view());
-    const bar = document.getElementById('ku-scene-chips');
-    assert.equal(bar.classList.contains('ku-side-right'), false, 'left by default');
-    assert.equal(root.getPropertyValue('--ku-rail-left'), '78px');
-    assert.equal(root.getPropertyValue('--ku-rail-right'), '0px');
-    overlay.render(view({ railSide: 'right' }));
-    assert.equal(bar.classList.contains('ku-side-right'), true);
-    assert.equal(root.getPropertyValue('--ku-rail-left'), '0px');
-    assert.equal(root.getPropertyValue('--ku-rail-right'), '78px');
+    const [left, right] = [document.getElementById('ku-scene-chips'), document.getElementById('ku-scene-tech')];
+    assert.equal(left.classList.contains('ku-side-right'), false);
+    assert.equal(right.classList.contains('ku-side-right'), true);
+    assert.deepEqual([root.getPropertyValue('--ku-rail-left'), root.getPropertyValue('--ku-rail-right')], ['78px', '78px']);
+    assert.equal(right.querySelector('.ku-chips-place'), null, 'the technical drawer has no short summary');
     overlay.render(view({ chips: false }));
     assert.equal(document.getElementById('ku-scene-chips'), null);
+    assert.equal(document.getElementById('ku-scene-tech'), null);
     assert.equal(root.getPropertyValue('--ku-rail-right'), '', 'no rail, no room taken');
   } finally { overlay.unmount(); }
+});
+test('her own pictures: a button of the drawer and the mark of a note under a reply take them at once, and give them back', async () => {
+  const { setCustomIcons } = await import('../src/shared/custom-icons.js');
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {} });
+  try {
+    overlay.render(view());
+    const bar = document.getElementById('ku-scene-tech');
+    assert.equal(tileOf(bar, 'Квесты').querySelector('img'), null, 'the usual glyph');
+    setCustomIcons({ chat: { 'tile-quests': PNG } });
+    const own = tileOf(bar, 'Квесты').querySelector('.ku-tile-ico img');
+    assert.ok(own, 'the picture stands on the button without a reload');
+    assert.equal(own.getAttribute('src'), PNG);
+    setCustomIcons(null);
+    assert.equal(tileOf(bar, 'Квесты').querySelector('img'), null, 'reset gives the glyph back');
+  } finally { setCustomIcons(null); overlay.unmount(); }
 });
 
 test('pages from other modules are ordinary tabs: a tile on the rail, the page inside the panel, the head names it', () => {
@@ -584,7 +610,7 @@ test('«Рассказчику»: write, send once, pin to this chat or to all c
       pins: [{ id: 'p1', text: 'Пиши от третьего лица', every: 3, left: 1, scope: 'chat' }, { id: 'g1', text: 'Реплики в кавычках', every: 0, left: 0, scope: 'all' }],
     };
     overlay.render(view({ director: { open: true, cues: [], notes } }));
-    const bar = document.getElementById('ku-scene-chips');
+    const bar = document.getElementById('ku-scene-tech');
     bar.querySelector('[data-pane="note"]').click();
     const panel = () => bar.querySelector('.ku-dir-card');
     const click = async selector => { panel().querySelector(selector).click(); await settle(); };
@@ -655,8 +681,8 @@ test('the weather tab: pick the days and the span, then a kind goes onto all of 
   try {
     const week = Array.from({ length: 7 }, (_, index) => ({ day: 10 + index, label: `день ${10 + index}`, kind: index % 2 ? 'rain' : 'clear', temp: 10 + index, source: 'forecast' }));
     overlay.render(view({ weather: { kind: 'clear', temp: 10, source: 'forecast', badge: '☀ 10°' }, weatherDay: 10, weatherWeek: week, director: { open: true } }));
-    const bar = document.getElementById('ku-scene-chips');
-    tileOf(bar, 'Календарь / погода').click();
+    const bar = document.getElementById('ku-scene-tech');
+    tileOf(bar, 'Погода').click();
     const card = () => bar.querySelector('.ku-dir-weather');
     assert.equal(card().querySelectorAll('.ku-wx-day').length, 7, 'the week ahead is on the card');
     card().querySelectorAll('.ku-wx-day')[2].click();
@@ -744,7 +770,7 @@ test('the long fields of the drawer wrap onto new lines instead of running sidew
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {}, onCue: cue => { sent.push(cue); return true; } });
   try {
     overlay.render(view({ director: { open: true, cues: [], notes: { library: [], pins: [] } } }));
-    const bar = document.getElementById('ku-scene-chips');
+    const bar = document.getElementById('ku-scene-tech');
     bar.querySelector('[data-pane="note"]').click();
     const field = bar.querySelector('[data-ku-field="note"]');
     assert.equal(field.tagName, 'TEXTAREA', 'the note field wraps its text');
@@ -753,8 +779,9 @@ test('the long fields of the drawer wrap onto new lines instead of running sidew
     field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(sent.at(-1).text, 'очень длинное указание, которое раньше уезжало вбок и заставляло листать стрелкой');
-    bar.querySelector('[data-pane="scene"]').click();
-    assert.equal(bar.querySelector('[data-ku-field="scene"]').tagName, 'TEXTAREA');
+    const left = document.getElementById('ku-scene-chips');
+    left.querySelector('[data-pane="scene"]').click();
+    assert.equal(left.querySelector('[data-ku-field="scene"]').tagName, 'TEXTAREA');
   } finally { overlay.unmount(); }
 });
 
@@ -773,42 +800,40 @@ test('one button holds tabs: «Одежда» (persona / heroes) and «Расс�
     [...bar.querySelectorAll('.ku-dir-tabs button')][1].click();
     assert.match(bar.textContent, /страница wardrobe-heroes/, 'the second tab opens the heroes');
     assert.ok(bar.querySelector('.ku-dir-head'), 'the drawer stays open on a tab press');
-    tileOf(bar, 'Рассказчику / повторы').click();
-    assert.ok(bar.querySelector('[data-ku-field="note"]'), 'the note is the first tab');
-    [...bar.querySelectorAll('.ku-dir-tabs button')][1].click();
-    assert.match(bar.textContent, /страница repeats/);
+    const tech = document.getElementById('ku-scene-tech');
+    tileOf(tech, 'Рассказчику / повторы').click();
+    assert.ok(tech.querySelector('[data-ku-field="note"]'), 'the note is the first tab');
+    [...tech.querySelectorAll('.ku-dir-tabs button')][1].click();
+    assert.match(tech.textContent, /страница repeats/);
     tileOf(bar, 'Одежда').click();
     assert.match(bar.textContent, /страница wardrobe-heroes/, 'the button remembers the tab used last');
   } finally { for (const id of ['repeats', 'wardrobe-persona', 'wardrobe-heroes']) extraPanes.delete(id); overlay.unmount(); }
 });
 
-test('all the tiles stand in one column, in three groups with a line between; «Пнуть» is at the foot', () => {
+test('each drawer has its own column in the set order; «Пнуть» is at the foot of the scene one', () => {
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {} });
-  for (const [id, name] of [['repeats', 'Повторы'], ['threads', 'Нити'], ['relgraph', 'Связи']]) extraPanes.set(id, { id, icon: '🔁', name, title: name, render: box => { box.textContent = name; } });
+  const ids = [['repeats', 'Повторы'], ['relgraph', 'Связи'], ['threads', 'Нити'], ['journey', 'Путь'], ['wardrobe-persona', 'Одежда персоны']];
+  for (const [id, name] of ids) extraPanes.set(id, { id, icon: '🔁', name, title: name, render: box => { box.textContent = name; } });
   try {
-    overlay.render(view({ director: { open: true } }));
-    const bar = document.getElementById('ku-scene-chips');
-    assert.equal(bar.querySelector('.ku-rail-r'), null, 'no right column any more');
-    assert.equal(bar.querySelectorAll('.ku-rail').length, 1);
-    const rail = bar.querySelector('.ku-rail');
-    const names = [...rail.querySelectorAll('.ku-tile .ku-tile-name')].map(item => item.textContent);
-    assert.deepEqual(names, ['Сцена', 'Новый кадр', 'Календарь / погода', 'Что уходит', 'Квесты', 'Медиа', 'Рассказчику / повторы', 'Нити', 'Связи', 'Настройка', 'Пнуть']);
-    assert.equal(rail.querySelectorAll('.ku-rail-sep').length, 2, 'two lines: scene | tools | modules');
-    assert.ok(rail.querySelector('.ku-rail-grow'), 'the kick is pushed to the foot');
-    assert.ok(bar.querySelector('.ku-rail2 > .pud-sidebar'), 'the small buttons of Закулисье live under the tiles');
-  } finally { for (const id of ['repeats', 'threads', 'relgraph']) extraPanes.delete(id); overlay.unmount(); }
+    overlay.render(view({ director: { open: true }, sceneMode: 'intim', cycle: { name: 'Уно' } }));
+    const names = id => [...document.getElementById(id).querySelectorAll('.ku-rail .ku-tile .ku-tile-name')].map(item => item.textContent);
+    assert.deepEqual(names('ku-scene-chips'), ['Сцена', 'Кубик', 'Новый кадр', 'Медиа', 'Дневник', 'Одежда', 'Путь', 'Нити', 'Связи', 'Пнуть']);
+    assert.deepEqual(names('ku-scene-tech'), ['Настройка', 'Время', 'Женский', 'Погода', 'Квесты', 'Секреты', 'Рассказчику / повторы', 'Что уходит']);
+    const left = document.getElementById('ku-scene-chips');
+    assert.ok(left.querySelector('.ku-rail-grow'), 'the kick is pushed to the foot');
+    assert.ok(left.querySelector('.ku-rail2 > .pud-sidebar'), 'the small buttons of Закулисье live under the tiles');
+  } finally { for (const [id] of ids) extraPanes.delete(id); overlay.unmount(); }
 });
-
 test('buttons switched off in the settings leave the column, and an open page of such a button falls back to «Сцена»', () => {
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {} });
   try {
     overlay.render(view({ director: { open: true } }));
     const bar = document.getElementById('ku-scene-chips');
-    tileOf(bar, 'Квесты').click();
-    assert.match(bar.querySelector('.ku-dir-head').textContent, /Квесты/);
-    overlay.render(view({ director: { open: true }, drawerHidden: ['quests', 'songs', 'calendar', 'wardrobe'] }));
+    tileOf(bar, 'Дневник').click();
+    assert.match(bar.querySelector('.ku-dir-head').textContent, /Дневник/);
+    overlay.render(view({ director: { open: true }, drawerHidden: ['diary', 'songs', 'calendar', 'wardrobe'] }));
     const names = [...bar.querySelectorAll('.ku-tile .ku-tile-name')].map(item => item.textContent);
-    assert.ok(!names.includes('Квесты') && !names.includes('Медиа') && !names.includes('Календарь / погода'), 'the switched-off buttons are gone');
+    assert.ok(!names.includes('Дневник') && !names.includes('Медиа') && !names.includes('Календарь / погода'), 'the switched-off buttons are gone');
     assert.ok(names.includes('Сцена') && names.includes('Новый кадр'), 'the others stay');
     assert.match(bar.querySelector('.ku-dir-head').textContent, /Сцена/, 'the hidden page is not shown');
   } finally { overlay.unmount(); }
@@ -822,5 +847,160 @@ test('a hero from the library has a round portrait on the drawer button; the oth
     const faces = [...document.querySelectorAll('#ku-scene-chips .ku-chip-ava')];
     assert.equal(faces.length, 1);
     assert.equal(faces[0].getAttribute('src'), '/user/images/a.png');
+  } finally { overlay.unmount(); }
+});
+
+
+test('a guess about a trip is a note under the last post with Принять / Нет, and only a proposal', () => {
+  const actions = [];
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onJourney: (action, payload) => actions.push([action, payload]) });
+  journeySection.suggest = () => ({ kind: 'start', key: 'start|4|c', text: 'Похоже, герои отправились: «А» → «Б». Запустить путь?', quote: 'Мы выехали из А в Б' });
+  try {
+    overlay.render(view({ leaks: [] }));
+    const note = document.querySelector('.mes[mesid="4"] .ku-journey-note-chat');
+    assert.ok(note, 'under the last post');
+    assert.equal(document.querySelectorAll('.ku-journey-note-chat').length, 1);
+    assert.match(note.textContent, /Похоже, герои отправились.*Мы выехали из А в Б/);
+    for (const label of ['Принять', 'Нет']) [...note.querySelectorAll('button')].find(button => button.textContent === label).click();
+    assert.deepEqual(actions, [['accept', { key: 'start|4|c' }], ['dismiss', { key: 'start|4|c' }]]);
+    journeySection.suggest = () => null;
+    overlay.render(view({ leaks: [] }));
+    assert.equal(document.querySelectorAll('.ku-journey-note-chat').length, 0, 'nothing to ask: no note');
+  } finally { journeySection.suggest = null; overlay.unmount(); }
+});
+
+test('a new frame: picking who takes part keeps the drawer where it was scrolled; «Рост» shows the tallest first and saves a typed number', async () => {
+  const saved = [];
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onHeight: payload => { saved.push(payload); } });
+  const heights = [{ id: 'a', name: 'Майки', cm: 162, present: true }, { id: 'b', name: 'Ран', cm: 183, present: true, manual: true }, { id: 'c', name: 'Мочи', cm: 195, present: false }];
+  try {
+    const data = view({ director: { open: true, people: [{ id: 'a', name: 'Майки' }] }, heights });
+    overlay.render(data);
+    const bar = document.getElementById('ku-scene-chips');
+    assert.deepEqual([...bar.querySelectorAll('.ku-height-name')].map(item => item.textContent), ['Ран', 'Майки']);
+    assert.match(bar.querySelector('.ku-heights summary').textContent, /выше всех Ран/);
+    const input = bar.querySelector('[data-ku-field="height-a"]');
+    input.value = '170';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.deepEqual(saved, [{ entityId: 'a', cm: '170' }]);
+    tileOf(bar, 'Новый кадр').click();
+    overlay.render(data);
+    bar.querySelector('.ku-dir-inner').scrollTop = 120;
+    [...bar.querySelectorAll('[data-ku-action="dir-cast"]')][0].click();
+    assert.equal(bar.querySelector('.ku-dir-inner').scrollTop, 120);
+    tileOf(bar, 'Сцена').click();
+    assert.equal(bar.querySelector('.ku-dir-inner').scrollTop, 0, 'another page starts from its top');
+  } finally { overlay.unmount(); }
+});
+
+test('«Женский календарь» in the drawer: an act without protection goes with the chosen partner; no card without such a persona', async () => {
+  const sent = [];
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onCycle: op => { sent.push(op); } });
+  const { describeCycle } = await import('../src/core/cycle.js');
+  document.getElementById('ku-scene-chips')?.remove();
+  document.getElementById('ku-scene-tech')?.remove();
+  try {
+    overlay.render(view({ director: { open: true } }));
+    const bar = document.getElementById('ku-scene-tech');
+    assert.equal(tileOf(bar, 'Женский'), undefined);
+    overlay.render(view({ director: { open: true }, cycle: { ...describeCycle({ on: true, start: 100 }, 113), name: 'Уно', people: ['Ран'] } }));
+    tileOf(bar, 'Женский').click();
+    assert.equal(bar.querySelectorAll('.ku-cycle-grid .ku-cycle-day').length, 28);
+    assert.match(bar.querySelector('.ku-cycle summary').textContent, /Овуляция · день 14 из 28/);
+    const partner = bar.querySelector('[data-ku-field="cycle-partner"]');
+    partner.value = 'Ран';
+    partner.dispatchEvent(new window.Event('change', { bubbles: true }));
+    bar.querySelector('[data-op="act"][data-safe="false"]').click();
+    assert.deepEqual(sent, [{ op: 'act', safe: false, partner: 'Ран' }]);
+  } finally { overlay.unmount(); }
+});
+
+test('the «Сцена» plaque under the reply undoes what the chronicler did, and the drawer says it is still reading', () => {
+  const answers = [];
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {}, onSceneMove: (action, payload) => answers.push([action, payload.messageIndex, payload.entityId]) });
+  try {
+    overlay.render(view({
+      leaks: [], sceneBusy: true, director: { open: true },
+      sceneMoves: [{ messageIndex: 4, rows: [
+        { kind: 'left', entityId: 'r', name: 'Ран', quote: 'Ран вышел' },
+        { kind: 'came', entityId: 'm', name: 'Майки', quote: '' },
+      ] }],
+    }));
+    const note = document.querySelector('#chat .mes[mesid="4"] .ku-scene-moves');
+    assert.match(note.textContent, /Ушёл: Ран «Ран вышел»/);
+    assert.match(note.textContent, /Пришёл: Майки/);
+    for (const label of ['Вернуть', 'Убрать', 'Всё верно']) [...note.querySelectorAll('button')].find(item => item.textContent === label).click();
+    assert.deepEqual(answers, [['back', 4, 'r'], ['away', 4, 'm'], ['ok', 4, undefined]]);
+    assert.match(document.getElementById('ku-scene-chips').textContent, /сцена обновляется/);
+  } finally { overlay.unmount(); }
+  assert.equal(document.querySelector('.ku-scene-moves'), null);
+});
+
+test('«Новый кадр»: a reply without a post, and a story with stages and its own length', async () => {
+  const cues = [];
+  const kicks = [];
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {}, onCue: async cue => { cues.push(cue); return true; }, onKickNow: options => kicks.push(options) });
+  try {
+    overlay.render(view({ leaks: [], director: { open: true, cues: [], others: [], favorites: [] } }));
+    const bar = document.getElementById('ku-scene-chips');
+    tileOf(bar, 'Новый кадр').click();
+    const press = label => [...bar.querySelectorAll('button')].find(item => item.textContent === label).click();
+    const type = (field, value) => { const input = bar.querySelector(`[data-ku-field="${field}"]`); input.value = value; input.dispatchEvent(new window.Event('input', { bubbles: true })); };
+    press('▶ Без моего поста');
+    assert.deepEqual(kicks, [{ silent: true }], 'an empty frame just goes on');
+    press('📖 Рассказ');
+    assert.equal(bar.querySelector('[data-ku-field="scene"]').hasAttribute('maxlength'), false);
+    type('step-0', 'Кухня');
+    press('＋ Этап');
+    type('step-1', 'Звонок');
+    assert.ok([...bar.querySelectorAll('button')].some(item => item.textContent === '☑ Свой объём ответа'), 'the frame of length is on from the start');
+    assert.equal(bar.querySelector('[data-ku-field="story-max"]').value, '15000', 'up to 15 000 signs without asking');
+    type('story-min', '12000');
+    press('▶ Без моего поста');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(cues[0].kind, 'story');
+    assert.deepEqual(cues[0].steps, ['Кухня', 'Звонок']);
+    assert.deepEqual(cues[0].length, { min: '12000', max: '15000' });
+    assert.deepEqual(kicks.at(-1), { silent: true });
+  } finally { overlay.unmount(); }
+});
+
+test('«Записи» stands on the left rail and «Хроника» on the right one, each with its count', () => {
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {} });
+  extraPanes.set('records', { id: 'records', icon: '🗂', name: 'Записи', title: 'Записи', value: () => '7', render: box => { box.textContent = 'страница записей'; } });
+  extraPanes.set('chronicle', { id: 'chronicle', icon: '📜', name: 'Хроника', title: 'Хроника', value: () => '3', render: box => { box.textContent = 'страница хроники'; } });
+  try {
+    overlay.render(view({ director: { open: true, techOpen: true } }));
+    const left = document.getElementById('ku-scene-chips');
+    const right = document.getElementById('ku-scene-tech');
+    assert.ok(tileOf(left, 'Записи'), 'records on the left');
+    assert.equal(tileOf(left, 'Хроника'), undefined, 'not twice');
+    assert.ok(tileOf(right, 'Хроника'), 'chronicle on the right');
+    assert.equal(tileOf(right, 'Записи'), undefined);
+    assert.match(tileOf(left, 'Записи').textContent, /7/);
+    tileOf(right, 'Хроника').click();
+    overlay.render(view({ director: { open: true, techOpen: true } }));
+    assert.match(right.querySelector('.ku-dir-inner').textContent, /страница хроники/);
+  } finally { extraPanes.delete('records'); extraPanes.delete('chronicle'); overlay.unmount(); }
+});
+
+test('a frame that waits for the post goes back into the form to be edited', async () => {
+  const removed = [];
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onRemoveCue: id => { removed.push(id); return Promise.resolve(); } });
+  try {
+    const waiting = { id: 'c9', kind: 'story', label: 'рассказ · этапов 2: ночь', badge: '📖', used: false, wait: 0,
+      frame: { text: 'ночь на корабле', steps: ['Кухня', 'Звонок'], skip: 'evening', castIds: ['r'], place: 'Палуба', placeId: 'deck', length: { min: 9000, max: 12000 } } };
+    overlay.render(view({ director: { open: true, cues: [waiting], places: [{ id: 'deck', name: 'Палуба' }], people: [{ id: 'r', name: 'Ран' }] } }));
+    const bar = document.getElementById('ku-scene-chips');
+    tileOf(bar, 'Новый кадр').click();
+    assert.match(bar.querySelector('.ku-dir-queue').textContent, /Ждёт твоего поста/);
+    bar.querySelector('[data-ku-action="dir-cue-edit"]').click();
+    assert.deepEqual(removed, ['c9'], 'taken off the queue');
+    assert.equal(bar.querySelector('[data-ku-field="scene"]').value, 'ночь на корабле');
+    assert.equal(bar.querySelector('[data-ku-field="step-0"]').value, 'Кухня');
+    assert.equal(bar.querySelector('[data-ku-field="step-1"]').value, 'Звонок');
+    assert.equal(bar.querySelector('[data-ku-field="story-min"]').value, '9000');
+    assert.equal(bar.querySelector('[data-ku-field="place"]').value, 'Палуба');
   } finally { overlay.unmount(); }
 });

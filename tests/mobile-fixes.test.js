@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sampleHistory } from '../src/integration/history.js';
-import { extractBookText } from '../src/integration/lorebooks.js';
 import { discoverHistoryCharacters } from '../src/integration/analyzer.js';
 
 test('sampleHistory covers the whole chat, not only the beginning', () => {
@@ -12,15 +11,6 @@ test('sampleHistory covers the whole chat, not only the beginning', () => {
   assert.equal(sample.at(-1).mes.slice(-10), messages.at(-1).mes.slice(-10), 'last message included');
   assert.ok(sample.length >= 30, 'many messages sampled across the chat');
   assert.ok(sample.some(message => messages.indexOf(message) === -1 && message.mes.includes('…')), 'long posts are excerpted');
-});
-
-test('extractBookText keeps every entry title and keys in a large book', () => {
-  const entries = {};
-  for (let index = 0; index < 150; index += 1) entries[index] = { comment: `Запись ${index}`, key: [`ключ${index}`], content: 'y'.repeat(500) };
-  entries[149] = { comment: 'Диего', key: ['Диего', 'Diego'], content: 'Второй главный герой. ' + 'z'.repeat(800) };
-  const text = extractBookText({ entries }, 16000);
-  assert.match(text, /## Диего \[ключи: Диего, Diego\]/);
-  assert.match(text, /Запись 0/);
 });
 
 test('discoverHistoryCharacters sends the character card to the model', async () => {

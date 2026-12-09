@@ -14,7 +14,7 @@ const SCALE_LABELS = Object.fromEntries(DEFAULT_SCALES.map(scale => [scale.id, s
  * Order = the order the model meets them: the chronicle opens the request, the blocks near the end of the chat
  * come next, the stage direction is the very last.
  */
-export const BLOCK_ORDER = Object.freeze(['chronicle', 'scene', 'calendar', 'knowledge', 'cards', 'persona', 'bonds', 'names', 'quests', 'gm', 'songs', 'relationships', 'direction']);
+export const BLOCK_ORDER = Object.freeze(['chronicle', 'scene', 'calendar', 'knowledge', 'cards', 'encyclopedia', 'persona', 'bonds', 'names', 'quests', 'gm', 'phone', 'songs', 'relationships', 'direction']);
 
 const DESCRIPTIONS = Object.freeze({
   chronicle: {
@@ -56,24 +56,33 @@ const DESCRIPTIONS = Object.freeze({
   cards: {
     title: 'Карточки: кто эти люди',
     what: 'Разделы карточек тех, кто сейчас в сцене или назван: основа, голос, внешность и так далее. Какие разделы уходят, решают правила «Суфлёра» (всегда, при выходе на сцену, в бою, по ключам…), поэтому в запрос идёт только нужное.',
-    source: 'Страница «Карточки» (Мир → Карточки): библиотека карточек, общая для всех чатов. Карточка работает в чате, где она включена.',
+    source: 'Карточки персонажей в «Энциклопедии миров». Карточка работает в чате, где она включена.',
     where: 'Рядом с последними сообщениями чата, перед самым последним.',
     off: 'Настройки → «Знания и сцена» → «Карточки в промпт», либо выключить карточку в этом чате.',
-    tab: ['cards', 'Карточки'],
+    tab: ['encyclopedia', 'Энциклопедия миров'],
+    section: 'scene',
+  },
+  encyclopedia: {
+    title: 'Энциклопедия: места, существа, народы, правила мира',
+    what: 'Записи энциклопедии, которые подходят сцене: то, что названо в последних постах, место сцены, что с ним связано. У каждого раздела записи своё правило, когда он уходит; «Базовая информация» записи уходит, как только её упомянули. Что не влезло в лимит, отбрасывается, самое важное остаётся.',
+    source: 'Окно «Энциклопедия миров» (верхняя панель): записи, правила разделов, миры и записи, включённые в этом чате. Подробно, что и почему уходит, видно в том же окне, на экране «Что получит модель».',
+    where: 'Рядом с последними сообщениями чата, перед самым последним.',
+    off: 'Окно «Энциклопедия миров» → «Что получит модель»: переключатель «Отправлять энциклопедию»; запись или мир можно выключить в этом чате.',
+    tab: ['encyclopedia', 'Энциклопедия миров'],
     section: 'scene',
   },
   persona: {
     title: 'Персона: что в ней видно',
     what: 'Внешность и голос персоны и записи о ней, которые подходят сцене: то, что видят и знают остальные. Запись идёт, когда на сцене кто-то из тех, кого она касается или кто о ней знает. Секретная запись помечена: её знают только названные.',
-    source: 'Страница «Персоны» (Мир → Персоны): карточка персоны и её записи. Карточка общая для всех чатов персоны.',
+    source: 'Окно «Библиотека персон»: карточка персоны и её записи. Карточка общая для всех чатов персоны.',
     where: 'Рядом с последними сообщениями чата, перед самым последним.',
-    off: 'Страница «Персоны»: переключатель «Отправлять карточку персоны».',
-    tab: ['personas', 'Персоны'],
+    off: 'Отдельного выключателя нет: уходит карточка той персоны, что сейчас в чате. Чтобы что-то не уходило, уберите запись у карточки (у записи есть своя кнопка «выключить») или очистите раздел.',
+    tab: ['personas', 'Библиотека персон'],
     section: 'scene',
   },
   bonds: {
-    title: 'Записи: воспоминания, напряжения, хедканоны',
-    what: 'Воспоминания, напряжения и хедканоны из библиотеки, привязанные к карточкам героев. Запись идёт, когда на сцене есть хотя бы один из тех, кого она касается; знают её только названные.',
+    title: 'Записи: напряжения, хедканоны, вехи',
+    what: 'Напряжения, хедканоны и старые вехи из библиотеки, привязанные к карточкам героев. Запись идёт, когда на сцене есть хотя бы один из тех, кого она касается; знают её только названные.',
     source: 'Страница «Отношения → Записи»: записи общие для всех чатов, привязаны к карточкам героев, а не к их именам в чате.',
     where: 'Рядом с последними сообщениями чата, перед самым последним.',
     off: 'Страница «Записи»: переключатель «Отправлять записи». Отдельную запись можно выключить её переключателем.',
@@ -83,7 +92,7 @@ const DESCRIPTIONS = Object.freeze({
   names: {
     title: 'Имена: как писать и склонять',
     what: 'Написание и падежи имён тех, кто в сцене или назван в последних постах: у героя на сцене все слова с формами, у того, кого только упомянули, основное имя и прозвучавшее прозвище. Модель перестаёт путать написания и склонять имена как придётся.',
-    source: 'Раздел «Имена и склонения» в карточке героя (Мир → Карточки) и в карточке персоны (Сцена → Персона).',
+    source: 'Раздел «Имена и склонения» в карточке героя («Библиотека персонажей») и в карточке персоны (Сцена → Персона).',
     where: 'Рядом с последними сообщениями чата, перед самым последним.',
     off: 'Мир → Имена: переключатель «Отправлять имена» или «Выключить в этом чате»; у героя без форм в карточке имя не уходит.',
     tab: ['names', 'Имена'],
@@ -107,6 +116,15 @@ const DESCRIPTIONS = Object.freeze({
     tab: ['gm', 'Ассистент'],
     section: 'scene',
   },
+  phone: {
+    title: 'Телефон: переписка',
+    what: 'Сообщения, написанные в окне телефона (переписка из самих постов и так лежит в истории чата), с пометкой, кто о них знает, и правило, как модели оформлять новую переписку.',
+    source: 'Окно телефона: в постах и по кнопке 📱 слева от строки ввода.',
+    where: 'Рядом с последними сообщениями чата, перед самым последним.',
+    off: 'Окно телефона → ⚙: правило оформления выключается там. Удалённые сообщения не уходят.',
+    tab: null,
+    section: 'scene',
+  },
   songs: {
     title: 'Песни: как звучат и что поют',
     what: 'Песни из библиотеки, которые сейчас в сцене: звучат, их поёт кто-то из героев или их строки процитированы в последних постах. Модель получает атмосферу, звучание и слова, поэтому описывает музыку и поёт без выдумок.',
@@ -117,11 +135,11 @@ const DESCRIPTIONS = Object.freeze({
     section: 'scene',
   },
   relationships: {
-    title: 'Отношения: чувства, воспоминания, напряжения',
-    what: 'Как персонажи относятся друг к другу: числа чувств со словесной подписью, общие воспоминания и напряжения, хедканоны и правила для треугольников. Берутся только те пары, что связаны с текущей сценой.',
-    source: 'Страницы «Все отношения» и «Записи» (вкладки «Воспоминания», «Напряжения», «Хедканоны», раздел «В этом чате»). Числа меняет анализ ответов.',
+    title: 'Отношения: чувства, вехи, напряжения',
+    what: 'Как персонажи относятся друг к другу: числа чувств со словесной подписью, вехи пар (события с отметкой 🔖) и напряжения, хедканоны и правила для треугольников. Берутся только те пары, что связаны с текущей сценой.',
+    source: 'Страницы «Все отношения» и «Записи» (вкладки «Напряжения», «Хедканоны», раздел «В этом чате») и события с отметкой 🔖 во «Знаниях». Числа меняет анализ ответов.',
     where: 'Рядом с последними сообщениями чата, перед самым последним.',
-    off: 'Настройки → «Модули» → карточка «Отношения». Воспоминания, напряжения и хедканоны отключаются по отдельности в «Настройки → Отношения».',
+    off: 'Настройки → «Модули» → карточка «Отношения». Вехи, напряжения и хедканоны отключаются по отдельности в «Настройки → Отношения».',
     tab: ['overview', 'Все отношения'],
     section: 'relations',
   },
@@ -309,7 +327,7 @@ function readableRelationships(text) {
   }
   const sections = [
     { title: 'Чувства (кто к кому и сколько, от −100 до 100)', items: pairs },
-    { title: 'Общие воспоминания', items: memories },
+    { title: 'Вехи', items: memories },
     { title: 'Напряжения', items: tensions },
     { title: 'Хедканоны', items: headcanons },
     { title: 'Треугольники', items: triangles },
@@ -326,6 +344,7 @@ function readableDirection(text) {
 function readableNames(text) {
   const { lines, rules } = unwrap(text);
   const items = lines.map(line => {
+    if (line.startsWith('Others of this story')) return { head: '', text: 'Остальные герои истории, только такое написание:' };
     const at = line.indexOf(': ');
     return at > 0 ? { head: line.slice(0, at), text: line.slice(at + 2) } : { head: '', text: line };
   });
@@ -418,7 +437,27 @@ function readableGm(text) {
   return { sections: [{ title: 'Договорённости', items: lines.map(line => ({ head: '', text: line.replace(/^-\s*/, '') })) }], rules };
 }
 
-const READERS = { gm: readableGm, bonds: readableBonds, persona: readablePersona, songs: readableSongs, cards: readableCards, quests: readableQuests, chronicle: readableChronicle, scene: readableScene, calendar: readableCalendar, knowledge: readableKnowledge, names: readableNames, relationships: readableRelationships, direction: readableDirection };
+function readableEncyclopedia(text) {
+  const { lines, rules } = unwrap(text);
+  const sections = [];
+  for (const line of lines) {
+    const head = /^##\s+(.+)$/.exec(line);
+    if (head) { sections.push({ title: head[1], items: [] }); continue; }
+    if (!sections.length) sections.push({ title: 'Записи', items: [] });
+    const sub = /^###\s+(.+)$/.exec(line);
+    if (sub) { sections.at(-1).items.push({ head: sub[1], text: '' }); continue; }
+    const last = sections.at(-1).items.at(-1);
+    if (last && last.head && !last.text) last.text = line; else sections.at(-1).items.push({ head: last ? '' : 'Базовая информация', text: line });
+  }
+  return { sections, rules };
+}
+
+function readablePhone(text) {
+  const { lines } = unwrap(text);
+  return { sections: [{ title: 'Телефон', items: lines.map(line => ({ head: '', text: line })) }], rules: '' };
+}
+
+const READERS = { phone: readablePhone, encyclopedia: readableEncyclopedia, gm: readableGm, bonds: readableBonds, persona: readablePersona, songs: readableSongs, cards: readableCards, quests: readableQuests, chronicle: readableChronicle, scene: readableScene, calendar: readableCalendar, knowledge: readableKnowledge, names: readableNames, relationships: readableRelationships, direction: readableDirection };
 
 /** { sections: [{ title, items: [{ head, text, note?, chips? }] }], rules } — the same text, in words. */
 export function readable(id, text) {

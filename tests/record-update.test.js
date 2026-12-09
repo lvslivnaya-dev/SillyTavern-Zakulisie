@@ -41,14 +41,15 @@ test('a pinned record is always sent: past the per-line limit and past the ranki
     createOperation('relationship.upsert', { from: 'a', to: 'b', scales: { trust: 10 } }),
   ]);
   const relationshipId = Object.keys(state.relationships)[0];
-  const add = (id, text) => createOperation('memory.add', { relationshipId, item: { id, text, intensity: 1 } });
+  // memories of a line are milestones among the events now: the pin is tried on a line's tensions
+  const add = (id, text) => createOperation('tension.add', { relationshipId, item: { id, text, intensity: 1 } });
   state = applyOperations(state, [add('p1', 'Старая клятва'), add('p2', 'Вторая'), add('p3', 'Третья'), add('p4', 'Четвёртая')]);
-  assert.match(selectRuntimePrompt(state, { memoryLimit: 2 }), /mem=Третья \| Четвёртая/);
-  state = applyOperations(state, [createOperation('record.update', { kind: 'memory', relationshipId, itemId: 'p1', changes: { pinned: true } })]);
-  const line = selectRuntimePrompt(state, { memoryLimit: 2 });
-  assert.match(line, /mem=Старая клятва \| Третья \| Четвёртая/);
-  assert.doesNotMatch(selectRuntimePrompt(state, { includeMemories: false }), /Старая клятва/, 'выключенный вид записей не шлётся и закреплённым');
-  state = applyOperations(state, [createOperation('record.update', { kind: 'memory', relationshipId, itemId: 'p1', changes: { pinned: false } })]);
+  assert.match(selectRuntimePrompt(state, { tensionLimit: 2 }), /ten=Третья \| Четвёртая/);
+  state = applyOperations(state, [createOperation('record.update', { kind: 'tension', relationshipId, itemId: 'p1', changes: { pinned: true } })]);
+  const line = selectRuntimePrompt(state, { tensionLimit: 2 });
+  assert.match(line, /ten=Старая клятва \| Третья \| Четвёртая/);
+  assert.doesNotMatch(selectRuntimePrompt(state, { includeTensions: false }), /Старая клятва/, 'выключенный вид записей не шлётся и закреплённым');
+  state = applyOperations(state, [createOperation('record.update', { kind: 'tension', relationshipId, itemId: 'p1', changes: { pinned: false } })]);
   assert.doesNotThrow(() => importState(state));
 
   // Shared records: the pinned old weak one survives a budget that fits a single record.

@@ -56,7 +56,6 @@ test('heroes: what is worn is shown, a worn piece comes off, another goes on ove
   let box = draw(panes, 'wardrobe-heroes');
   assert.match(box.textContent, /Надето · 1/);
   assert.match(box.textContent, /белая рубашка/);
-  assert.ok(!box.textContent.includes('Платье'), 'the shelf of the persona is not mixed in');
   box.querySelector('.ku-wr-worn').click();
   await settle();
   assert.deepEqual(calls.at(-1), ['off', { entityId: 'ran', cardId: 'c-shirt' }]);
@@ -70,22 +69,22 @@ test('heroes: what is worn is shown, a worn piece comes off, another goes on ove
   assert.deepEqual(calls.at(-1), ['wear', { entityId: 'ran', lookId: 'l1', mode: 'replace' }]);
 });
 
-test('closet: with a closet in the card the room opens on it; «Вся гардеробная» shows the whole shelf', () => {
+test('closet: with a closet in the card the room opens on it; «Вся гардеробная» shows the whole wardrobe', () => {
   const { panes } = setup();
   const box = draw(panes, 'wardrobe-heroes');
   assert.match(box.querySelector('.ku-wr-modes').textContent, /Шкаф · 1/);
   assert.deepEqual([...box.querySelectorAll('.ku-wr-item')].map(item => item.textContent.includes('пальто')), [true], 'only what the card chose');
   assert.deepEqual([...box.querySelectorAll('.ku-wr-chip')].map(chip => chip.textContent).filter(text => text === 'Выходной' || text === 'Бал'), ['Выходной'], 'only the outfits of the closet');
   [...box.querySelectorAll('.ku-wr-modes .ku-wr-chip')].find(chip => chip.textContent === 'Вся гардеробная').click();
-  assert.equal(box.querySelectorAll('.ku-wr-item').length, 2, 'the whole shelf of the heroes');
+  assert.equal(box.querySelectorAll('.ku-wr-item').length, 3, 'the whole wardrobe: there are no shelves');
 });
 
-test('closet: no closet, no card: told what to do; the persona with an empty closet opens on the whole shelf', () => {
+test('closet: no closet, no card: told what to do; the persona with an empty closet opens on the whole wardrobe', () => {
   const { panes } = setup();
   const box = draw(panes, 'wardrobe-heroes');
   box.querySelector('.ku-wr-select').value = 'mikey';
   box.querySelector('.ku-wr-select').dispatchEvent(new window.Event('change'));
-  assert.equal(box.querySelectorAll('.ku-wr-item').length, 2, 'no closet: the room opens on the whole shelf');
+  assert.equal(box.querySelectorAll('.ku-wr-item').length, 3, 'no closet: the room opens on the whole wardrobe');
   [...box.querySelectorAll('.ku-wr-modes .ku-wr-chip')].find(chip => chip.textContent.startsWith('Шкаф')).click();
   assert.match(box.querySelector('.ku-wr-grid').textContent, /нет карточки/);
   const persona = draw(panes, 'wardrobe-persona');
@@ -108,24 +107,22 @@ test('heroes: the hero is picked from a list, the gender and the section are sep
   assert.deepEqual([...box.querySelectorAll('.ku-wr-item')].map(item => item.textContent.includes('пальто')), [true], 'only the chosen section is left');
 });
 
-test('persona: its own shelf only; with no persona in the chat a hint instead', () => {
+test('persona: the same wardrobe as everybody; with no persona in the chat a hint instead', () => {
   const { panes } = setup();
   const box = draw(panes, 'wardrobe-persona');
   assert.match(box.textContent, /Аня/);
   assert.match(box.textContent, /Платье/);
-  assert.ok(!box.textContent.includes('Чёрное пальто'));
+  assert.match(box.textContent, /Чёрное пальто/);
   const none = setup({ personaOn: false });
   assert.match(draw(none.panes, 'wardrobe-persona').textContent, /Персона не привязана/);
 });
 
-test('closet: with the window wired in, «Шкаф» opens the big wardrobe window on this hero\'s closet instead of the small list', () => {
+test('closet: «Шкаф» shows the closet in the drawer; the big window has its own button «Собрать шкаф»', () => {
   const opened = [];
   const { panes } = setup({ openCloset: id => opened.push(id) });
   const box = draw(panes, 'wardrobe-heroes');
   [...box.querySelectorAll('.ku-wr-modes .ku-wr-chip')].find(chip => chip.textContent.startsWith('Шкаф')).click();
+  assert.deepEqual(opened, [], 'nothing jumps out of the drawer');
+  [...draw(panes, 'wardrobe-heroes').querySelectorAll('.ku-wr-modes .ku-wr-chip')].find(chip => chip.textContent === 'Собрать шкаф').click();
   assert.deepEqual(opened, ['ran']);
-  assert.equal(box.querySelectorAll('.ku-wr-item').length, 1, 'the small pane stays as it was (nothing is switched inside it)');
-  const persona = draw(panes, 'wardrobe-persona');
-  [...persona.querySelectorAll('.ku-wr-modes .ku-wr-chip')].find(chip => chip.textContent.startsWith('Шкаф')).click();
-  assert.deepEqual(opened, ['ran', 'me']);
 });

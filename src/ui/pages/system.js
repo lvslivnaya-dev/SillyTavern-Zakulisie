@@ -1,10 +1,13 @@
 import { button, downloadJson, element, formatTime, nextControlId } from '../helpers.js';
 import { icon } from '../icons.js';
 import { nextSceneText } from '../../integration/chronicle-actions.js';
-import { GATE_ABSENT, GATE_NAMED, GATE_SECTIONS, GATE_WHEN, GATE_WORLD, SCENE_MODE_LABELS } from '../../integration/lore-gate.js';
+import { GATE_ABSENT, GATE_NAMED, GATE_SECTIONS, GATE_WHEN, SCENE_MODE_LABELS } from '../../integration/lore-gate.js';
 import { readable } from '../../integration/prompt-overview.js';
 import { DRAWER_TILES } from '../../integration/chat-overlay.js';
+import { onEmbeddingProgress } from '../../integration/embeddings.js';
 import { MOVED_SECTIONS } from '../layout.js';
+import { createEncyclopediaModel } from './encyclopedia-model.js';
+import { BAR_LABELS, BAR_SIDES, normalizeBarSide } from '../../integration/bar-position.js';
 
 /** Settings page: section menu + rows with switches; narrow panels stack the menu on top. */
 export const SETTINGS_STYLE = `
@@ -112,55 +115,13 @@ export const SETTINGS_STYLE = `
  * objects, and the state it owns (ctx.snapshot, ctx.tab, …) through getters.
  */
 export function createSystemPages(ctx) {
+  const encyclopediaModel = createEncyclopediaModel(ctx);
   const { facade, options, shadow } = ctx;
   const act = (...args) => ctx.act(...args);
   const setStatus = (...args) => ctx.setStatus(...args);
 
   // «Что получает модель»: which blocks and which of their sections are open.
   const promptSectionsOpen = new Set(['block:scene', 'block:knowledge', 'block:calendar', 'block:direction', 'block:chronicle']);
-
-  function renderLorebooks() {
-    const lorebooks = ctx.snapshot.lorebooks || {};
-    const card = element('div', { className: 'card' }, [element('h3', { text: 'Лорбуки текущего чата' }), element('p', { className: 'ku-hint', text: lorebooks.status || '' })]);
-    const select = element('select', { 'aria-label': 'Доступные лорбуки', style: { flex: '1', minWidth: '160px' } });
-    select.append(element('option', { value: '', text: 'Выберите книгу' }));
-    for (const name of lorebooks.available || []) if (!(lorebooks.selected || []).includes(name)) select.append(element('option', { value: name, text: name }));
-    const actions = element('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '12px 0' } }, [
-      button('Подключить', 'btn primary', () => { if (select.value) act('onLinkLorebook', { name: select.value }); }),
-      // The one window for all the books of the chat: the tavern's and the ones Kulisy reads (the paw menu → «Лорбуки чата»).
-      button('Все лорбуки чата…', 'btn', () => { const open = document.getElementById('pud-opt-chatlore'); if (open) open.click(); else setStatus('Окно «Лорбуки чата» — в меню лапки у поля ввода.'); }, 'Окно, где видно все книги чата, через кого они подключены, и какие из них читает Закулисье'),
-    ]);
-    card.append(element('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } }, [select]), actions);
-    const cardWorlds = (lorebooks.cardWorlds || []).filter(name => !(lorebooks.selected || []).includes(name));
-    for (const name of cardWorlds) {
-      card.append(element('div', { className: 'item', style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', margin: '8px 0' } }, [
-        element('span', { style: { flex: '1 1 200px' }, text: `Лорбук карточки: «${name}» — не подключён к анализатору.` }),
-        button('Подключить книгу карточки', 'btn primary', () => act('onLinkLorebook', { name })),
-      ]));
-    }
-    // Which of these the tavern really sends to the model: known once it has built a prompt in this chat.
-    const tavern = Array.isArray(lorebooks.tavern) ? new Set(lorebooks.tavern) : null;
-    const silent = tavern ? (lorebooks.selected || []).filter(name => !tavern.has(name)) : [];
-    if (silent.length) {
-      card.append(element('div', { className: 'item', role: 'alert', style: { margin: '8px 0', borderColor: 'var(--rs-danger)' } }, [
-        element('strong', { text: `Таверна не отправляет модели: ${silent.map(name => `«${name}»`).join(', ')}.` }),
-        element('p', { style: { margin: '6px 0 0' }, text: 'Закулисье эти книги читает, но в самой таверне они не подключены, поэтому в ответ модели из них не попадает ничего и суфлёру нечего отбирать. Подключи их в таверне: основной лорбук в карточке персонажа (глобус), дополнительные там же, либо лорбук чата.' }),
-      ]));
-    } else if (!tavern && (lorebooks.selected || []).length) {
-      card.append(element('p', { className: 'muted', text: 'Какие из этих книг таверна отправляет модели, станет видно после первого ответа в этом чате.' }));
-    }
-    for (const name of lorebooks.selected || []) {
-      const row = element('div', { className: 'item', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', margin: '8px 0' } }, [
-        element('strong', { style: { flex: '1 1 auto' }, text: name }),
-        ...(tavern ? [element('span', { className: 'muted', style: { flex: '0 0 auto', fontSize: '12px' }, text: tavern.has(name) ? 'таверна отправляет модели' : '⚠ только Закулисье, модель не получает' })] : []),
-      ]);
-      const unlink = button('×', 'btn icon', () => act('onUnlinkLorebook', { name }), `Отвязать ${name}`);
-      unlink.style.cssText = 'flex:0 0 auto;width:26px;height:26px;min-height:26px;padding:0;font-size:13px;line-height:1;border-radius:6px';
-      row.append(unlink);
-      card.append(row);
-    }
-    return card;
-  }
 
   function renderJournal() {
     const card = element('div', { className: 'card' }, [element('h3', { text: 'История изменений' })]);
@@ -187,8 +148,10 @@ export function createSystemPages(ctx) {
     ['relations', 'Отношения', 'heart'],
     ['scene', 'Знания и сцена', 'stage'],
     ['chronicle', 'Хроника и сжатие', 'list'],
-    ['loregate', 'Суфлёр лорбуков', 'book'],
+    ['loregate', 'Суфлёр', 'book'],
+    ['encyclopedia', 'Энциклопедия миров', 'pin'],
     ['prompt', 'Что получает модель', 'chat'],
+    ['layout', 'Расположение', 'dock'],
     ['models', 'Модели и API', 'spark'],
     ['data', 'Данные', 'download'],
     ['diagnostics', 'Диагностика', 'pulse'],
@@ -270,19 +233,15 @@ export function createSystemPages(ctx) {
       heading('Модули', 'Выключенный модуль ничего не отправляет модели.'),
       element('div', { className: 'set-modules' }, [
         moduleCard({
-          iconName: 'heart', title: 'Отношения', subtitle: 'шкалы, воспоминания, хедканоны', section: 'relations',
+          iconName: 'heart', title: 'Отношения', subtitle: 'шкалы, вехи, хедканоны', section: 'relations',
           on: current.injectPrompt !== false, onToggle: value => change({ injectPrompt: value }),
           pills: [`промпт ${tokens(snap.promptTokens)}`],
         }),
         moduleCard({
-          iconName: 'eye', title: 'Знания', subtitle: 'кто что видел, утечки, знакомства', section: 'scene',
-          on: current.trackKnowledge !== false, onToggle: value => change({ trackKnowledge: value, sendKnowledge: value }),
-          pills: [`промпт ${tokens(snap.knowledgeTokens)}`],
-        }),
-        moduleCard({
-          iconName: 'pin', title: 'Сцена', subtitle: 'время, места, одежда, вещи', section: 'scene',
-          on: current.trackWorld !== false, onToggle: value => change({ trackWorld: value, sendScene: value }),
-          pills: [`промпт ${tokens(snap.sceneTokens)}`],
+          iconName: 'eye', title: 'Знания и сцена', subtitle: 'кто что знает, утечки, время, места, одежда, вещи', section: 'scene',
+          on: current.trackKnowledge !== false || current.trackWorld !== false,
+          onToggle: value => change({ trackKnowledge: value, sendKnowledge: value, trackWorld: value, sendScene: value }),
+          pills: [`знания ${tokens(snap.knowledgeTokens)}`, `сцена ${tokens(snap.sceneTokens)}`],
         }),
         moduleCard({
           iconName: 'list', title: 'Хроника', subtitle: 'сводки сцен, глав и арок', section: 'chronicle',
@@ -290,12 +249,17 @@ export function createSystemPages(ctx) {
           pills: [`промпт ${tokens(snap.chronicleTokens)}`, 'свои запросы к модели'],
         }),
         moduleCard({
-          iconName: 'book', title: 'Суфлёр лорбуков', subtitle: 'какие разделы анкет уходят модели', section: 'loregate',
-          on: current.loreGate?.enabled === true, onToggle: value => change({ loreGate: { enabled: value } }),
-          pills: [current.loreGate?.enabled === true ? 'отбирает по сцене' : 'отбирает таверна, по ключам'],
+          iconName: 'book', title: 'Суфлёр', subtitle: 'какие разделы карточек уходят модели', section: 'loregate',
+          on: null, onToggle: () => {},
+          pills: ['работает всегда'],
         }),
         moduleCard({
-          iconName: 'bolt', title: 'Автоматика', subtitle: 'что Закулисье делает само и как выглядит шторка', section: 'behaviour',
+          iconName: 'pin', title: 'Энциклопедия миров', subtitle: 'лимит токенов, что получит модель, точный текст', section: 'encyclopedia',
+          on: null, onToggle: () => {},
+          pills: ['разделы уходят по своим правилам'],
+        }),
+        moduleCard({
+          iconName: 'bolt', title: 'Автоматика', subtitle: 'что Закулисье делает само', section: 'behaviour',
           on: null, onToggle: () => {},
           pills: [current.autoTrack !== false ? 'ответы проверяются' : 'проверка выключена'],
         }),
@@ -315,15 +279,25 @@ export function createSystemPages(ctx) {
       list(
         switchRow('Проверять ответы сами', 'autoTrack', 'После каждого ответа бота анализатор сам записывает отношения, знания и сцену.', current),
         switchRow('Летописец отдельным запросом', 'knowledgeSeparateRequest', 'Знания и сцена уйдут вторым запросом. Дороже, но слабые модели реже путаются в большом ответе.', current),
+        switchRow('Время ответа под постом', 'showSpeed', 'Под последним ответом: сколько он писался, сколько модель думала и какая; предупредит, если стало вдвое дольше обычного.', current),
+        switchRow('«Что изменилось за ход»', 'showTurnChanges', 'Под последним ответом сворачиваемый список записанного летописцем, у каждой строки «Отменить».', current),
+        settingRow('💡 Инициатива героев, раз в ответов', numberInput('Инициатива героев', current.initiativeEvery ?? 5, 0, 99, value => change({ initiativeEvery: value })), 'Под ответом появляется плашка «у героя кое-что на уме» с кнопкой «Ввести в сцену»: из напряжений, квестов и занятий за кадром. Запросов не тратит. 0 — выключено.'),
         switchRow('Спрашивать о крупных скачках', 'confirmLargeChanges', 'Если шкала меняется сильнее порога, Закулисье спросит, применять ли.', current),
         settingRow('Порог скачка', threshold, 'Насколько сильно должна измениться шкала за один ответ, чтобы Закулисье спросило, применять ли это. Работает вместе с «Спрашивать о крупных скачках».'),
-        settingRow('Сторона рейки сцены', railSideSelect(current), 'Рейка с плитками сцены стоит у левого или у правого края окна браузера. Панели окон обходят её.'),
-        settingRow('Кнопки шторки', drawerTilesControl(current), 'Какие кнопки показывать в колонке шторки. «Сцена» есть всегда. Выключенная кнопка просто пропадает, её данные никуда не деваются.'),
-        switchRow('Пульт сцены над вводом', 'sceneChips', 'Шторка над полем ввода: кто на сцене, «пнуть» персонажа, событие сцены. Развёрнутая, она закрывается только стрелкой. Под ответами — отметки утечек и ляпов.', current),
         settingRow('💤 Молчит, ответов', numberInput('Молчит, ответов', current.directorSilenceAfter ?? 4, 0, 50, value => change({ directorSilenceAfter: value })), 'Если персонаж на сцене столько ответов подряд не упомянут, его чип тускнеет и показывает 💤. Сам никого не пинает. 0 — не считать.'),
         switchRow('Alt+1…9 — пнуть', 'directorHotkeys', 'Alt и цифра: персонаж с этим номером на сцене вступает в следующем ответе. Ещё раз — пинок снят.', current),
-        switchRow('Компактный виджет', 'widgetEnabled', 'Плавающая мини-панель отношений поверх чата.', current),
-        switchRow('Несколько окон сразу', 'studioMulti', 'Окна Закулисья открываются панелями по бокам чата: можно держать два сразу (первое справа, второе слева). Выключено: одно окно за раз.', current),
+      ),
+    ];
+  }
+
+  /** «Оформление → Расположение»: where the bars stand and which buttons the drawer shows. */
+  function sectionLayout(current) {
+    return [
+      heading('Расположение'),
+      list(
+        settingRow('Верхняя панель кнопок', barSideSelect(current), 'Где стоит ряд кнопок таверны: сверху, снизу под чатом, слева или справа колонкой. Панель ничего не перекрывает: чат и окна Закулисья отступают от неё. На телефоне панель всегда сверху.'),
+
+        settingRow('Кнопки шторки', drawerTilesControl(current), 'Какие кнопки показывать в шторках. «Сцена» есть всегда. Выключенная кнопка просто пропадает, её данные никуда не деваются.'),
       ),
     ];
   }
@@ -339,15 +313,13 @@ export function createSystemPages(ctx) {
     return box;
   }
 
-  function railSideSelect(current) {
-    const select = element('select', { 'aria-label': 'Сторона рейки сцены' }, [
-      element('option', { value: 'left', text: 'Слева' }),
-      element('option', { value: 'right', text: 'Справа' }),
-    ]);
-    select.value = current.railSide === 'right' ? 'right' : 'left';
-    select.addEventListener('change', () => change({ railSide: select.value }));
+  function barSideSelect(current) {
+    const select = element('select', { 'aria-label': 'Где стоит верхняя панель кнопок' }, BAR_SIDES.map(side => element('option', { value: side, text: BAR_LABELS[side] })));
+    select.value = normalizeBarSide(current.barSide);
+    select.addEventListener('change', () => change({ barSide: select.value }));
     return select;
   }
+
 
   function sectionRelations(current) {
     return [
@@ -356,14 +328,14 @@ export function createSystemPages(ctx) {
         switchRow('Связанные шкалы', 'linkedScales', 'Доверие тянет за собой дружбу и т. п. Выключите, если хотите менять каждую шкалу только по прямым уликам.', current),
         switchRow('Новые линии между персонажами', 'autoCharacterLines', 'Анализатор сам заводит линию, когда двое впервые взаимодействуют.', current),
         switchRow('Спрашивать перед линией к персоне', 'confirmPersonaLines', '', current),
-        switchRow('Воспоминания в промпт', 'sendMemories', '', current),
+        switchRow('Вехи пар в промпт', 'sendMemories', '', current),
         switchRow('Напряжения в промпт', 'sendTensions', '', current),
         switchRow('Факторы роста в промпт', 'sendFactors', '', current),
         switchRow('Хедканоны в промпт', 'sendHeadcanons', 'Только подходящие к сцене.', current),
         switchRow('Записи библиотеки в промпт', 'sendBonds', 'Воспоминания, напряжения и хедканоны из библиотеки («Отношения → Записи»): только те, чьи герои все на сцене.', current),
-        switchRow('Автозаполнение хедканонов', 'autoHeadcanons', 'Анализатор добавляет новые устойчивые факты о парах с включёнными авто-хедканонами.', current),
+        switchRow('Автозаполнение хедканонов', 'autoHeadcanons', 'Анализатор предлагает под ответом новые устойчивые факты о парах и группах, а заметив, что факт изменился, предлагает его переписать. Записывается только то, что примешь. Работает для всех пар; одну пару можно выключить в её карточке хедканонов.', current),
         settingRow('Хедканонов к сцене', slider('Хедканонов к сцене', current.headcanonLimit ?? 8, 1, 30, value => change({ headcanonLimit: value }))),
-        settingRow('Объём отношений, символов', numberInput('Объём отношений', current.maxPromptCharacters ?? 4000, 800, 20000, value => change({ maxPromptCharacters: value })), 'Не влезает всё — уходят самые слабые линии и старые записи. ~1 токен на 3–4 символа.'),
+        settingRow('Объём отношений, символов', numberInput('Объём отношений', current.maxPromptCharacters ?? 4000, 800, 60000, value => change({ maxPromptCharacters: value })), 'Не влезает всё — уходят самые слабые линии и старые записи. ~1 токен на 3–4 символа.'),
       ),
     ];
   }
@@ -376,26 +348,26 @@ export function createSystemPages(ctx) {
         switchRow('Летописец знаний', 'trackKnowledge', 'Кто в сцене, что произошло, кто что узнал, кто с кем познакомился, утечки.', current),
         switchRow('Знания в промпт', 'sendKnowledge', 'Кто чего НЕ знает и кто с кем не знаком.', current),
         settingRow('Событий летописцу', slider('Событий летописцу', current.knowledgeCandidates ?? 15, 1, 40, value => change({ knowledgeCandidates: value })), 'Больше — точнее ловит утечки, но дороже.'),
-        settingRow('Объём знаний, символов', numberInput('Объём знаний', current.knowledgePromptCharacters ?? 2000, 300, 8000, value => change({ knowledgePromptCharacters: value })), 'Не влезает — первыми уходят слухи, незнакомства и секреты остаются.'),
+        settingRow('Объём знаний, символов', numberInput('Объём знаний', current.knowledgePromptCharacters ?? 2000, 300, 30000, value => change({ knowledgePromptCharacters: value })), 'Не влезает — первыми уходят слухи, незнакомства и секреты остаются.'),
       ),
       element('div', { className: 'set-group', text: 'Карточки персонажей' }),
       list(
-        switchRow('Карточки в промпт', 'sendCards', 'Разделы карточек (Мир → Карточки) тех, кто в сцене или назван: какие именно, решают правила «Суфлёра лорбуков».', current),
-        switchRow('Карточка вместо записей лорбука', 'cardsReplaceLore', 'У персонажа есть включённая карточка — его записи «[ Имя ] - Раздел» из лорбука не уходят, чтобы одно и то же не попало в запрос дважды. Остальные записи лорбука не трогаются.', current),
-        settingRow('Объём карточек, символов', numberInput('Объём карточек', current.cardsPromptCharacters ?? 12000, 500, 60000, value => change({ cardsPromptCharacters: value })), 'Не влезает — разделы, что идут позже, придерживаются; в «Что получает модель» видно, какие. Считается в символах всего блока (с заголовками и правилами); в «Что получает модель» то же самое в токенах: 1 токен ≈ 3,5 знака, так что 20 000 символов это около 5 700 токенов.'),
+        switchRow('Карточки в промпт', 'sendCards', 'Разделы карточек (окно «Библиотека персонажей») тех, кто в сцене или назван: какие именно, решают правила «Суфлёра».', current),
+        settingRow('Объём карточек, символов', numberInput('Объём карточек', current.cardsPromptCharacters ?? 12000, 500, 200000, value => change({ cardsPromptCharacters: value })), 'Не влезает — разделы, что идут позже, придерживаются; в «Что получает модель» видно, какие. Считается в символах всего блока (с заголовками и правилами); в «Что получает модель» то же самое в токенах: 1 токен ≈ 3,5 знака, так что 20 000 символов это около 5 700 токенов.'),
       ),
       element('div', { className: 'set-group', text: 'Сцена' }),
       list(
-        switchRow('Летописец сцены', 'trackWorld', 'Время (24 ч), место, одежда, состояние и вещи. Закреплённое вручную не меняется.', current),
+        switchRow('Летописец сцены', 'trackWorld', 'Время (24 ч), место, одежда, состояние и вещи. Закреплённое вручную не меняется. Убедитесь, что в чате включены нужные локации: летописец выбирает место из включённых миров энциклопедии.', current),
         switchRow('Сцена в промпт', 'sendScene', 'Только тех, кто на сцене.', current),
         switchRow('Погода в промпт', 'sendWeather', 'Одна строка в блоке сцены: какая погода на улице. Задаётся в «Мир → Погода».', current),
+        switchRow('Случайные дата и время в новом чате', 'randomStart', 'Новый чат без даты получает случайные число и время истории. Поменять можно руками в календаре и во «Времени».', current),
         switchRow('Календарь в промпт', 'sendCalendar', 'Дата истории, события сегодняшнего дня и то, что скоро. Нужна дата истории в «Мир → Календарь».', current),
         switchRow('Отправлять договорённости с ассистентом', 'sendGm', 'Пункты из окна «Ассистент», которые вы приняли («Да») и не выключили: уходят рассказчику с каждым запросом. Сам разговор не уходит никогда.', current),
         switchRow('Квесты в промпт', 'sendQuests', 'Идущие квесты: цель, текущий шаг, срок. Скрытые идут, только когда на сцене кто-то из знающих.', current),
-        switchRow('Сообщать, если одежда не влезла', 'looksWarning', 'Всплывающее сообщение, когда описания из гардероба у кого-то на сцене перестают влезать в объём сцены: один раз, и снова — только если они влезли, а потом опять нет.', current),
-        settingRow('Объём сцены, символов', numberInput('Объём сцены', current.scenePromptCharacters ?? 1500, 300, 6000, value => change({ scenePromptCharacters: value })), 'Не влезает — первыми уходят описание места и мелкие вещи.'),
-        settingRow('Описание одной вещи, символов', numberInput('Описание одной вещи', current.looksCardCharacters ?? 300, 80, 1000, value => change({ looksCardCharacters: value })), 'Сколько от описания каждой карточки гардероба уходит модели. Дальше — обрезается; что обрезано, видно в «Проверке» и в досье.'),
-        settingRow('Всё надетое на персонаже, символов', numberInput('Всё надетое', current.looksCharacterCharacters ?? 1200, 200, 4000, value => change({ looksCharacterCharacters: value })), 'Общий предел описаний одного персонажа. Больше лимит — больше нужен и объём сцены.'),
+        switchRow('Предупреждать, если что-то не влезло', 'looksWarning', 'Полоса над чатом, когда из-за объёма что-то обрезано или не ушло модели: сцена и одежда, знания, карточки, энциклопедия, персона, хроника, отношения. Крестик прячет её, пока не перестанет влезать что-то ещё.', current),
+        settingRow('Объём сцены, символов', numberInput('Объём сцены', current.scenePromptCharacters ?? 1500, 300, 20000, value => change({ scenePromptCharacters: value })), 'Не влезает — первыми уходят описание места и мелкие вещи.'),
+        settingRow('Описание одной вещи, символов', numberInput('Описание одной вещи', current.looksCardCharacters ?? 300, 80, 3000, value => change({ looksCardCharacters: value })), 'Сколько от описания каждой карточки гардероба уходит модели. Дальше — обрезается; что обрезано, видно в «Проверке» и в досье.'),
+        settingRow('Всё надетое на персонаже, символов', numberInput('Всё надетое', current.looksCharacterCharacters ?? 1200, 200, 16000, value => change({ looksCharacterCharacters: value })), 'Общий предел описаний одного персонажа. Больше лимит — больше нужен и объём сцены.'),
         ...(ctx.looksAdvice?.() ? [ctx.looksAdvice()] : []),
         ...(ctx.snapshot.looksFit?.need !== undefined ? [element('p', { className: 'ku-fit dropped ku-small', text: `Описания из гардероба сейчас не влезают. ${ctx.needText?.(ctx.snapshot.looksFit) ?? ''} Примерно 1 токен на 3–4 символа русского текста.` })] : []),
         settingRow('Вещи в тень через, сообщений', numberInput('Вещи в тень через', current.itemsDormantAfter ?? 40, 0, 500, value => change({ itemsDormantAfter: value })), 'Обычная вещь, о которой столько сообщений ни слова, хранится, но не отправляется модели. Упомянут снова — вернётся. 0 — никогда.'),
@@ -403,7 +375,7 @@ export function createSystemPages(ctx) {
     ];
   }
 
-  /** «Суфлёр лорбуков»: rules per section of a character's sheet, the scene mode and the last decision. */
+  /** «Суфлёр»: rules per section of a character's card, the scene mode. */
   function sectionLoreGate(current) {
     const gate = current.loreGate ?? { enabled: false, visualEvery: 6, sections: {} };
     const patch = value => change({ loreGate: value });
@@ -425,44 +397,16 @@ export function createSystemPages(ctx) {
         select(`${section.label}: если не на сцене`, GATE_ABSENT, gate.sections?.[id]?.absent, value => patch({ sections: { [id]: { absent: value } } })),
       ]),
     ]));
-    const report = ctx.snapshot.loreGateReport;
-    const gateRest = data => data.people.filter(person => !person.present && !person.named && !person.parts.some(part => part.action === 'force')).map(person => person.name);
-    const sent = Array.isArray(ctx.snapshot.lorebooks?.tavern) ? new Set(ctx.snapshot.lorebooks.tavern) : null;
-    const gateSilent = sent ? (ctx.snapshot.lorebooks?.selected || []).filter(name => !sent.has(name)) : [];
-    const reportBody = !gate.enabled ? element('p', { className: 'muted', text: 'Суфлёр выключен: записи отбирает только таверна, по ключам.' })
-      : !report ? element('p', { className: 'muted', text: 'Пока не было ни одного ответа с включённым суфлёром.' })
-        : !report.people.length && !report.world ? element('p', { className: 'muted', text: `В последний раз суфлёр ничего не тронул: никого из известных Закулисью персонажей нет на сцене или в лорбуках, которые отправляет таверна, нет записей вида «[ Имя ] - Раздел».${gateSilent.length ? ` Таверна сейчас не отправляет: ${gateSilent.map(name => `«${name}»`).join(', ')} — см. «Система → Лорбуки».` : ''}` })
-          : element('div', { className: 'set-list' }, [
-            element('p', { className: 'set-hint', text: `Сцена: ${SCENE_MODE_LABELS[report.mode] ?? report.mode}. Отправлено по правилам: ${report.forced}, придержано: ${report.dropped} (${report.savedCharacters.toLocaleString('ru-RU')} зн.), оставлено ключам: ${report.kept}.` }),
-            ...(report.world ? [element('p', { className: 'set-hint', text: `Записи мира: летописец выбрал ${report.world.picked.length ? report.world.picked.map(title => `«${title}»`).join(', ') : 'ничего'}. Отправлено ${report.world.forced}, придержано ${report.world.dropped} (${report.world.savedCharacters.toLocaleString('ru-RU')} зн.), по ключам из твоего поста оставлено ${report.world.kept}.` })]
-              : gate.world === 'chronicler' ? [element('p', { className: 'set-hint', text: 'Записи мира пока не придерживаются: летописец ещё не называл нужные. Это начнётся после следующего ответа.' })] : []),
-            ...report.people.filter(person => person.present || person.named || person.parts.some(part => part.action === 'force')).map(person => element('div', { className: 'set-item' }, [element('div', { className: 'set-row gate-person' }, [
-              element('span', { className: 'set-label', text: `${person.name}${person.present ? '' : person.named ? ' (назван в постах)' : ' (не на сцене)'}` }),
-              element('span', { className: 'set-pills' }, person.parts.map(part => element('span', {
-                className: `set-pill${part.action === 'drop' ? ' gate-off' : ''}`,
-                title: part.action === 'force' ? 'Отправлено по правилу' : part.action === 'drop' ? `Придержано: ${part.why}` : 'Оставлено ключам таверны',
-                text: `${part.label.split(' ')[0]}${part.action === 'drop' ? ` — ${part.why}` : part.action === 'keep' ? ' — по ключам' : ''}`,
-              }))),
-            ])])),
-            // Everyone else: one line, so the list does not look as if they were brought into the scene.
-            ...(gateRest(report).length ? [element('p', { className: 'set-hint', text: `Не в сцене, анкеты придержаны (Basic Info — по ключам, если так стоит в правилах): ${gateRest(report).join(', ')}.` })] : []),
-          ]);
     return [
-      heading('Суфлёр лорбуков', 'Какие разделы анкеты персонажа уходят модели, решают не ключевые слова, а сцена: кто в ней и что происходит. Те же правила (таблица ниже) действуют и для разделов карточек из «Мир → Карточки», даже когда суфлёр для лорбуков выключен.'),
+      heading('Суфлёр', 'Какие разделы карточки персонажа уходят модели, решают не ключевые слова, а сцена: кто в ней и что происходит. Правила (таблица ниже) работают всегда, отдельно включать ничего не нужно. Для каждого раздела в самой карточке можно поставить своё правило.'),
       list(
-        settingRow('Суфлёр включён', toggle('Суфлёр включён', gate.enabled, value => patch({ enabled: value })),
-          'Работает с записями, названными «[ Имя ] - Раздел», о персонажах, которых знает Закулисье. Остальные записи, константы и лорбук персоны не трогает. Если Закулисье не знают, кто на сцене, не трогает ничего.'),
         settingRow('Сцена сейчас', modes, 'Летописец сцены ставит тип сам после каждого ответа. Здесь можно поправить вручную: от него зависят правила «только в бою» и «только в близости».'),
         settingRow('«Раз в N ходов»: N', numberInput('Раз в N ходов', gate.visualEvery ?? 6, 1, 50, value => patch({ visualEvery: value })), 'Для правила «при выходе на сцену и раз в N ходов». Ход — один твой пост.'),
-        settingRow('Записи мира и места', select('Записи мира и места', GATE_WORLD, gate.world ?? 'chronicler', value => patch({ world: value })),
-          'Всё, что в лорбуке не анкета персонажа: комнаты, правила, предметы, фракции. После каждого ответа летописец называет, какие из них нужны следующему. Названные идут всегда, остальные придерживаются, если в твоём свежем посте нет их ключевых слов. Пока летописец ни разу не ответил, ничего не придерживается.'),
         settingRow('Назван в постах, но не на сцене', select('Назван в постах, но не на сцене', GATE_NAMED, gate.named ?? 'core', value => patch({ named: value })),
           'Кто действует рядом, хотя в сцене не числится: назван в твоём свежем посте или в нескольких предложениях последнего ответа (голос за дверью, звонок). Одно упоминание мимоходом не считается.'),
       ),
       element('div', { className: 'set-group', text: 'Разделы: когда отправлять того, кто на сцене · что делать, если его нет на сцене' }),
       list(...rules),
-      element('div', { className: 'set-group', text: 'Что суфлёр решил в последний раз' }),
-      reportBody,
     ];
   }
 
@@ -515,7 +459,7 @@ export function createSystemPages(ctx) {
       list(
         settingRow('Прятать сжатые сообщения от модели', toggle('Прятать сжатые сообщения', config.hideSummarized, value => setChronicle({ hideSummarized: value })), 'Сжатые сообщения не идут модели — вместо них сводки. Сам чат не меняется.'),
         settingRow('Последние сообщения всегда целиком', numberInput('Сколько последних сообщений не сжимать', config.keepRecent, 2, 200, value => setChronicle({ keepRecent: value })), 'Первая сводка появится, когда сообщений станет больше, чем «каждые» + это число.'),
-        settingRow('Объём хроники, символов', numberInput('Объём хроники', config.maxPromptCharacters, 500, 30000, value => setChronicle({ maxPromptCharacters: value })), 'Не влезает — первыми уходят самые старые сводки.'),
+        settingRow('Объём хроники, символов', numberInput('Объём хроники', config.maxPromptCharacters, 500, 100000, value => setChronicle({ maxPromptCharacters: value })), 'Не влезает — первыми уходят самые старые сводки.'),
       ),
     ];
   }
@@ -534,12 +478,14 @@ export function createSystemPages(ctx) {
     let body;
     switch (settingsSection) {
       case 'behaviour': body = sectionBehaviour(current); break;
+      case 'layout': body = sectionLayout(current); break;
       case 'relations': body = sectionRelations(current); break;
       case 'scene': body = sectionScene(current); break;
       case 'chronicle': body = sectionChronicle(); break;
       case 'loregate': body = sectionLoreGate(current); break;
+      case 'encyclopedia': body = [heading('Энциклопедия миров', 'Уходит ли она модели, сколько места занимает и что именно уйдёт с ближайшим ответом.'), encyclopediaModel.render()]; break;
       case 'prompt': body = sectionPrompt(); break;
-      case 'models': body = [heading('Модели и API'), renderAuxApi(), renderTranslateApi(), renderVisionApi(), renderEmbeddings()]; break;
+      case 'models': body = [heading('Модели и API'), renderAuxApi(), renderAskApi(), renderTranslateApi(), renderVisionApi(), renderEmbeddings()]; break;
       case 'data': body = [heading('Данные'), renderMove(), renderCleaner(), renderImageStorage(), renderHoraeImport(), renderDataTransfer()]; break;
       case 'diagnostics': body = [heading('Диагностика'), renderDiagnostics()]; break;
       default: body = sectionModules(current);
@@ -635,22 +581,6 @@ export function createSystemPages(ctx) {
     return card;
   }
 
-  /** What the lore gate did last time: the lorebooks are the biggest part of a request and are not Kulisy's own block. */
-  function promptLoreNote() {
-    const gate = ctx.snapshot.settings?.loreGate ?? {};
-    const report = ctx.snapshot.loreGateReport;
-    const text = !gate.enabled
-      ? 'Суфлёр выключен: записи лорбуков отбирает только таверна, по ключевым словам. Это обычно самая тяжёлая часть запроса, и в неё Закулисье не вмешиваются.'
-      : !report ? 'Суфлёр включён, но ответов с ним ещё не было.'
-        : `Суфлёр в последний раз: отправлено по правилам ${report.forced} записей, придержано ${report.dropped} (${(report.savedCharacters ?? 0).toLocaleString('ru-RU')} знаков не ушло), остальное оставлено ключам таверны (${report.kept}).`;
-    return element('section', { className: 'pm-block pm-lore' }, [
-      element('header', { className: 'pm-head' }, [element('h4', { className: 'pm-title', text: 'Лорбуки: анкеты персонажей и мир' }), element('span', { className: `pm-pill ${gate.enabled ? 'on' : 'empty'}`, text: gate.enabled ? 'суфлёр работает' : 'суфлёр выключен' })]),
-      element('p', { className: 'pm-text', text }),
-      element('p', { className: 'muted', text: 'Сами записи в запрос кладёт таверна, а не Закулисье. Какие книги она отправляет, видно в «Подключённые лорбуки», а что сработало в каждом ответе, в окне «Что сработало из лорбуков» Закулисья.' }),
-      element('div', { className: 'pm-links' }, [button('Настройки суфлёра', 'set-link', () => { settingsSection = 'loregate'; ctx.render(); })]),
-    ]);
-  }
-
   function sectionPrompt() {
     const blocks = ctx.snapshot.promptBlocks ?? [];
     const sent = blocks.filter(block => block.state === 'on');
@@ -668,11 +598,10 @@ export function createSystemPages(ctx) {
     }));
     return [
       heading('Что получает модель', 'Всё, что Закулисье добавит к следующему ответу. Блоки идут в том порядке, в каком модель их читает; у каждого написано, что это и откуда. Раскрой «Что именно уйдёт», чтобы увидеть содержимое словами.'),
-      element('div', { className: 'set-total' }, [element('strong', { text: `${tokens(total)} токенов` }), element('span', { className: 'muted', text: `в ${sent.length} блоках от Закулисья` })]),
+      element('div', { className: 'set-total' }, [element('strong', { text: `${tokens(total)} токенов` }), element('span', { className: 'muted', text: `в ${sent.length} блоках от Закулисья · считает токенизатор таверны для выбранной модели` })]),
       bar,
       legend,
       ...blocks.map((block, index) => promptBlock(block, index, blocks.length)),
-      promptLoreNote(),
       element('p', { className: 'muted pm-foot', text: 'Не входят сюда: описание персонажа, твой пресет, история чата и сама таверна. Их Закулисье не меняет.' }),
     ];
   }
@@ -684,6 +613,9 @@ export function createSystemPages(ctx) {
     if (info.error) return `Не удалось подобрать: ${info.error}`;
     return `Включено: ${info.enabled}, подобрано к текущей сцене: ${info.picked}. Отбор: ${info.method === 'semantic' ? 'по смыслу' : 'оба участника пары упомянуты в последних сообщениях (персона — всегда)'}. Подбор обновляется перед каждой генерацией.${info.note ? ` ${info.note}` : ''}`;
   }
+
+  /** The last check of the embeddings (it outlives a redraw of the page, so the numbers and the threshold stay in front of the eyes). */
+  let embedTestState = null;
 
   /** Semantic choice of headcanons, records and the chronicle: a model in the browser or an embeddings API. */
   function renderEmbeddings() {
@@ -721,10 +653,10 @@ export function createSystemPages(ctx) {
       field('Порог сходства (0 — просто брать самые близкие)', threshold, 'Хедканоны с меньшим сходством со сценой не отправляются. Сколько отправлять — «Сколько хедканонов к сцене» выше.'),
     ]);
     const recordsLimit = element('input', { type: 'number', min: 0, max: 40, step: 1, value: config.recordsLimit ?? 6, 'aria-label': 'Сколько записей выбирать по смыслу' });
-    const chronicleLimit = element('input', { type: 'number', min: 0, max: 40, step: 1, value: config.chronicleLimit ?? 4, 'aria-label': 'Сколько старых сводок хроники выбирать по смыслу' });
+    const chronicleLimit = element('input', { type: 'number', min: 0, max: 40, step: 1, value: config.chronicleLimit ?? 3, 'aria-label': 'Сколько подробностей из хроники добавлять по смыслу' });
     commonBlock.append(
       field('Записей по смыслу (0 — сколько влезет в бюджет)', recordsLimit, 'Воспоминания, напряжения и записи из библиотеки: сначала сцена решает, кто знает и кто на месте, потом из подошедших остаются столько самых близких к последним постам. Закреплённые идут всегда.'),
-      field('Старых сводок хроники по смыслу (0 — сколько влезет)', chronicleLimit, 'Две последние сводки и закреплённые идут всегда, из остальных остаются самые близкие к сцене, в порядке истории.'),
+      field('Подробностей из хроники по смыслу (0 — без них)', chronicleLimit, 'Вся история идёт модели целиком, сжатой в главы и арки. К ней добавляются сцены и главы, свёрнутые внутрь, самые близкие к тому, что сейчас происходит, — так нужное место истории рассказано подробно.'),
     );
     const collect = () => ({
       mode: mode.value, localModel: localModel.value, format: format.value,
@@ -738,18 +670,59 @@ export function createSystemPages(ctx) {
     };
     mode.addEventListener('change', sync);
     sync();
+    // What the check is doing and what it found, right under the button: the download of the model with its percent, then the numbers and the threshold that fits them.
+    const result = element('div', { className: 'set-embed-result', role: 'status', 'aria-live': 'polite' });
+    const showResult = state => {
+      result.replaceChildren();
+      result.classList.toggle('danger', Boolean(state?.error));
+      if (!state) return;
+      if (state.busy) {
+        const bar = element('div', { className: 'set-embed-bar', role: 'progressbar', 'aria-label': 'Загрузка модели' }, [element('i')]);
+        if (state.percent != null) { bar.querySelector('i').style.width = `${state.percent}%`; bar.classList.add('determinate'); }
+        result.append(element('p', { text: `⏳ ${state.text}` }), bar);
+        return;
+      }
+      if (state.error) { result.append(element('p', { text: `⚠ ${state.error}` })); return; }
+      if (state.plain) { result.append(element('p', { text: `✅ ${state.text}` })); return; }
+      result.append(
+        element('p', { text: `✅ ${state.text}` }),
+        element('p', { text: `Сходство близкой по смыслу пары: ${state.near.toFixed(2)}, далёкой: ${state.away.toFixed(2)}. У каждой модели своя шкала, поэтому порог ставят между этими числами.` }),
+        element('div', { className: 'row' }, [
+          element('strong', { text: `Подходящий порог: ${state.suggested.toFixed(2)}` }),
+          button(`Поставить ${state.suggested.toFixed(2)}`, 'btn small', () => { threshold.value = String(state.suggested); setStatus(`Порог ${state.suggested.toFixed(2)} в поле, не забудьте «Сохранить»`); }, 'Вписать этот порог в поле выше'),
+        ]),
+        element('p', { className: 'muted', style: { fontSize: '11px' }, text: 'Выше порога хедканоны, вехи и записи считаются подходящими сцене. Слишком высокий порог оставит сцену без подсказок, слишком низкий пустит в запрос лишнее.' }),
+      );
+    };
+    showResult(embedTestState);
     const test = button('Проверить', 'btn', async () => {
       test.disabled = true;
-      setStatus(mode.value === 'local' ? 'Загружаю модель и считаю пример… первый раз это может занять минуту' : 'Проверяю API эмбеддингов…');
-      try { setStatus(await facade.invoke('onTestEmbeddings', { embeddings: collect() })); }
-      catch (error) { setStatus(error?.message || 'Эмбеддинги не работают', true); }
-      finally { test.disabled = false; }
+      const local = mode.value === 'local';
+      embedTestState = { busy: true, text: local ? 'Загружаю модель… первый раз это может занять минуту, дальше она берётся из кэша браузера' : 'Проверяю API эмбеддингов…' };
+      showResult(embedTestState);
+      const stop = local ? onEmbeddingProgress(info => {
+        embedTestState = info.stage === 'ready'
+          ? { busy: true, text: 'Модель загружена, считаю пример…' }
+          : { busy: true, percent: info.percent, text: `Скачиваю модель: ${info.percent}%${info.totalMb ? ` (${info.loadedMb.toFixed(0)} из ${info.totalMb.toFixed(0)} МБ)` : ''}` };
+        showResult(embedTestState);
+      }) : () => {};
+      try {
+        const answer = await facade.invoke('onTestEmbeddings', { embeddings: collect() });
+        // an old answer was one line of text; a new one carries the numbers
+        embedTestState = typeof answer === 'string' ? { text: answer, plain: true } : answer;
+        showResult(embedTestState);
+        setStatus(embedTestState.text);
+      } catch (error) {
+        embedTestState = { error: error?.message || 'Эмбеддинги не работают' };
+        showResult(embedTestState);
+        setStatus(embedTestState.error, true);
+      } finally { stop(); test.disabled = false; }
     });
     const save = button('Сохранить', 'btn primary', () => {
       act('onSettingsChange', { settings: { embeddings: collect() } }, 'settings-change');
       setStatus('Смысловой поиск сохранён');
     });
-    card.append(field('Источник', mode), localBlock, apiBlock, commonBlock, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]));
+    card.append(field('Источник', mode), localBlock, apiBlock, commonBlock, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]), result);
     return card;
   }
 
@@ -815,6 +788,11 @@ export function createSystemPages(ctx) {
     }
     const fallback = element('input', { type: 'checkbox', checked: Boolean(aux.fallbackToMain) });
     const maxTokens = element('input', { type: 'number', min: 256, max: 32000, value: aux.maxTokens ?? 4096, 'aria-label': 'Максимум токенов ответа' });
+    const noThinking = element('input', { type: 'checkbox', checked: aux.noThinking !== false });
+    customBlock.append(
+      element('label', { className: 'roster-item', style: { margin: '10px 0 0' } }, [noThinking, 'Без размышлений (только OpenRouter)']),
+      element('p', { className: 'muted', style: { fontSize: '11px', margin: '0' }, text: 'Модель отвечает сразу: быстрее и дешевле, и ответ не пропадает из-за того, что все токены ушли на раздумья. Снимите, если качество ответов вас не устраивает.' }),
+    );
     const commonBlock = element('div', {}, [
       field('Через вспомогательный API идут:', purposes),
       element('label', { className: 'roster-item', style: { margin: '10px 0' } }, [fallback, 'При ошибке вспомогательного API отправить запрос в основной API']),
@@ -823,7 +801,7 @@ export function createSystemPages(ctx) {
 
     const collect = () => ({
       mode: mode.value, profileId: profileSelect.value, url: url.value, key: key.value, model: model.value,
-      maxTokens: Number(maxTokens.value), fallbackToMain: fallback.checked, purposes: { ...aux.purposes },
+      maxTokens: Number(maxTokens.value), fallbackToMain: fallback.checked, noThinking: noThinking.checked, purposes: { ...aux.purposes },
     });
     const sync = () => {
       profileBlock.hidden = mode.value !== 'profile';
@@ -912,6 +890,90 @@ export function createSystemPages(ctx) {
       setStatus('Модель для перевода сохранена');
     });
     card.append(field('Режим', mode), profileBlock, customBlock, common, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]));
+    return card;
+  }
+
+  /** «Спросить у энциклопедии»: a model of its own for the winged eye, and which embeddings it searches with. */
+  function renderAskApi() {
+    const own = { mode: 'off', ...(ctx.snapshot.settings?.askModel ?? {}) };
+    const sense = { sense: 'shared', ...(ctx.snapshot.settings?.askWorld ?? {}) };
+    const card = element('div', { className: 'card settings', style: { marginTop: '14px' } }, [
+      element('h3', { text: 'Йормуг, хранитель энциклопедии' }),
+      element('p', { className: 'muted', style: { fontSize: '11px', marginTop: '0' }, text: 'Отвечает на вопросы о мире чата. Он работает на модели: чем она умнее, тем лучше ответы. Модель сама выбирает, какие записи открыть, и сопоставляет их. На один вопрос о большом мире уходит 2–3 запроса.' }),
+    ]);
+    const field = (label, control, hint) => element('div', { className: 'field' }, [
+      element('label', { text: label }), control, ...(hint ? [element('p', { className: 'muted', style: { fontSize: '11px', margin: '0' }, text: hint })] : []),
+    ]);
+    const choose = (label, options, value) => element('select', { 'aria-label': label }, options.map(([id, text]) => element('option', { value: id, text, selected: id === value })));
+    const mode = choose('Модель Йормуга', [['off', 'Как у вспомогательного API (галочка «Йормуг»)'], ['main', 'Модель чата (основная)'], ['profile', 'Профиль подключения SillyTavern'], ['custom', 'Свой URL (OpenAI-совместимый)']], own.mode);
+    const profileSelect = element('select', { 'aria-label': 'Профиль Йормуга' });
+    const fillProfiles = () => {
+      const profiles = facade.invoke('onAuxProfiles', {}) ?? [];
+      profileSelect.replaceChildren(element('option', { value: '', text: profiles.length ? 'Выберите профиль' : 'Профилей нет' }),
+        ...profiles.map(profile => element('option', { value: profile.id, text: profile.name, selected: profile.id === own.profileId })));
+    };
+    fillProfiles();
+    const profileBlock = element('div', {}, [
+      field('Профиль', profileSelect, 'Профиль создаётся в Connection Manager (значок вилки в верхней панели таверны). Ключ хранится в секретах SillyTavern.'),
+      button('Обновить список профилей', 'btn', fillProfiles),
+    ]);
+    const url = element('input', { type: 'text', value: own.url ?? '', placeholder: 'https://api.openai.com/v1', 'aria-label': 'URL API Йормуга' });
+    const key = element('input', { type: 'password', value: own.key ?? '', autocomplete: 'off', 'aria-label': 'Ключ API Йормуга' });
+    const reveal = button('👁', 'icon', () => { key.type = key.type === 'password' ? 'text' : 'password'; }, 'Показать или скрыть ключ');
+    const modelList = element('datalist', { id: nextControlId('rs-ask-models') });
+    const model = element('input', { type: 'text', value: own.model ?? '', 'aria-label': 'Название модели Йормуга' });
+    model.setAttribute('list', modelList.id);
+    const fetchModels = button('Получить модели', 'btn', async () => {
+      fetchModels.disabled = true;
+      try {
+        const models = await facade.invoke('onFetchAuxModels', { url: url.value, key: key.value });
+        modelList.replaceChildren(...models.map(id => element('option', { value: id })));
+        setStatus(`Моделей найдено: ${models.length}: выберите в поле «Модель»`);
+      } catch (error) { setStatus(error?.message || 'Не удалось получить список моделей', true); }
+      finally { fetchModels.disabled = false; }
+    });
+    const noThinking = element('input', { type: 'checkbox', checked: Boolean(own.noThinking) });
+    const customBlock = element('div', {}, [
+      field('URL API', url, 'Базовый адрес OpenAI-совместимой точки, например https://api.openai.com/v1'),
+      field('Ключ API', element('div', { className: 'row', style: { flexWrap: 'nowrap' } }, [key, reveal]), 'Хранится в настройках расширений SillyTavern на этом сервере. Запросы идут через сервер SillyTavern.'),
+      field('Модель', element('div', { className: 'row', style: { flexWrap: 'nowrap' } }, [model, fetchModels]), 'Заполните URL и ключ, затем получите список моделей.'),
+      modelList,
+      element('label', { className: 'roster-item', style: { margin: '10px 0 0' } }, [noThinking, 'Без размышлений (только OpenRouter): быстрее, но глупее']),
+    ]);
+    const maxTokens = element('input', { type: 'number', min: 256, max: 32000, value: own.maxTokens ?? 6000, 'aria-label': 'Максимум токенов ответа Йормуга' });
+    const common = field('Максимум токенов ответа', maxTokens, 'Модели с размышлениями тратят токены и на них — не ставьте слишком мало.');
+    const search = choose('Поиск по смыслу для Йормуга', [['shared', 'Как в «Смысловом поиске» ниже'], ['local', 'Своя локальная модель в браузере'], ['off', 'Выключен — искать только по словам']], sense.sense);
+    const senseModel = element('select', { 'aria-label': 'Локальная модель смысла для Йормуга' });
+    for (const item of facade.invoke('onLocalEmbeddingModels', {}) ?? []) senseModel.append(element('option', { value: item.id, text: item.label, selected: item.id === sense.senseModel }));
+    const senseBlock = field('Локальная модель', senseModel, 'Скачивается один раз. Первый вопрос о большом мире считается долго (минуты), дальше числа берутся из памяти браузера.');
+    const shared = ctx.snapshot.settings?.embeddings?.mode ?? 'off';
+    const sharedNote = element('p', { className: 'muted', style: { fontSize: '11px', margin: '0' }, text: shared === 'off' ? 'Сейчас «Смысловой поиск» выключен: он ищет только по словам. Включите его ниже или выберите здесь свою локальную модель.' : 'Сейчас «Смысловой поиск» включён: он ищет и по словам, и по смыслу.' });
+    const collect = () => ({
+      askModel: { mode: mode.value, profileId: profileSelect.value, url: url.value, key: key.value, model: model.value, maxTokens: Number(maxTokens.value), noThinking: noThinking.checked },
+      askSense: { sense: search.value, senseModel: senseModel.value },
+    });
+    const sync = () => {
+      profileBlock.hidden = mode.value !== 'profile';
+      customBlock.hidden = mode.value !== 'custom';
+      common.hidden = mode.value !== 'profile' && mode.value !== 'custom';
+      senseBlock.hidden = search.value !== 'local';
+      sharedNote.hidden = search.value !== 'shared';
+    };
+    mode.addEventListener('change', sync);
+    search.addEventListener('change', sync);
+    sync();
+    const test = button('Проверить модель', 'btn', async () => {
+      test.disabled = true;
+      setStatus('Проверяю модель Йормуга…');
+      try { setStatus(await facade.invoke('onTestAskModel', collect())); }
+      catch (error) { setStatus(error?.message || 'Модель не ответила', true); }
+      finally { test.disabled = false; }
+    });
+    const save = button('Сохранить', 'btn primary', () => {
+      act('onSettingsChange', { settings: collect() }, 'settings-change');
+      setStatus('Настройки Йормуга сохранены');
+    });
+    card.append(field('Модель', mode), profileBlock, customBlock, common, field('Поиск по смыслу (эмбеддинги)', search), sharedNote, senseBlock, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]));
     return card;
   }
 
@@ -1237,7 +1299,7 @@ export function createSystemPages(ctx) {
   function renderDataTransfer() {
     const card = element('div', { className: 'card settings', style: { marginTop: '14px' } }, [
       element('h3', { text: 'Перенос данных' }),
-      element('p', { className: 'muted', style: { fontSize: '11px', marginTop: '0' }, text: 'Экспорт сохраняет персонажей, линии, воспоминания, напряжения и треугольники текущего чата в JSON-файл. Импорт заменяет ими состояние открытого чата.' }),
+      element('p', { className: 'muted', style: { fontSize: '11px', marginTop: '0' }, text: 'Экспорт сохраняет персонажей, линии, вехи, напряжения и треугольники текущего чата в JSON-файл. Импорт заменяет ими состояние открытого чата.' }),
     ]);
     const importInput = element('input', { type: 'file', accept: 'application/json,.json', hidden: true });
     importInput.addEventListener('change', async () => {
@@ -1353,5 +1415,5 @@ export function createSystemPages(ctx) {
     }, 0);
   }
 
-  return { openSettingsSection, renderLorebooks, renderJournal, renderSettings, headcanonStatusText, renderEmbeddings, renderAuxApi, renderDiagnostics, renderDataTransfer, renderHoraeImport };
+  return { openSettingsSection, renderJournal, renderSettings, headcanonStatusText, renderEmbeddings, renderAuxApi, renderDiagnostics, renderDataTransfer, renderHoraeImport };
 }

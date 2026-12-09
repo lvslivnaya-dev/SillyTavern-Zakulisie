@@ -211,12 +211,15 @@ export function createWorldPages(ctx) {
     for (const id of here) {
       const character = characters().find(item => characterId(item) === id);
       const entry = world().wardrobe?.[id];
+      // what is locked to them in the closet is named beside the words of the outfit
+      const locked = (state.fixed?.[id] ?? []).map(cardId => state.wardrobe?.cards?.find(item => item.id === cardId)).filter(Boolean);
       const conditions = activeConditions(state, id);
       const held = (world().items ?? []).filter(item => item.ownerId === id);
       const file = dossiers[id] ?? { knows: [], doesNotKnow: [] };
       const card = element('button', { type: 'button', className: 'ku-actor' }, [
         element('div', { className: 'ku-row' }, [avatar(character), element('strong', { text: characterName(character) }), ...(id === personaId() ? [chip('персона', 'told')] : [])]),
         element('div', { className: 'ku-outfit' }, [icon('shirt'), element('span', { text: entry?.outfit || 'одежда не записана' }), ...(entry?.locked ? [icon('lock')] : [])]),
+        ...(locked.length ? [element('div', { className: 'ku-outfit ku-locked' }, [icon('lock'), element('span', { text: locked.map(item => item.name || 'вещь без названия').join('; ') })])] : []),
         ...(entry?.features?.length ? [element('div', { className: 'ku-outfit' }, [icon('eye'), element('span', { className: 'ku-looks-line', text: entry.features.map(feature => feature.text).join('; ') })])] : []),
         ...(entry?.awayDays ? [element('span', { className: 'muted ku-small', text: `прошло ${entry.awayDays} дн. — мог(ла) переодеться` })] : []),
         ...(state.looksFit?.[id] === 'dropped' ? [chip('описания одежды не влезли в сцену', 'warn')] : []),
@@ -419,10 +422,10 @@ export function createWorldPages(ctx) {
   function renderLooksTab(id) {
     const box = element('div', { className: 'ku-facts' });
     const features = world().wardrobe?.[id]?.features ?? [];
-    const KIND = { scar: 'шрам', tattoo: 'тату', piercing: 'пирсинг', hair: 'волосы', eyes: 'глаза', body: 'тело', other: 'другое' };
+    const KIND = { name: 'новое имя', scar: 'шрам', tattoo: 'тату', piercing: 'пирсинг', hair: 'волосы', eyes: 'глаза', body: 'тело', other: 'другое' };
     const kindSelect = value => element('select', { 'aria-label': 'Что это', className: 'ku-short' }, Object.entries(KIND).map(([key, text]) => element('option', { value: key, text, selected: key === value })));
     box.append(element('p', { className: 'section-title', text: `Внешность · ${features.length}` }),
-      element('p', { className: 'muted ku-small', text: 'Что изменилось или открылось в сюжете и осталось: шрамы, тату, пирсинг, перекрашенные волосы. Рассказчик получает это важнее карточки и описания персоны.' }));
+      element('p', { className: 'muted ku-small', text: 'Что изменилось или открылось в сюжете и осталось: шрамы, тату, пирсинг, перекрашенные волосы, новое имя или фамилия. Рассказчик получает это важнее карточки и описания персоны.' }));
     if (!features.length) box.append(element('p', { className: 'muted', text: 'Пока ничего: выглядит, как в карточке.' }));
     for (const feature of features) {
       if (editingFeature === feature.id) {
@@ -444,7 +447,7 @@ export function createWorldPages(ctx) {
         iconButton('close', 'Убрать', () => attempt(() => act('onRemoveFeature', { entityId: id, featureId: feature.id }, 'feature-remove'))),
       ]));
     }
-    const text = element('input', { type: 'text', placeholder: 'Новое: шрам через левую бровь, волосы перекрашены в рыжий…', 'aria-label': 'Новая черта внешности' });
+    const text = element('input', { type: 'text', placeholder: 'Новое: шрам через левую бровь; для «новое имя» — полное имя, как теперь зовут', 'aria-label': 'Новая черта внешности' });
     const kind = kindSelect('other');
     box.append(element('div', { className: 'ku-fact' }, [text, kind, button('Добавить', 'btn small', () => attempt(() => act('onAddFeature', { entityId: id, text: text.value, kind: kind.value }, 'feature-add'), 'Добавлено'))]));
     return box;
@@ -667,11 +670,12 @@ export function createWorldPages(ctx) {
         ...(nested ? [] : [toggle(pickedSummaries.has(item.id), 'Выбрать для сжатия', value => { if (value) pickedSummaries.add(item.id); else pickedSummaries.delete(item.id); render(); })]),
         chip(LABEL[item.level], item.level ? 'told' : ''),
         element('span', { className: 'muted ku-small', text: item.childIds ? `из ${item.childIds.length}` : `${item.messageCount ?? '?'} сообщ.` }),
+        ...(item.when || item.place ? [element('span', { className: 'muted ku-small', text: [item.when, item.place].filter(Boolean).join(' · '), title: 'Когда и где это было в истории' })] : []),
         ...(item.stale ? [chip('устарела', 'warn')] : []),
         ...(refused.has(item.id) ? [chip('отказ модели', 'warn')] : []),
         ...(item.edited ? [chip('правлена')] : []),
         element('span', { className: 'ku-push' }),
-        ...(item.stale || (refused.has(item.id) && item.level === 0 && !item.childIds) ? [button('Пересобрать', 'btn small', () => attempt(() => invoke('onChronicleRebuild', { id: item.id }), 'Сцена пересобрана'))] : []),
+        ...(item.stale || (refused.has(item.id) && item.level === 0 && !item.childIds) ? [button('Пересобрать', 'btn small', () => attempt(() => invoke('onChronicleRebuild', { id: item.id }), item.childIds ? 'Пересобрано' : 'Сцена пересобрана'))] : []),
         iconButton('lock', item.pinned ? 'Открепить: можно сжимать' : 'Закрепить: не сжимать', () => attempt(() => invoke('onChroniclePin', { id: item.id, pinned: !item.pinned })), item.pinned),
         iconButton('edit', 'Изменить', () => { editingSummaryId = item.id; render(); }),
         iconButton('expand', item.childIds ? 'Развернуть на части' : 'Развернуть в сообщения', () => attempt(() => invoke('onChronicleUnfold', { id: item.id }))),
@@ -719,7 +723,7 @@ export function createWorldPages(ctx) {
           slip.canSwipe
             ? button('Свайп', 'btn primary', () => attempt(() => act('onSlipSwipe', payload, 'slip-swipe')), 'Перегенерировать этот ответ')
             : button('Править', 'btn primary', () => attempt(() => act('onSlipEdit', payload, 'slip-edit')), 'Открыть сообщение для правки'),
-          button('Так и есть', 'btn', () => attempt(() => act('onSlipAccept', payload, 'slip-accept')), 'Текст верный: переписать запись под него'),
+          ...(slip.kind === 'world' ? [] : [button('Так и есть', 'btn', () => attempt(() => act('onSlipAccept', payload, 'slip-accept')), 'Текст верный: переписать запись под него')]),
           button('Не ляп', 'btn', () => attempt(() => act('onSlipDismiss', payload, 'slip-dismiss')), 'Убрать отметку, ничего не меняя'),
           button('Напомнить рассказчику', 'btn', () => attempt(() => act('onSlipRemind', payload, 'slip-remind'), 'В следующий ответ уйдёт поправка'), 'Текст не трогать, но в следующем ответе сказать модели, как на самом деле'),
         ]),

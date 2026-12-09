@@ -41,7 +41,7 @@ export function createCharactersPage(ctx) {
         element('span', { style: { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, text: name }),
         ...(isPersona ? [element('em', { className: 'muted', text: 'персона' })] : []),
         ...(ctx.snapshot.cardByEntity?.[characterId(character)] ? [element('em', { className: 'muted', text: 'карточка', title: `Карточка из библиотеки: ${ctx.snapshot.cardByEntity[characterId(character)].name}` })] : []),
-        ...(isPersona || ctx.snapshot.cardByEntity?.[characterId(character)] ? [] : [button('▤', 'btn icon', () => act('onLibraryCardFromCharacter', { entityId: characterId(character) }, 'card-from-character').then(card => { if (card?.id) { ctx.openLibraryCard?.(card.id); ctx.setTab('cards'); } }).catch(() => {}), `Записать карточку для ${name}: внешность, голос, характер. Она ляжет в папку «Временные»`)]),
+        ...(isPersona || ctx.snapshot.cardByEntity?.[characterId(character)] ? [] : [button('▤', 'btn icon', () => act('onLibraryCardFromCharacter', { entityId: characterId(character) }, 'card-from-character').then(card => { if (card?.id) ctx.openCardInWorlds(card.id); }).catch(() => {}), `Записать карточку для ${name}: внешность, голос, характер. Она ляжет в папку «Временные»`)]),
         editAliases,
       ]);
       if (!isPersona) {

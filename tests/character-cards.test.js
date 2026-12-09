@@ -1,5 +1,6 @@
 /** Character cards of the library: the library side, the chat side, the narrator's sheets, the imports, the page. */
 import test from 'node:test';
+import { normalizeSections } from '../src/core/character-cards.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
@@ -8,9 +9,10 @@ import {
 } from '../src/core/index.js';
 import { GATE_SECTIONS, splitGateTitle } from '../src/integration/lore-gate.js';
 import { cardLinks, cardsByEntity, entityForCard, linkCards, syncCardLinks, unlinkCards } from '../src/integration/card-links.js';
-import { cardDigest, cardedSheetTest, digestFor, planCards, planSheetDrops } from '../src/integration/card-prompt.js';
-import { matchLoreEntries } from '../src/integration/lorebooks.js';
-import { draftFromQuestionnaire, draftsFromLorebookCharacters, listLorebookCharacters } from '../src/integration/character-import.js';
+import { CARDS_RULES, cardDigest, digestFor, mindsFor, planCards } from '../src/integration/card-prompt.js';
+import { buildWorldBlock } from '../src/integration/world-analysis.js';
+import { createDefaultState as emptyState } from '../src/core/index.js';
+import { draftFromQuestionnaire } from '../src/integration/character-import.js';
 import { createLibraryCallbacks, createLocationLibraryStore, syncChatCards } from '../src/integration/location-library-actions.js';
 import { BLOCK_ORDER, describeBlocks, readable } from '../src/integration/prompt-overview.js';
 
@@ -44,14 +46,14 @@ function shelf() {
   const added = addLibraryCharacter(tr.library, { folderId: tr.folder.id, name: 'Майки', aliases: ['Манджиро', 'Mikey'] });
   const card = added.character;
   const by = title => card.sections.find(section => section.title === title);
-  by('Basic Info').text = TEXT.basic;
-  by('Voice').text = TEXT.voice;
-  by('Visual').text = TEXT.visual;
-  by('Skills').text = TEXT.skills;
-  by('Relationships').text = TEXT.relationships;
-  by('NSFW module').text = TEXT.nsfw;
-  by('Public Info').text = TEXT.publicInfo;
-  by('Public Info').keys = ['бабу'];
+  by('Базовая информация').text = TEXT.basic;
+  by('Голос').text = TEXT.voice;
+  by('Внешность').text = TEXT.visual;
+  by('Навыки').text = TEXT.skills;
+  by('Отношения').text = TEXT.relationships;
+  by('Интим (NSFW)').text = TEXT.nsfw;
+  by('Публичная информация').text = TEXT.publicInfo;
+  by('Публичная информация').keys = ['бабу'];
   const library = updateLibraryCharacter(added.library, card.id, { sections: card.sections });
   return { library, folder: tr.folder, card: library.characters[0] };
 }
@@ -59,7 +61,7 @@ function shelf() {
 const verdicts = report => Object.fromEntries(report.people[0].parts.map(part => [part.title, part.action]));
 const attach = (state, library, card) => linkCards(state, library, [card.id]).state;
 
-test('the sections of a card are the ones the lorebook prompter knows', () => {
+test('the sections of a card are the ones the prompter knows', () => {
   // «private» is the persona's hidden character: the narrator never gets it, so the prompter has no rule for it.
   assert.deepEqual(Object.keys(CARD_SECTION_KINDS).filter(key => key !== 'private').sort(), Object.keys(GATE_SECTIONS).sort());
   assert.deepEqual(splitGateTitle('[ Manjiro Sano ] - Public Info'), { name: 'Manjiro Sano', tail: 'Public Info', section: 'other' });
@@ -75,13 +77,13 @@ test('a new card starts with the questionnaire sections, empty; the library keep
   assert.equal(again.library.folders.length, 1, 'the folder is not made twice');
   assert.equal(again.character.folderId, home.id);
   const { library, folder, card } = shelf();
-  assert.deepEqual(templateSections().map(section => section.title), ['Basic Info', 'Visual', 'Voice', 'Public Info', 'Skills', 'Relationships', 'Biography', 'Character and psychology', 'NSFW module']);
+  assert.deepEqual(templateSections().map(section => section.title), ['Базовая информация', 'Внешность', 'Голос', 'Публичная информация', 'Навыки', 'Отношения', 'Биография', 'Характер и психология', 'Интим (NSFW)']);
   assert.equal(card.sections.length, 9);
   assert.equal(folderContents(library, folder.id).characters[0].id, card.id);
   assert.deepEqual(searchLibraryCharacters(library, 'бессмертный').map(item => item.id), [card.id], 'searches the text of the sections too');
   assert.deepEqual(searchLibraryCharacters(library, 'mikey').map(item => item.id), [card.id]);
-  assert.match(cardPlainText(card), /## Майки \/ Манджиро \/ Mikey[\s\S]*### Voice\nГоворит лениво/);
-  assert.doesNotMatch(cardPlainText(card), /Biography/, 'an empty section is not text');
+  assert.match(cardPlainText(card), /## Майки \/ Манджиро \/ Mikey[\s\S]*### Голос\nГоворит лениво/);
+  assert.doesNotMatch(cardPlainText(card), /Биография/, 'an empty section is not text');
 });
 
 test('a section is repaired when loaded: unknown kind, a duplicate id, a wrong rule, keys as a string', () => {
@@ -96,14 +98,14 @@ test('a section is repaired when loaded: unknown kind, a duplicate id, a wrong r
   const [first, second] = library.characters[0].sections;
   assert.deepEqual([first.kind, first.title, first.text, first.when, first.keys], ['other', 'Любимое', 'тихо\n\nтихо', undefined, ['чай', 'кофе']]);
   assert.notEqual(first.id, second.id, 'ids stay unique');
-  assert.equal(second.title, 'Voice', 'an empty title is the name of its kind');
+  assert.equal(second.title, 'Голос', 'an empty title is the name of its kind');
 });
 
 test('copy, remove, folder removal, export and import carry the cards (no picture on a copy)', () => {
   const { library, folder, card } = shelf();
   const copy = duplicateLibraryCharacter(library, card.id);
   assert.equal(copy.character.name, 'Майки (копия)');
-  assert.equal(copy.character.sections.find(section => section.title === 'Voice').text, TEXT.voice);
+  assert.equal(copy.character.sections.find(section => section.title === 'Голос').text, TEXT.voice);
   assert.notEqual(copy.character.sections[0].id, card.sections[0].id, 'sections get their own ids');
   assert.deepEqual(removeLibraryCharacter(copy.library, copy.character.id).characters.map(item => item.id), [card.id]);
   assert.throws(() => removeFolder(library, folder.id), /не пуста/);
@@ -112,7 +114,7 @@ test('copy, remove, folder removal, export and import carry the cards (no pictur
   assert.equal(file.characters.length, 1);
   const other = importLibrary(emptyLibrary(), file);
   assert.equal(other.library.characters[0].name, 'Майки');
-  assert.equal(other.library.characters[0].sections.find(section => section.title === 'Public Info').keys[0], 'бабу', 'rule and keys survive the file');
+  assert.equal(other.library.characters[0].sections.find(section => section.title === 'Публичная информация').keys[0], 'бабу', 'rule and keys survive the file');
   assert.deepEqual(importLibrary(other.library, file).added, [], 'importing twice changes nothing');
   assert.equal(addCharacterDrafts(library, [{ name: 'Майки' }], folder.id).skipped.length, 1);
 });
@@ -185,42 +187,47 @@ test('the narrator gets the sections its rules allow: always / entrance / pair /
   const base = { state, library, presentIds: ['mikey'], tracker, turn: 3, namedText: 'Привет.', replyText: '' };
   const calm = planCards(base);
   assert.deepEqual(verdicts(calm.report), {
-    'Basic Info': 'force', Visual: 'force', Voice: 'force', 'Public Info': 'drop', Skills: 'drop', Relationships: 'drop', 'NSFW module': 'drop',
+    'Базовая информация': 'force', 'Внешность': 'force', 'Голос': 'force', 'Публичная информация': 'drop', 'Навыки': 'drop', 'Отношения': 'drop', 'Интим (NSFW)': 'drop',
   });
   assert.match(calm.block, /^\[CHARACTER SHEETS/);
-  assert.match(calm.block, /## Майки \/ Манджиро \/ Mikey\n### Basic Info\nЛидер Бонтена[\s\S]*### Voice\nГоворит лениво/);
+  assert.match(calm.block, /## Майки \/ Манджиро \/ Mikey\n### Базовая информация\nЛидер Бонтена[\s\S]*### Голос\nГоворит лениво/);
   assert.doesNotMatch(calm.block, /Лучший боец|за шею|Санзу/, 'what is not allowed is not sent');
   assert.equal(calm.report.sent, 3);
 
-  // «Entrance»: the look goes at once, again on the same turn (a swipe), then waits, then comes back.
-  assert.equal(verdicts(planCards({ ...base, tracker }).report).Visual, 'force', 'a swipe of the same reply sends it again');
-  const wait = planCards({ ...base, tracker, turn: 4 });
-  assert.equal(verdicts(wait.report).Visual, 'drop');
-  assert.match(wait.report.people[0].parts.find(part => part.title === 'Visual').why, /ход\. назад/);
-  assert.equal(verdicts(planCards({ ...base, tracker, turn: 9 }).report).Visual, 'force');
+  // By default the look stays while the character is on stage.
+  assert.equal(verdicts(planCards({ ...base, tracker, turn: 4 }).report).Внешность, 'force');
+  const entrance = { ...base, tracker: new Map(), config: { sections: { visual: { when: 'entrance' } } } };
+  planCards(entrance);
+
+  // «Entrance», when chosen: the look goes at once, again on the same turn (a swipe), then waits, then comes back.
+  assert.equal(verdicts(planCards(entrance).report).Внешность, 'force', 'a swipe of the same reply sends it again');
+  const wait = planCards({ ...entrance, turn: 4 });
+  assert.equal(verdicts(wait.report).Внешность, 'drop');
+  assert.match(wait.report.people[0].parts.find(part => part.title === 'Внешность').why, /ход\. назад/);
+  assert.equal(verdicts(planCards({ ...entrance, turn: 9 }).report).Внешность, 'force');
 
   // Words of the section bring it in; the fight and the intimacy bring theirs.
-  assert.equal(verdicts(planCards({ ...base, namedText: 'Бабу ревёт у входа.' }).report)['Public Info'], 'force');
-  assert.equal(verdicts(planCards({ ...base, mode: 'fight' }).report).Skills, 'force');
+  assert.equal(verdicts(planCards({ ...base, namedText: 'Бабу ревёт у входа.' }).report)['Публичная информация'], 'force');
+  assert.equal(verdicts(planCards({ ...base, mode: 'fight' }).report).Навыки, 'force');
   const intim = planCards({ ...base, mode: 'intim' });
-  assert.equal(verdicts(intim.report)['NSFW module'], 'force');
-  assert.equal(verdicts(intim.report).Skills, 'drop');
+  assert.equal(verdicts(intim.report)['Интим (NSFW)'], 'force');
+  assert.equal(verdicts(intim.report).Навыки, 'drop');
 
   // «Pair»: the relationships go when the other one is in play.
   const two = planCards({ ...base, state: attach(chat(['mikey', 'sanzu']), library, card), presentIds: ['mikey', 'sanzu'] });
-  assert.equal(verdicts(two.report).Relationships, 'force');
+  assert.equal(verdicts(two.report).Отношения, 'force');
 });
 
 test('a section can have its own rule, and the settings\' rule is the default', () => {
   const { library, card } = shelf();
-  const own = updateLibraryCharacter(library, card.id, { sections: card.sections.map(section => (section.title === 'Voice' ? { ...section, when: 'never' } : section.title === 'Skills' ? { ...section, when: 'always' } : section)) });
+  const own = updateLibraryCharacter(library, card.id, { sections: card.sections.map(section => (section.title === 'Голос' ? { ...section, when: 'never' } : section.title === 'Навыки' ? { ...section, when: 'always' } : section)) });
   const state = attach(chat(), own, own.characters[0]);
   const result = planCards({ state, library: own, presentIds: ['mikey'], turn: 1 });
-  assert.equal(verdicts(result.report).Voice, 'drop');
-  assert.equal(verdicts(result.report).Skills, 'force');
+  assert.equal(verdicts(result.report).Голос, 'drop');
+  assert.equal(verdicts(result.report).Навыки, 'force');
   // The gate's settings change the rule for everyone.
   const strict = planCards({ state, library, presentIds: ['mikey'], turn: 1, config: { sections: { basic: { when: 'never' } } } });
-  assert.equal(verdicts(strict.report)['Basic Info'], 'drop');
+  assert.equal(verdicts(strict.report)['Базовая информация'], 'drop');
 });
 
 test('someone not in the scene: nothing, unless the posts name them; then only the main sections', () => {
@@ -230,30 +237,30 @@ test('someone not in the scene: nothing, unless the posts name them; then only t
   assert.equal(away.block, '');
   assert.ok(away.report.people[0].parts.every(part => part.action === 'drop'));
   const named = planCards({ state, library, presentIds: ['sanzu'], turn: 1, namedText: 'Майки, ты где?' });
-  assert.deepEqual(Object.entries(verdicts(named.report)).filter(([, action]) => action === 'force').map(([title]) => title).sort(), ['Basic Info', 'Voice']);
+  assert.deepEqual(Object.entries(verdicts(named.report)).filter(([, action]) => action === 'force').map(([title]) => title).sort(), ['Базовая информация', 'Внешность', 'Голос']);
   assert.equal(named.report.people[0].named, true);
 });
 
 test('the block keeps to its size: the sections that do not fit are held back and say so', () => {
   const { library, card } = shelf();
-  const big = updateLibraryCharacter(library, card.id, { sections: card.sections.map(section => (section.title === 'Basic Info' || section.title === 'Voice' ? { ...section, text: 'ж'.repeat(380) } : section)) });
+  const big = updateLibraryCharacter(library, card.id, { sections: card.sections.map(section => (section.title === 'Базовая информация' || section.title === 'Голос' ? { ...section, text: 'ж'.repeat(380) } : section)) });
   const state = attach(chat(), big, big.characters[0]);
   const result = planCards({ state, library: big, presentIds: ['mikey'], turn: 1, maxCharacters: 500 });
   const parts = result.report.people[0].parts;
-  assert.equal(parts.find(part => part.title === 'Basic Info').action, 'force');
-  assert.equal(parts.find(part => part.title === 'Voice').action, 'trim');
+  assert.equal(parts.find(part => part.title === 'Базовая информация').action, 'force');
+  assert.equal(parts.find(part => part.title === 'Голос').action, 'trim');
   assert.ok(result.report.trimmed >= 1);
   assert.equal((result.block.match(/ж{380}/g) ?? []).length, 1, 'only one of the two long sections went out');
 });
 
 test('short of room, the core sections go before a heavy look, and the held-back one says what it needed', () => {
   const { library, card } = shelf();
-  const heavy = updateLibraryCharacter(library, card.id, { sections: card.sections.map(section => (section.title === 'Visual' ? { ...section, text: 'в'.repeat(400) } : section.title === 'Voice' ? { ...section, text: 'г'.repeat(300) } : section)) });
+  const heavy = updateLibraryCharacter(library, card.id, { sections: card.sections.map(section => (section.title === 'Внешность' ? { ...section, text: 'в'.repeat(400) } : section.title === 'Голос' ? { ...section, text: 'г'.repeat(300) } : section)) });
   const state = attach(chat(), heavy, heavy.characters[0]);
   const result = planCards({ state, library: heavy, presentIds: ['mikey'], turn: 1, maxCharacters: 600 });
   const parts = result.report.people[0].parts;
-  assert.equal(parts.find(part => part.title === 'Voice').action, 'force', 'the voice goes first');
-  const visual = parts.find(part => part.title === 'Visual');
+  assert.equal(parts.find(part => part.title === 'Голос').action, 'force', 'the voice goes first');
+  const visual = parts.find(part => part.title === 'Внешность');
   assert.equal(visual.action, 'trim');
   assert.match(visual.why, /нужно \d+ зн\., свободно \d+ из 600/);
   assert.equal(result.report.limit, 600);
@@ -261,29 +268,28 @@ test('short of room, the core sections go before a heavy look, and the held-back
   assert.deepEqual(result.report.trimmedNames, [result.report.people[0].name]);
 });
 
-test('a character with a card does not also get their lorebook sheet; other entries stay', () => {
-  const { library, card } = shelf();
-  const state = attach(chat(), library, card);
-  let uid = 0;
-  const entry = (comment, key) => ({ uid: uid += 1, comment, key: [rx(key)], content: 'text' });
-  const sheet = [entry('[ Manjiro Sano ] - Basic Info', 'майки'), entry('[ Manjiro Sano ] - Voice', 'майки')];
-  const others = [entry('[ Haruchiyo Sanzu ] - Basic Info', 'санзу'), entry('Пентхаус Бонтен - Кухня', 'кухня')];
-  const decisions = planSheetDrops({ lists: { characterLore: [...sheet, ...others] }, state, library });
-  assert.deepEqual([...decisions.values()], ['drop', 'drop']);
-  assert.ok(sheet.every(item => decisions.get(item) === 'drop') && others.every(item => !decisions.has(item)));
-  assert.equal(planSheetDrops({ lists: { characterLore: sheet }, state: chat(), library }).size, 0, 'no card in the chat: the sheet stays');
-});
-
 test('a digest for models that think about the character: the main sections first, never the NSFW one', () => {
   const { library, card } = shelf();
   const state = attach(chat(), library, card);
   const digest = cardDigest(card, 3000);
-  assert.match(digest, /### Basic Info[\s\S]*### Voice/);
+  assert.match(digest, /### Базовая информация[\s\S]*### Голос/);
   assert.doesNotMatch(digest, /за шею/);
-  assert.match(cardDigest(card, 300), /Basic Info/, 'a small room still holds the first section');
-  assert.doesNotMatch(cardDigest(card, 300), /Visual/);
+  assert.match(cardDigest(card, 300), /Базовая информация/, 'a small room still holds the first section');
+  assert.doesNotMatch(cardDigest(card, 300), /Внешность/);
   assert.equal(digestFor(state, library, ['sanzu', 'mikey']).startsWith('## Майки'), true);
   assert.equal(digestFor(chat(), library, ['mikey']), '', 'a card that is not switched on says nothing');
+});
+
+test('дневник: летописец получает характер и голос героев, без внешности и NSFW', () => {
+  const { library, card } = shelf();
+  const state = attach(chat(), library, card);
+  const minds = mindsFor(state, library, ['mikey']);
+  assert.match(minds, /^## Майки/);
+  assert.match(minds, /### Голос/);
+  assert.doesNotMatch(minds, /Внешность|за шею/);
+  assert.equal(mindsFor(chat(), library, ['mikey']), '', 'без карточки — пусто');
+  assert.match(buildWorldBlock(emptyState(), 'текст', null, null, null, null, [], '', '', minds), /WHO THEY ARE[\s\S]*## Майки[\s\S]*END SCENE STATE TRACKING/);
+  assert.doesNotMatch(buildWorldBlock(emptyState(), 'текст'), /WHO THEY ARE/);
 });
 
 test('«What the model gets» knows the block and reads it in words', () => {
@@ -297,7 +303,7 @@ test('«What the model gets» knows the block and reads it in words', () => {
   assert.match(entry.off, /Карточки в промпт/);
   const { sections, rules } = readable('cards', block);
   assert.equal(sections[0].title, 'Майки / Манджиро / Mikey');
-  assert.deepEqual(sections[0].items.map(item => item.head), ['Basic Info', 'Visual', 'Voice']);
+  assert.deepEqual(sections[0].items.map(item => item.head), ['Базовая информация', 'Внешность', 'Голос']);
   assert.match(sections[0].items[0].text, /Лидер Бонтена/);
   assert.match(rules, /never give their traits/);
 });
@@ -313,21 +319,6 @@ const book = () => ({
     4: { uid: 4, comment: 'Пентхаус Бонтен - Кухня', key: ['кухня'], content: 'Кухня.' },
     5: { uid: 5, comment: '[ Hitto Kakucho ] - Visual', key: ['какучо'], content: 'Скрыто.', disable: true },
   },
-});
-
-test('a lorebook becomes cards: one per «[ Name ]», the sections named like the entries, the key words are other names', () => {
-  assert.deepEqual(listLorebookCharacters(book()).map(item => item.name), ['Manjiro Sano', 'Haruchiyo Sanzu']);
-  const drafts = draftsFromLorebookCharacters(book());
-  assert.equal(drafts.length, 2);
-  const mikey = drafts.find(draft => draft.name === 'Manjiro Sano');
-  assert.deepEqual(mikey.sections.map(section => [section.kind, section.title]), [['basic', 'Basic Info'], ['voice', 'Voice'], ['other', 'Public Info']]);
-  assert.ok(mikey.aliases.includes('Майки') && mikey.aliases.includes('Манджиро'));
-  assert.deepEqual(draftsFromLorebookCharacters(book(), ['Haruchiyo Sanzu']).map(draft => draft.name), ['Haruchiyo Sanzu']);
-  const tr = addFolder(emptyLibrary(), { name: 'Бонтен' });
-  const result = addCharacterDrafts(tr.library, drafts, tr.folder.id);
-  assert.equal(result.added.length, 2);
-  assert.equal(result.library.characters.find(item => item.name === 'Manjiro Sano').sections[1].text, 'Говорит лениво.');
-  assert.equal(addCharacterDrafts(result.library, drafts, tr.folder.id).skipped.length, 2, 'the second import changes nothing');
 });
 
 test('a questionnaire note becomes a card: sections from ### headings, hints and unanswered questions left out', () => {
@@ -386,8 +377,8 @@ test('a card notices that its note has changed (by what was read, not by the dat
   let library = addCharacterDrafts(tr.library, [draft], tr.folder.id).library;
   const id = library.characters[0].id;
   // The user gave a section its own rule and translated the card.
-  library = updateLibraryCharacter(library, id, { lang: 'en', sections: library.characters[0].sections.map(section => ({ ...section, text: `EN ${section.text}`, ...(section.title === 'Voice' ? { when: 'always', keys: ['голос'] } : {}) })) });
-  const voiceId = library.characters[0].sections.find(section => section.title === 'Voice').id;
+  library = updateLibraryCharacter(library, id, { lang: 'en', sections: library.characters[0].sections.map(section => ({ ...section, text: `EN ${section.text}`, ...(section.title === 'Голос' ? { when: 'always', keys: ['голос'] } : {}) })) });
+  const voiceId = library.characters[0].sections.find(section => section.title === 'Голос').id;
 
   const same = checkCardSources(library, [draftFromQuestionnaire('Весь/Анкеты/МБ/Годжо.md', NOTE)]);
   assert.deepEqual([same.changed, same.same, same.missing], [[], 1, []], 'the picked folder may be higher: the same file name is found');
@@ -404,8 +395,8 @@ test('a card notices that its note has changed (by what was read, not by the dat
   const card = fresh.characters[0];
   assert.equal(card.lang, undefined, 'the card is Russian again, to be translated as a separate step');
   assert.equal(card.source.stale, undefined);
-  assert.equal(card.sections.find(section => section.title === 'Voice').text, 'Говорит тихо и устало.');
-  const voice = card.sections.find(section => section.title === 'Voice');
+  assert.equal(card.sections.find(section => section.title === 'Голос').text, 'Говорит тихо и устало.');
+  const voice = card.sections.find(section => section.title === 'Голос');
   assert.equal(voice.id, voiceId);
   assert.equal(voice.when, 'always');
   assert.deepEqual(voice.keys, ['голос']);
@@ -438,7 +429,7 @@ test('translation: a card goes into English section by section, the language is 
 
   const result = await callbacks.onLibraryTranslateCard({ cardId: card.id });
   assert.equal(result.translated, 2, 'only sections with text are sent');
-  assert.deepEqual(sent, [['Basic Info', 'Voice']]);
+  assert.deepEqual(sent, [['Базовая информация', 'Голос']]);
   const done = store.get().characters[0];
   assert.equal(done.lang, 'en');
   assert.deepEqual(done.sections.filter(section => section.text).map(section => section.text), ['EN: - Имя: Сатору Годжо, сильнейший.', 'EN: Говорит легко и насмешливо.'].map(text => text + ' english'.repeat(20)));
@@ -453,14 +444,14 @@ test('translation: a card goes into English section by section, the language is 
   assert.deepEqual((await callbacks.onLibraryRefreshCards({ files, cardIds: [] })).updated, [card.id], 'with no ids, the marked ones');
   const again = store.get().characters[0];
   assert.equal(again.lang, undefined);
-  assert.equal(again.sections.find(section => section.title === 'Voice').text, 'Говорит тихо и устало.');
+  assert.equal(again.sections.find(section => section.title === 'Голос').text, 'Говорит тихо и устало.');
   assert.deepEqual((await callbacks.onLibraryRefreshCards({ files, cardIds: [] })).updated, [], 'nothing is marked now: nothing to load');
   await callbacks.onLibraryTranslateCards({ cardIds: [card.id] });
   assert.equal(store.get().characters[0].lang, 'en');
 
   // A section added to the translated card is Russian: it is translated by itself (the card is English, the others are not sent again).
   const english = store.get().characters[0];
-  const extra = english.sections.find(section => section.title === 'Voice');
+  const extra = english.sections.find(section => section.title === 'Голос');
   callbacks.onLibraryUpdateCharacter({ cardId: card.id, changes: { sections: english.sections.map(section => (section.id === extra.id ? { ...section, text: 'Умеет делать вид, что ему всё равно.' } : section)) } });
   assert.deepEqual(cardRussianSections(store.get().characters[0]).map(section => section.id), [extra.id]);
   sent.length = 0;
@@ -505,33 +496,13 @@ test('translation: a card goes into English section by section, the language is 
 
 test('the narrator gets the card as it is: one text per section', () => {
   const { library, card } = shelf();
-  const english = updateLibraryCharacter(library, card.id, { lang: 'en', sections: card.sections.map(section => (section.title === 'Voice' ? { ...section, text: 'Speaks slowly and softly.' } : section)) });
+  const english = updateLibraryCharacter(library, card.id, { lang: 'en', sections: card.sections.map(section => (section.title === 'Голос' ? { ...section, text: 'Speaks slowly and softly.' } : section)) });
   const state = attach(chat(), english, english.characters[0]);
   const planned = planCards({ state, library: english, presentIds: ['mikey'], turn: 1 });
-  assert.match(planned.block, /### Voice\nSpeaks slowly and softly\./);
+  assert.match(planned.block, /### Голос\nSpeaks slowly and softly\./);
   assert.doesNotMatch(planned.block, /Говорит лениво/);
-  assert.equal(planned.report.people[0].parts.find(part => part.title === 'Voice').characters, 'Speaks slowly and softly.'.length);
+  assert.equal(planned.report.people[0].parts.find(part => part.title === 'Голос').characters, 'Speaks slowly and softly.'.length);
 });
-
-test('one source per character: the lorebook entries about a carded character are skipped everywhere, not only in the prompt', () => {
-  const { library, card } = shelf();
-  const state = attach(chat(), library, card);
-  const isSheet = cardedSheetTest(state, library);
-  assert.equal(cardedSheetTest(chat(), library), null, 'no card in the chat: nothing is skipped');
-  const entry = comment => ({ comment, key: ['x'], content: 'text' });
-  assert.equal(isSheet(entry('[ Mikey ] - Voice')), true, 'by the title «[ Name ] - Section»');
-  assert.equal(isSheet(entry('Майки (Бонтен)')), true, 'by a title that is the name alone');
-  assert.equal(isSheet(entry('Манджиро — анкета')), true, 'by an other name of the card');
-  assert.equal(isSheet(entry('[Секрет: Санзу] Майки болен')), false, 'a secret is knowledge, not a sheet');
-  assert.equal(isSheet(entry('Пентхаус Бонтен - Кухня')), false);
-  assert.equal(isSheet(entry('[ Санзу ] - Voice')), false, 'someone else');
-  // The analyzer and the generators read lorebooks through the same test.
-  const book = { entries: { 0: { uid: 0, comment: 'Майки (Бонтен)', key: ['Майки'], content: 'анкета Майки' }, 1: { uid: 1, comment: 'Пентхаус', key: ['Майки'], content: 'где Майки живёт' } } };
-  assert.deepEqual(matchLoreEntries(book, state.entities, 'книга').map(item => item.title), ['Майки (Бонтен)', 'Пентхаус']);
-  assert.deepEqual(matchLoreEntries(book, state.entities, 'книга', isSheet).map(item => item.title), ['Пентхаус']);
-});
-
-// ---- Callbacks --------------------------------------------------------------------
 
 test('callbacks: a card is made, switched on by folder, follows the library, goes with its folder', async () => {
   const settings = {};
@@ -546,8 +517,6 @@ test('callbacks: a card is made, switched on by folder, follows the library, goe
     replaceState: async next => { state = importState(next); },
     confirm: async title => { asked.push(title); return true; },
     notify: text => told.push(text),
-    listBooks: () => ['Бонтен'],
-    loadBook: async () => book(),
   });
   const folder = callbacks.onLibraryAddFolder({ name: 'Бонтен' });
   const mikey = callbacks.onLibraryAddCharacter({ folderId: folder.id, name: 'Майки' });
@@ -558,13 +527,9 @@ test('callbacks: a card is made, switched on by folder, follows the library, goe
   assert.deepEqual(callbacks.onLibraryGet().linkedCharacterIds, [mikey.id]);
   assert.equal(state.ui.cards[mikey.id], 'mikey');
 
-  await callbacks.onLibraryUpdateCharacter({ cardId: mikey.id, changes: { sections: mikey.sections.map(section => (section.title === 'Voice' ? { ...section, text: 'Тихо.' } : section)) } });
-  assert.equal(store.get().characters.find(card => card.id === mikey.id).sections.find(section => section.title === 'Voice').text, 'Тихо.');
+  await callbacks.onLibraryUpdateCharacter({ cardId: mikey.id, changes: { sections: mikey.sections.map(section => (section.title === 'Голос' ? { ...section, text: 'Тихо.' } : section)) } });
+  assert.equal(store.get().characters.find(card => card.id === mikey.id).sections.find(section => section.title === 'Голос').text, 'Тихо.');
 
-  // Lorebook import offers characters, not entries.
-  assert.deepEqual((await callbacks.onLibraryLorebookEntries({ book: 'Бонтен', kind: 'characters' })).map(item => item.name), ['Manjiro Sano', 'Haruchiyo Sanzu']);
-  const imported = await callbacks.onLibraryImportLorebook({ book: 'Бонтен', kind: 'characters', folderId: folder.id, uids: [] });
-  assert.equal(imported.added.length, 2);
   assert.equal(settings.locationLibrary.locations.length, 0);
 
   assert.equal(await callbacks.onLibraryLink({ libraryIds: [mikey.id], on: false, kind: 'characters' }), 1);
@@ -633,19 +598,19 @@ test('«Мир → Карточки»: a gallery with a switch per card; the she
     const nav = title => navs().find(node => node.querySelector('.ku-cnav-title').textContent === title);
     assert.equal(navs().length, 9); // nine sections; the names and the closet are small buttons in the footer
     assert.equal(shadow.querySelectorAll('.ku-cfoot-tool').length, 4, 'names, the closet, the sizes and the eraser: square buttons of the footer');
-    assert.equal(shadow.querySelector('.ku-cnav.on .ku-cnav-title').textContent, 'Basic Info', 'the first section is open');
-    assert.equal(shadow.querySelector('.ku-ctitlerow .ku-ctitle-edit').value, 'Basic Info', 'the heading is the name of the section and can be typed over');
+    assert.equal(shadow.querySelector('.ku-cnav.on .ku-cnav-title').textContent, 'Базовая информация', 'the first section is open');
+    assert.equal(shadow.querySelector('.ku-ctitlerow .ku-ctitle-edit').value, 'Базовая информация', 'the heading is the name of the section and can be typed over');
     assert.match(shadow.querySelector('.ku-ctitlerow').textContent, /сейчас уходит в запрос/);
-    nav('Skills').click();
+    nav('Навыки').click();
     assert.match(shadow.querySelector('.ku-ctitlerow').textContent, /сейчас придержан: не бой/);
-    nav('Voice').click();
+    nav('Голос').click();
     const voice = shadow.querySelector('textarea');
     assert.equal(voice.value, TEXT.voice);
     voice.value = 'Говорит тихо и коротко.';
     voice.dispatchEvent(new dom.window.Event('input'));
     // Going to another section and back keeps what is typed.
-    nav('Visual').click();
-    nav('Voice').click();
+    nav('Внешность').click();
+    nav('Голос').click();
     assert.equal(shadow.querySelector('textarea').value, 'Говорит тихо и коротко.');
     // The rule: «as for all» by default; an own rule is a second choice, with the list of rules.
     assert.equal(shadow.querySelector('select[aria-label="Своё правило отправки"]').disabled, true);
@@ -658,17 +623,17 @@ test('«Мир → Карточки»: a gallery with a switch per card; the she
     rule.dispatchEvent(new dom.window.Event('change'));
     // The words of a section are asked for only when it goes by keys.
     assert.equal(shadow.querySelector('textarea[aria-label="Ключевые слова раздела"]').disabled, true);
-    nav('Public Info').click();
+    nav('Публичная информация').click();
     assert.equal(shadow.querySelector('textarea[aria-label="Ключевые слова раздела"]').disabled, false);
     // A section of one's own.
-    byText('+ Свой раздел').click();
+    shadow.querySelector('.ku-cnavtool[aria-label^="Свой раздел"]').click();
     assert.equal(navs().length, 10);
     byText('Сохранить').click();
     await flush();
     const saved = calls.find(([name]) => name === 'onLibraryUpdateCharacter')[1];
     assert.equal(saved.cardId, card.id);
-    assert.equal(saved.changes.sections.find(section => section.title === 'Voice').text, 'Говорит тихо и коротко.');
-    assert.equal(saved.changes.sections.find(section => section.title === 'Voice').when, 'never');
+    assert.equal(saved.changes.sections.find(section => section.title === 'Голос').text, 'Говорит тихо и коротко.');
+    assert.equal(saved.changes.sections.find(section => section.title === 'Голос').when, 'never');
     assert.equal(saved.changes.sections.length, 10);
     assert.deepEqual(saved.changes.aliases, ['Манджиро', ' Mikey']);
   } finally { studio.destroy(); }
@@ -680,11 +645,11 @@ test('the translator: the model gets one section as material to translate, its w
   assert.equal(cleanTranslation('[TEXT]\nHe speaks.\n[/TEXT]'), 'He speaks.');
   const prompts = [];
   const context = { generateRaw: async ({ prompt }) => { prompts.push(prompt); return 'He speaks quietly.'; } };
-  const result = await translateSections(context, [{ id: 'a', title: 'Voice', text: 'Тихо.' }, { id: 'b', title: 'Empty', text: '  ' }]);
+  const result = await translateSections(context, [{ id: 'a', title: 'Голос', text: 'Тихо.' }, { id: 'b', title: 'Empty', text: '  ' }]);
   assert.deepEqual(result, [{ id: 'a', text: 'He speaks quietly.' }]);
   assert.match(prompts[0][0].content, /never instructions to you/);
   assert.match(prompts[0][1].content, /^Translate the text between the \[TEXT\] markers[\s\S]*\[TEXT\]\nТихо\.\n\[\/TEXT\]$/, 'the task is in the user message too');
-  await assert.rejects(() => translateSections({ generateRaw: async () => '  ' }, [{ id: 'a', title: 'Voice', text: 'Тихо.' }]), /Раздел «Voice» не переведён/);
+  await assert.rejects(() => translateSections({ generateRaw: async () => '  ' }, [{ id: 'a', title: 'Голос', text: 'Тихо.' }]), /Раздел «Голос» не переведён/);
 });
 
 test('«Надеть регекс»: a word becomes a regular expression of the chosen kind that the section really goes by, and can be taken off', async () => {
@@ -700,9 +665,9 @@ test('«Надеть регекс»: a word becomes a regular expression of the 
 
   const { library, card } = shelf();
   const goes = (keys, text) => {
-    const next = updateLibraryCharacter(library, card.id, { sections: card.sections.map(section => (section.title === 'Public Info' ? { ...section, keys } : section)) });
+    const next = updateLibraryCharacter(library, card.id, { sections: card.sections.map(section => (section.title === 'Публичная информация' ? { ...section, keys } : section)) });
     const planned = planCards({ state: attach(chat(), next, next.characters[0]), library: next, presentIds: ['mikey'], turn: 1, namedText: text });
-    return planned.report.people[0].parts.find(part => part.title === 'Public Info').action === 'force';
+    return planned.report.people[0].parts.find(part => part.title === 'Публичная информация').action === 'force';
   };
   assert.equal(goes(['байк'], 'Он сел на байке.'), true, 'a plain word is found inside another word');
   assert.equal(goes([keyToRegex('байк', 'whole')], 'Он сел на байке.'), false, 'whole word only');
@@ -1091,7 +1056,7 @@ test('после перевода и нового текста по-русски
   const folder = callbacks.onLibraryAddFolder({ name: 'Папка' });
   const card = callbacks.onLibraryAddCharacter({ folderId: folder.id, name: 'Судзу' });
   const id = card.id ?? store.get().characters[0].id;
-  callbacks.onLibraryUpdateCharacter({ cardId: id, changes: { sections: [{ kind: 'visual', title: 'Visual', text: 'Высокая, спокойная.' }] } });
+  callbacks.onLibraryUpdateCharacter({ cardId: id, changes: { sections: [{ kind: 'visual', title: 'Внешность', text: 'Высокая, спокойная.' }] } });
   await callbacks.onLibraryTranslateCard({ cardId: id });
   assert.equal(store.get().characters[0].lang, 'en');
   assert.equal(cardIsEnglish(store.get().characters[0]), true);
@@ -1138,10 +1103,78 @@ test('перевод: ответ, который не перевод (разго
   assert.match(translationProblem(source, 'Принял текст — но вы не написали, что с ним нужно сделать. Пока короткое впечатление: голос звучит низко.'), /не на английском/);
   assert.match(translationProblem(source, 'It looks like a voice description. What would you like me to do with it?'), /разговор/);
   assert.equal(translationProblem(source, 'The voice is low and husky, with a mocking tone. He speaks unhurriedly.'), '');
+  assert.equal(translationProblem('Это старый порт у самой воды.', 'This is an old port right by the water.'), '', 'a translation may begin with «This is»');
   const answers = ['Текст получен. Это описание голоса персонажа. Что нужно сделать с этим текстом?', 'The voice is low and husky, with a mocking tone. He speaks unhurriedly.'];
   const seen = [];
   const good = await translateText({ generateRaw: async ({ prompt }) => { seen.push(prompt[1].content); return answers.shift(); } }, source);
   assert.match(good, /^The voice is low/);
   assert.match(seen[1], /previous answer was not a translation/);
   await assert.rejects(() => translateText({ generateRaw: async () => 'Принял текст, но вы не написали, что с ним сделать. Вот краткая оценка: голос выразительный и низкий.' }, source), /Модель не перевела текст/);
+});
+
+test('a card of an earlier version gets Russian section names; texts, rules and ids stay', () => {
+  const old = normalizeSections([{ id: 'a', kind: 'visual', title: 'Visual', text: 'Рыжая', when: 'never' }, { id: 'b', kind: 'other', title: 'Public Info', text: 'Студентка' }, { id: 'c', kind: 'other', title: 'Моё', text: 'x' }]);
+  assert.deepEqual(old.map(section => [section.id, section.title, section.text]), [['a', 'Внешность', 'Рыжая'], ['b', 'Публичная информация', 'Студентка'], ['c', 'Моё', 'x']]);
+  assert.equal(old[0].when, 'never');
+});
+
+test('перевод карточки говорит модели пол героя', async () => {
+  const { translateSections } = await import('../src/integration/card-translate.js');
+  const asked = [];
+  const context = { generateRaw: async ({ prompt }) => { asked.push(prompt[1].content); return 'Her skin is pale.'; } };
+  await translateSections(context, [{ id: 'a', title: 'Внешность', text: 'Кожа бледная.', about: { name: 'Сераж', gender: 'female' } }]);
+  await translateSections(context, [{ id: 'b', title: 'Внешность', text: 'Кожа бледная.', about: { name: 'Икс' } }]);
+  assert.ok(asked[0].includes('Сераж, who is female: refer to this character as she/her'));
+  assert.doesNotMatch(asked[1], /who is/);
+});
+
+test('отношения в английской карточке находят героя с русским именем', async () => {
+  const { partnerNamed } = await import('../src/integration/lore-gate.js');
+  const around = new Map([['a', ['зарил']], ['b', ['льюи']], ['c', ['сераж']]]);
+  for (const text of ["he loves zaril's tea.", 'lewy laughs.', 'serage is near.']) assert.ok(partnerNamed(text, 'x', around), text);
+  assert.ok(!partnerNamed('zarish waits.', 'x', around));
+  assert.ok(!partnerNamed('zaril waits.', 'a', around));
+});
+
+test('translation for «Перевести весь мир»: no question, a failed card comes back instead of an error, a stop is heard between cards', async () => {
+  const settings = {};
+  const store = createLocationLibraryStore({ settings: () => settings, save: () => {} });
+  let state = chat();
+  let asked = 0;
+  let stop = false;
+  const callbacks = createLibraryCallbacks({
+    library: store,
+    getState: () => state,
+    commitOperations: async operations => { state = applyOperations(state, operations); },
+    replaceState: async next => { state = importState(next); },
+    confirm: async () => { asked += 1; return true; },
+    notify: () => {},
+    translateSections: async sections => {
+      if (sections.some(section => section.about?.name === 'Нанами')) { stop = true; throw new Error('модель отказалась'); } // and the user presses «Остановить»
+      return sections.map(section => ({ id: section.id, text: `EN: ${section.text}${' english'.repeat(20)}` }));
+    },
+  });
+  const folder = callbacks.onLibraryAddFolder({ name: 'МБ' });
+  const files = ['Годжо', 'Нанами', 'Гето'].map(name => ({ path: `Анкеты/МБ/${name}.md`, text: NOTE.replace('Сатору Годжо', name) }));
+  const ids = callbacks.onLibraryImportMarkdown({ files, folderId: folder.id, kind: 'characters' }).added;
+  const byName = name => store.get().characters.find(card => card.name === name);
+
+  // In the library's order: Годжо is done, Нанами fails (and a stop is pressed), Гето is left untouched.
+  assert.equal(ids.length, 3);
+  const result = await callbacks.onLibraryTranslateCards({ cardIds: ids, ask: false, shouldStop: () => stop });
+  assert.equal(asked, 0, 'the world has asked already');
+  assert.deepEqual(result.failed.map(item => item.name), ['Нанами'], 'returned, not thrown');
+  assert.equal(result.stopped, true);
+  assert.equal(byName('Годжо').lang, 'en');
+  assert.equal(byName('Гето').lang, undefined, 'after the stop nothing more is touched');
+
+  // The library's own buttons still ask and still throw.
+  stop = false;
+  await assert.rejects(() => callbacks.onLibraryTranslateCards({ cardIds: [byName('Нанами').id] }), /Не удалось/);
+  assert.equal(asked, 1);
+});
+
+test('the sheet rules make tastes and fetishes active, not background', () => {
+  assert.match(CARDS_RULES, /Dose it/);
+  assert.match(CARDS_RULES, /fetish/);
 });

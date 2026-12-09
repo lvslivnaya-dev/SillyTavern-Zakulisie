@@ -125,3 +125,15 @@ test('подробность: «обычно» ничего не добавля�
   assert.match(ask('brief'), /\[DETAIL\]\nWrite SHORT/);
   assert.match(ask('full'), /\[DETAIL\]\nWrite IN DETAIL/);
 });
+
+test('the sheets of whoever the material names go into the request, and the person is told once whose', async () => {
+  const sent = [];
+  const context = { generateRaw: async ({ prompt }) => { sent.push(prompt[1].content); return 'Дружит с Юдзухой.'; } };
+  const asked = [];
+  const out = await generateCardSections(context, { card: { name: 'Таиджу' }, origin: { mode: 'original' }, wishes: 'Брат Юдзухи', sections: [{ id: 'a', kind: 'basic', title: 'A', text: '' }, { id: 'b', kind: 'voice', title: 'B', text: '' }] }, undefined, undefined,
+    text => { asked.push(text); return { block: '## Юдзуха\nСестра.', names: ['Юдзуха'] }; });
+  assert.match(sent[0], /PEOPLE AND THINGS CONNECTED WITH THE CHARACTER[\s\S]*## Юдзуха\nСестра\./);
+  assert.match(asked[0], /Брат Юдзухи/);
+  assert.match(asked[1], /Дружит с Юдзухой/, 'what was written may name someone else');
+  assert.deepEqual(out.results.map(item => item.note), ['Прочитаны карточки: Юдзуха.', '']);
+});

@@ -1,10 +1,10 @@
 /** «Слива выглядывает»: когда и что говорить, погода из Open-Meteo (с подставным fetch), вид и настройки. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import {
-  PEEK_FACES, PEEK_KINDS, PEEK_PERSONA, defaultPeekSettings, parseClock, parseClockList, inWindow, noteActivity,
+  PEEK_FACES, PEEK_KINDS, PEEK_PERSONA, faceAnim, defaultPeekSettings, parseClock, parseClockList, inWindow, noteActivity,
   weatherKind, decide, pickLine, pruneMeals, holdMs, linesFor, clockParts, zoneOf,
   buildCommentMessages, cleanComment, commentDue, commentTokens, bubbleMaxWidth, countWords, tidyMessage,
 } from '../src/pud/core/peek.js';
@@ -13,15 +13,24 @@ import { findPlace, currentWeather } from '../src/pud/core/peek-weather.js';
 import { PEEK_ID, startPeek } from '../src/pud/ui/peek.js';
 import { defaultSettings, migrateSettings } from '../src/pud/core/settings.js';
 
+// в тесте атлас Сиесты читается с диска: настоящий fetch файлов не умеет
+globalThis.fetch = async () => ({ json: async () => JSON.parse(readFileSync(new URL('../assets/siesta/atlas.json', import.meta.url), 'utf8')) });
+
 const MIN = 60 * 1000;
 const at = (h, m = 0) => new Date(2026, 10, 15, h, m, 0);
 
-test('все картинки лиц на месте, и у каждого вида реплик есть лицо и фразы', () => {
+test('у каждого лица есть анимация Сиесты в атласе, и у каждого вида реплик есть лицо и фразы', () => {
+  const atlas = JSON.parse(readFileSync(new URL('../assets/siesta/atlas.json', import.meta.url), 'utf8'));
   for (const name of Object.keys(PEEK_FACES)) {
-    assert.ok(existsSync(new URL(`../assets/peek/${name}.webp`, import.meta.url)), `${name}.webp`);
-    const meta = PEEK_FACES[name];
-    assert.ok(meta.w > 100 && meta.h > 100 && meta.ledge > 0 && meta.ledge <= meta.h, name);
+    const { anims } = PEEK_FACES[name];
+    assert.ok(anims.length >= 1, name);
+    for (const anim of anims) {
+      assert.ok(atlas[anim], `${name}: анимация ${anim} в атласе`);
+      assert.ok(existsSync(new URL(`../assets/siesta/${anim}.webp`, import.meta.url)), `${anim}.webp`);
+    }
   }
+  assert.equal(faceAnim('нет-такого', () => 0), PEEK_FACES.normal.anims[0], 'неизвестное лицо — как обычное');
+  assert.equal(faceAnim('sad', () => 0.99, { 33: {} }), '33', 'только из нарисованных');
   for (const [kind, item] of Object.entries(PEEK_KINDS)) {
     assert.ok(PEEK_FACES[item.face], `${kind}: лицо`);
     assert.ok(item.lines.length >= 2, `${kind}: фразы`);
@@ -202,7 +211,7 @@ test('маскот встаёт над строкой ввода, показыв
   const m = mount();
   const root = m.document.getElementById(PEEK_ID);
   assert.ok(root, 'контейнер');
-  assert.equal(root.parentElement.id, 'send_form');
+  assert.equal(root.parentElement, m.document.body, 'ходит по всему окну, а не только над строкой ввода');
   assert.ok(m.shared.peek, 'доступ для других модулей');
   assert.deepEqual(m.tabs, ['peek']);
   assert.ok(m.document.querySelector('[data-pane="peek"] [data-path="enabled"]'), 'настройки нарисованы');
@@ -211,7 +220,7 @@ test('маскот встаёт над строкой ввода, показыв
   const text = m.document.querySelector('.pud-peek-text').textContent;
   assert.ok(text.length > 0);
   assert.ok(!text.includes('{t}'));
-  assert.match(m.document.querySelector('.pud-peek-img').src, /cold\.webp$/);
+  assert.match(m.document.querySelector('.pud-peek-img').style.backgroundImage, /siesta\/(0[23]|40|43|57)\.webp/, 'мёрзнет: идёт под плед (встаёт, садится в кресло, укрывается) или уже под ним');
   assert.equal(m.document.querySelector('.pud-peek-emoji').textContent, PEEK_KINDS.cold.emoji);
   assert.ok(root.style.getPropertyValue('--peek-h'));
 
@@ -227,7 +236,8 @@ test('клик по маскоту открывает меню, «Напомни
   const m = mount();
   await m.shared.peek.show({ kind: 'rest' });
   const root = m.document.getElementById(PEEK_ID);
-  m.document.querySelector('.pud-peek-clip').dispatchEvent(new m.win.MouseEvent('click', { bubbles: true }));
+  // the cloud opens the menu; the picture itself tells the weather
+  m.document.querySelector('.pud-peek-bubble').dispatchEvent(new m.win.MouseEvent('click', { bubbles: true }));
   assert.equal(m.document.querySelector('.pud-peek-menu').hidden, false);
   m.document.querySelector('[data-do="later"]').dispatchEvent(new m.win.MouseEvent('click', { bubbles: true }));
   assert.ok(m.settings.peek.snoozeUntil > Date.now() + 25 * MIN);
@@ -544,4 +554,30 @@ test('комментарий: лицо берётся из тега в репл�
   for (const name of Object.keys(COMMENT_MOODS)) assert.ok(PEEK_FACES[name], `${name}: есть лицо`);
   const prompt = buildCommentMessages({ chat: [], maxWords: 20 })[0].content;
   for (const name of ['smug', 'love', 'approve', 'shy', 'pout', 'grumpy', 'scared', 'panic']) assert.match(prompt, new RegExp(`\[${name}\]`));
+});
+
+test('«какая у меня погода»: слова по коду погоды, ветер и день целиком', async () => {
+  const { describeWeather } = await import('../src/pud/core/peek-weather.js');
+  const text = describeWeather({ temp: 3.4, feels: -0.2, code: 61, wind: 12.6, today: { min: 1, max: 6, chance: 80 } }, { name: 'Казань' });
+  assert.equal(text, 'Казань: сейчас +3°, ощущается как 0°, дождь, ветер 13 км/ч. За день от +1° до +6°, вероятность осадков 80%.');
+});
+
+test('Сиеста всегда на экране: стоит на строке ввода, кадры идут сами, после реплики возвращается к своим делам', async () => {
+  const m = mount();
+  const root = m.document.getElementById(PEEK_ID);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  const img = m.document.querySelector('.pud-peek-img');
+  assert.ok(!root.hidden, 'видна без всякой реплики');
+  assert.match(img.style.backgroundImage, /siesta\/(46|52)\.webp/, 'сначала сидит');
+  assert.ok(root.style.width && root.style.left, 'размер и место заданы');
+  const first = img.style.backgroundPosition;
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.notEqual(img.style.backgroundPosition, first, 'кадры меняются сами');
+
+  await m.shared.peek.show({ kind: 'cold', temp: -4 });
+  assert.match(img.style.backgroundImage, /siesta\/(0[23]|40|43|57)\.webp/, 'пока говорит: идёт к лицу реплики переходами');
+  m.shared.peek.hide();
+  assert.ok(!root.hidden, 'после реплики остаётся на экране');
+  assert.match(img.style.backgroundImage, /siesta\/(46|52|40|43|57)\.webp/, 'и возвращается к обычным делам: садится (через переходы)');
+  m.undo();
 });

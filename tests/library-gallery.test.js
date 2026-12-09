@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import { addFolder, addLocation, applyOperations, createDefaultState, emptyLibrary, normalizeLibrary, updateLocation } from '../src/core/index.js';
 import { createLibraryCallbacks, createLocationLibraryStore } from '../src/integration/location-library-actions.js';
 import { createWardrobeCallbacks, createWardrobeStore } from '../src/integration/wardrobe-actions.js';
+import { wornLabel } from '../src/core/index.js';
 
 function harness(answer, extra = {}) {
   const settings = {};
@@ -18,8 +19,6 @@ function harness(answer, extra = {}) {
     getState: () => state,
     commitOperations: async operations => { state = applyOperations(state, operations); },
     confirm: async () => true,
-    listBooks: () => ['Сибуя'],
-    loadBook: async () => ({ entries: { 0: { uid: 0, comment: 'Бар «Ворон»', key: ['Ворон'], content: 'Бар в подвале.' } } }),
     upload: async (dataUrl, name) => `/user/images/kulisy-library/${name}.png`,
     removeImage: async path => { removed.push(path); },
     imageForModel: async () => 'data:image/png;base64,AAAA',
@@ -65,13 +64,11 @@ test('a picture shared by a copy is not deleted with the original; the last one 
   assert.deepEqual(removed, [place.image]);
 });
 
-test('imports with no folder open go into a folder named after the notes or the lorebook', async () => {
+test('imports with no folder open go into a folder named after the notes', async () => {
   const { store, callbacks } = harness('{}');
   const notes = await callbacks.onLibraryImportMarkdown({ files: [{ path: 'Локации ТР/Сибуя/Гараж.md', text: 'Гараж Тосвы.' }], folderId: '' });
   assert.equal(notes.added.length, 1);
   assert.ok(store.get().folders.some(folder => folder.name === 'Локации ТР' && !folder.parentId));
-  await callbacks.onLibraryImportLorebook({ book: 'Сибуя', folderId: '', kind: 'places' });
-  assert.ok(store.get().folders.some(folder => folder.name === 'Сибуя' && !folder.parentId));
   await assert.rejects(() => Promise.resolve().then(() => callbacks.onLibraryImportMarkdown({ files: [], folderId: '' })), /нет заметок/);
 });
 
@@ -174,7 +171,7 @@ test('wardrobe: «Сохранить» saves what was typed and closes the card'
     name.dispatchEvent(new dom.window.Event('input'));
     [...shadow.querySelectorAll('.ku-wcard button')].find(node => node.textContent === 'Сохранить').click();
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(calls.find(([handler]) => handler === 'onWardrobeUpdateCard')?.[1], { cardId: card.id, changes: { name: 'Худи Хины', shelf: 'characters', gender: 'female', category: 'top', description: '', placement: '' } });
+    assert.deepEqual(calls.find(([handler]) => handler === 'onWardrobeUpdateCard')?.[1], { cardId: card.id, changes: { name: 'Худи Хины', gender: 'female', category: 'top', description: '', placement: '' } });
     assert.equal(shadow.querySelector('.ku-wcard'), null);
   } finally { studio.destroy(); }
 });
@@ -251,16 +248,6 @@ test('wardrobe: «Татуировки» is a section for every gender, describe
   assert.match(describePrompt('makeup'), /tattoos/, 'make-up leaves the tattoos out');
 });
 
-test('the docked panel hides on ✕ (its display rule no longer beats [hidden])', () => {
-  const studio = createRelationshipStudio({ store: { getSnapshot: () => ({ ...createDefaultState(), pairs: [], settings: {} }) }, open: true, layout: { mode: 'dock', tab: 'overview' }, callbacks: {} });
-  try {
-    const style = studio.element.shadowRoot.querySelector('style').textContent;
-    const docked = style.indexOf('.backdrop.docked{');
-    const hidden = style.indexOf('.backdrop.docked[hidden]{display:none}');
-    assert.ok(docked >= 0 && hidden > docked, 'a later, equally specific rule hides it');
-  } finally { studio.destroy(); }
-});
-
 test('wardrobe: «Маникюр» for every gender; make-up and jewellery leave the nails out', async () => {
   const { WARDROBE_CATEGORIES, addCard, cardsOf, emptyWardrobe } = await import('../src/core/index.js');
   const { describePrompt } = await import('../src/integration/vision.js');
@@ -311,7 +298,7 @@ test('chronicle: how many messages until the next scene, and wardrobe prompts as
   const { waiting, nextSceneText } = await import('../src/integration/chronicle-actions.js');
   const stats = waiting(9, { sceneEvery: 15, keepRecent: 20 });
   assert.equal(stats.untilNext, 6);
-  assert.match(nextSceneText(stats), /через 6 сообщ\..*по 15.*последние 20/);
+  assert.match(nextSceneText(stats), /когда сцена закончится.*15 сообщ\..*Последние 20/);
   assert.equal(waiting(15, { sceneEvery: 15, keepRecent: 20 }).untilNext, 0);
   const { describePrompt } = await import('../src/integration/vision.js');
   for (const prompt of [describePrompt('top'), describePrompt(null)]) assert.match(prompt, /shop catalogue[\s\S]*No metaphors[\s\S]*at most 300 characters/);
@@ -438,4 +425,19 @@ test('перевод места берёт с собой его подлокац
   assert.notEqual(byName['Чужой двор'].lang, 'en', 'чужое место не тронуто');
   assert.deepEqual(asked.sort(), ['Дом.', 'Кухня.', 'Полка.'], 'модель получила три описания, чужое место не ушло');
   assert.ok(shelf && other);
+});
+
+test('ticked cards are deleted together, asked once; a piece of jewellery tells the narrator where it is', async () => {
+  const empty = {};
+  const store = createWardrobeStore({ settings: () => empty, save: () => {} });
+  const asked = [];
+  const callbacks = createWardrobeCallbacks({ store, getState: () => createDefaultState(), commitOperations: async () => {}, confirm: async (title, text) => { asked.push(text); return true; }, removeImage: async () => {} });
+  const ring = await callbacks.onWardrobeAddCard({ name: 'Кольцо', category: 'jewelry', placement: 'левый мизинец' });
+  const shirt = await callbacks.onWardrobeAddCard({ name: 'Рубашка', category: 'top', placement: 'нигде' });
+  const stays = await callbacks.onWardrobeAddCard({ name: 'Юбка', category: 'bottom' });
+  assert.equal(wornLabel(ring), 'Кольцо (левый мизинец)');
+  assert.equal(wornLabel(shirt), 'Рубашка');
+  assert.equal(await callbacks.onWardrobeRemoveCards({ cardIds: [ring.id, shirt.id] }), 2);
+  assert.deepEqual(store.get().cards.map(card => card.id), [stays.id]);
+  assert.equal(asked.length, 1);
 });

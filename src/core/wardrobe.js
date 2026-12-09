@@ -18,10 +18,11 @@
  * `image` is a path the SillyTavern server gave back (user/images/…), not the picture.
  * Every function returns a new wardrobe and never mutates its input.
  */
+import { tagged } from './tags.js';
 import { uniqueId } from './ids.js';
 
 export const WARDROBE_VERSION = 1;
-export const WARDROBE_LIMITS = Object.freeze({ cards: 3000, looks: 500, name: 120, placement: 120, description: 3000, lookCards: 40, image: 400 });
+export const WARDROBE_LIMITS = Object.freeze({ cards: 3000, looks: 500, name: 120, placement: 120, description: 3000, lookCards: 40, image: 400, tags: 20, tag: 40 });
 
 export const WARDROBE_SHELVES = Object.freeze({ persona: 'Персона', characters: 'Персонажи' });
 export const WARDROBE_GENDERS = Object.freeze({ female: 'Женское', unisex: 'Унисекс', male: 'Мужское' });
@@ -79,9 +80,34 @@ function isTreePath(path) {
   return parts.slice(0, -1).every(part => /^[\p{L}\p{N}][\p{L}\p{N} _.()-]{0,59}$/u.test(part) && !part.endsWith('.'));
 }
 
+/** Tags of a piece: a list or a line «a, b»; unique (case aside), a limited number. */
+export function cleanTags(value) {
+  const seen = new Map();
+  for (const item of Array.isArray(value) ? value : String(value ?? '').split(/[,;\n]/)) {
+    const tag = cleanText(item, WARDROBE_LIMITS.tag);
+    const key = tag.toLocaleLowerCase('ru-RU');
+    if (tag && !seen.has(key)) seen.set(key, tag);
+  }
+  return [...seen.values()].slice(0, WARDROBE_LIMITS.tags);
+}
+
+/** Every tag of the wardrobe, once, in the order of the alphabet. */
+export function wardrobeTags(wardrobe) {
+  return cleanAll((wardrobe?.cards ?? []).flatMap(card => card.tags ?? []));
+}
+
+function cleanAll(tags) {
+  const seen = new Map();
+  for (const tag of tags) if (!seen.has(tag.toLocaleLowerCase('ru-RU'))) seen.set(tag.toLocaleLowerCase('ru-RU'), tag);
+  return [...seen.values()].sort((left, right) => left.localeCompare(right, 'ru'));
+}
+
+export const hasTag = (card, tag) => (card.tags ?? []).some(item => item.toLocaleLowerCase('ru-RU') === String(tag).toLocaleLowerCase('ru-RU'));
+
 function cardFrom(id, raw) {
   const image = cleanImagePath(raw?.image);
   const placement = cleanText(raw?.placement, WARDROBE_LIMITS.placement);
+  const tags = cleanTags(raw?.tags);
   return {
     id,
     shelf: shelfOr(raw?.shelf),
@@ -91,6 +117,7 @@ function cardFrom(id, raw) {
     description: cleanProse(raw?.description, WARDROBE_LIMITS.description),
     ...(image ? { image } : {}),
     ...(placement ? { placement } : {}),
+    ...(tags.length ? { tags } : {}),
     // The name came from the model: a new description may rename the card. Typed by hand: never.
     ...(raw?.autoName ? { autoName: true } : {}),
   };
@@ -116,7 +143,7 @@ export function normalizeWardrobe(input) {
     const name = cleanText(raw?.name, WARDROBE_LIMITS.name);
     if (!id || !name || lookIds.has(id) || wardrobe.looks.length >= WARDROBE_LIMITS.looks) continue;
     lookIds.add(id);
-    wardrobe.looks.push({ id, shelf: shelfOr(raw.shelf), name, cardIds: cleanCardIds(wardrobe, raw.cardIds) });
+    wardrobe.looks.push({ id, shelf: shelfOr(raw.shelf), name, cardIds: cleanCardIds(wardrobe, raw.cardIds), ...tagged(raw) });
   }
   return wardrobe;
 }
@@ -154,6 +181,10 @@ export function updateCard(wardrobe, cardId, changes = {}) {
   if (changes.placement != null) {
     const placement = cleanText(changes.placement, WARDROBE_LIMITS.placement);
     if (placement) card.placement = placement; else delete card.placement;
+  }
+  if (changes.tags !== undefined) {
+    const tags = cleanTags(changes.tags);
+    if (tags.length) card.tags = tags; else delete card.tags;
   }
   if (changes.description != null) card.description = cleanProse(changes.description, WARDROBE_LIMITS.description);
   if (changes.image !== undefined) {
@@ -198,7 +229,7 @@ export function searchCards(wardrobe, query, { shelf } = {}) {
   const wanted = cleanText(query, 200).toLocaleLowerCase('ru-RU');
   if (!wanted) return [];
   return wardrobe.cards.filter(card => (!shelf || card.shelf === shelf)
-    && [card.name, card.description].some(text => text.toLocaleLowerCase('ru-RU').includes(wanted)));
+    && [card.name, card.description, ...(card.tags ?? [])].some(text => text.toLocaleLowerCase('ru-RU').includes(wanted)));
 }
 
 // ---- Looks ------------------------------------------------------------------
@@ -228,6 +259,10 @@ export function updateLook(wardrobe, lookId, changes = {}) {
     const ids = cleanCardIds(next, changes.cardIds);
     if (!ids.length) throw new TypeError('Выберите хотя бы одну карточку');
     look.cardIds = ids;
+  }
+  if (changes.tags !== undefined) {
+    const { tags } = tagged(changes);
+    if (tags) look.tags = tags; else delete look.tags;
   }
   return next;
 }
@@ -271,14 +306,45 @@ export function outfitLabel(card) {
   const generic = !name || name === section.toLocaleLowerCase('ru-RU') || name === 'новая карточка';
   const lead = leadOf(card?.description);
   if (!generic || !lead) return wornLabel(card);
-  const placement = card?.category === 'tattoos' && card.placement ? ` (${card.placement})` : '';
+  const placement = PLACED_CATEGORIES.includes(card?.category) && card.placement ? ` (${card.placement})` : '';
   return `${section || cardLabel(card)}: ${lead}${placement}`;
 }
 
-/** A card as the narrator reads it: a tattoo says where it is («карп (левое предплечье)»). */
+/** The sections whose pieces are worn at a place of the body that can be told: a tattoo, a ring, a piercing, a watch. */
+export const PLACED_CATEGORIES = Object.freeze(['tattoos', 'jewelry', 'accessories']);
+
+/** A card as the narrator reads it: it says where it is («карп (левое предплечье)»). */
 export function wornLabel(card) {
   const label = cardLabel(card);
-  return card?.category === 'tattoos' && card.placement ? `${label} (${card.placement})` : label;
+  return PLACED_CATEGORIES.includes(card?.category) && card.placement ? `${label} (${card.placement})` : label;
+}
+
+/** Of these cards the ones that stay on the body whatever is put on: tattoos and a manicure. */
+export function lastingCards(wardrobe, cardIds) {
+  return wornCards(wardrobe, cardIds).filter(card => card.category === 'tattoos' || card.category === 'nails').map(card => card.id);
+}
+
+/**
+ * The pieces that are part of a character for good (a tattoo, a scar): what the closet of their card locks.
+ * `cardOfEntity`: Map entity ID → library card. → { entity ID: [wardrobe card IDs that still exist] }.
+ */
+export function fixedByEntity(cardOfEntity, wardrobe) {
+  const known = new Set((wardrobe?.cards ?? []).map(card => card.id));
+  const fixed = {};
+  for (const [entityId, card] of cardOfEntity) {
+    const ids = (card?.closet?.fixedIds ?? []).filter(id => known.has(id));
+    if (ids.length) fixed[entityId] = ids;
+  }
+  return fixed;
+}
+
+/** Who in the chat lacks a locked piece → [{ entityId, cardIds: what they are to have on }]; the locked ones go first. */
+export function missingFixed(state, fixed) {
+  return Object.entries(fixed ?? {}).flatMap(([entityId, ids]) => {
+    if (!state?.entities?.[entityId]) return [];
+    const worn = state.world?.wardrobe?.[entityId]?.cardIds ?? [];
+    return ids.every(id => worn.includes(id)) ? [] : [{ entityId, cardIds: addToWorn(ids, worn) }];
+  });
 }
 
 /** `current` plus `added` without duplicates (putting a card on over what is worn). */

@@ -11,7 +11,6 @@ import { ALL, NO_FOLDER, createFolder, deleteFolder, folderCounts, folderOf, mov
 import { plural, toggleIn } from '../core/library.js';
 import { normalizePrompts } from '../core/prompts.js';
 import { characterApi } from '../integration/characters-api.js';
-import { personaApi } from '../integration/personas-api.js';
 import { icon } from './icons.js';
 import { createWindow } from './window.js';
 import { skipSameHtml } from './dom.js';
@@ -25,9 +24,9 @@ const words = text => String(text ?? '').match(/\S+/g)?.length ?? 0;
 
 /**
  * @param {Document} doc
- * @param {{ context: any, settings: any, save: () => void, api?: typeof characterApi, lore?: typeof personaApi, shared?: any }} deps
+ * @param {{ context: any, settings: any, save: () => void, api?: typeof characterApi, shared?: any }} deps
  */
-export function startCharacters(doc, { context, settings, save, api = characterApi, lore = personaApi, shared = {} }) {
+export function startCharacters(doc, { context, settings, save, api = characterApi, shared = {} }) {
   const holder = doc.getElementById('top-settings-holder');
   const native = doc.getElementById(NATIVE_CHAR_DRAWER);
   if (!holder || !native) return () => {};
@@ -117,9 +116,6 @@ export function startCharacters(doc, { context, settings, save, api = characterA
     }
     const entry = buildCharacters([character], ctx().tagMap, ctx().tags)[0];
     const current = api.isCurrent(character.avatar);
-    const lorebooks = lore.worldNames();
-    const extras = lore.extraBooks?.(character.avatar) ?? [];
-    const chatBook = current ? (lore.chatBook?.() ?? '') : '';
     const description = fieldValue(character, 'description');
     const natives = current ? api.nativeOptions(doc) : [];
     side.innerHTML = `
@@ -153,35 +149,6 @@ export function startCharacters(doc, { context, settings, save, api = characterA
         <button type="button" class="pud-ptool" data-act="chats" title="Все чаты персонажа">${icon('list')}</button>
         <button type="button" class="pud-ptool${entry.fav ? ' on' : ''}" data-act="fav" title="${entry.fav ? 'Убрать из избранного' : 'В избранное'}">${icon('star')}</button>
         <button type="button" class="pud-ptool pud-danger" data-act="delete" title="Удалить персонажа">${icon('trash')}</button>
-      </div>
-      <div class="pud-field pud-clore"><span>Лорбуки</span>
-        <div class="pud-clore-row"><small>Основной</small>
-          <div class="pud-field-row">
-            <select class="text_pole" data-field="world" aria-label="Основной лорбук">
-              <option value="">Нет</option>
-              ${lorebooks.map(name => `<option value="${escapeHtml(name)}" ${entry.world === name ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}
-              ${entry.world && !lorebooks.includes(entry.world) ? `<option value="${escapeHtml(entry.world)}" selected>${escapeHtml(entry.world)} (нет файла)</option>` : ''}
-            </select>
-            ${entry.world ? `<button type="button" class="pud-ptool" data-act="lore" data-book="${escapeHtml(entry.world)}" title="Открыть лорбук">${icon('book')}</button>` : ''}
-          </div>
-        </div>
-        <div class="pud-clore-row"><small>Дополнительные</small>
-          ${extras.length ? `<div class="pud-clore-chips">${extras.map(name => `<span class="pud-clore-chip"><button type="button" class="pud-clore-name" data-act="lore" data-book="${escapeHtml(name)}" title="Открыть лорбук">${escapeHtml(name)}</button><button type="button" class="pud-clore-x" data-act="extra-del" data-book="${escapeHtml(name)}" title="Отвязать" aria-label="Отвязать ${escapeHtml(name)}">×</button></span>`).join('')}</div>` : ''}
-          <select class="text_pole" data-field="extra-add" aria-label="Добавить дополнительный лорбук">
-            <option value="">+ добавить лорбук</option>
-            ${lorebooks.filter(name => name !== entry.world && !extras.includes(name)).map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('')}
-          </select>
-        </div>
-        ${current ? `<div class="pud-clore-row"><small>Этого чата</small>
-          <div class="pud-field-row">
-            <select class="text_pole" data-field="chat-book" aria-label="Лорбук этого чата">
-              <option value="">Нет</option>
-              ${lorebooks.map(name => `<option value="${escapeHtml(name)}" ${chatBook === name ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}
-              ${chatBook && !lorebooks.includes(chatBook) ? `<option value="${escapeHtml(chatBook)}" selected>${escapeHtml(chatBook)} (нет файла)</option>` : ''}
-            </select>
-            ${chatBook ? `<button type="button" class="pud-ptool" data-act="lore" data-book="${escapeHtml(chatBook)}" title="Открыть лорбук">${icon('book')}</button>` : ''}
-          </div>
-        </div>` : ''}
       </div>
       <label class="pud-field"><span>Папка</span><select class="text_pole" data-field="folder">
         <option value="">Без папки</option>
@@ -220,7 +187,6 @@ export function startCharacters(doc, { context, settings, save, api = characterA
         <div class="pud-prow-info">
           <b class="pud-prow-name">${escapeHtml(character.name)}</b>
           <span class="pud-prow-sub">${icon('tag')}<span>${character.tags.length ? escapeHtml(character.tags.join(', ')) : 'без тегов'}</span></span>
-          <span class="pud-prow-sub">${icon('book')}<span>${character.world ? escapeHtml(character.world) : 'без лорбука'}</span></span>
         </div>
         <div class="pud-prow-marks">
           ${api.isCurrent(character.avatar) ? '<span class="pud-ptag pud-ptag-now">чат</span>' : ''}
@@ -279,7 +245,7 @@ export function startCharacters(doc, { context, settings, save, api = characterA
     if (busy) return;
     busy = true;
     win.element.classList.add('pud-busy');
-    try { await Promise.all([api.ready(), lore.ready()]); await task(); } catch (error) {
+    try { await api.ready(); await task(); } catch (error) {
       report(what, error);
       globalThis.toastr?.error?.(`${what}: не получилось. Подробности в консоли (F12).`, 'Закулисье');
     } finally {
@@ -316,7 +282,7 @@ export function startCharacters(doc, { context, settings, save, api = characterA
     save();
   };
 
-  const doAction = (act, avatar, book = '') => {
+  const doAction = (act, avatar) => {
     const character = raw(avatar);
     if (!character) return;
     // окно уходит в док сразу, не дожидаясь, пока таверна загрузит чат
@@ -339,14 +305,7 @@ export function startCharacters(doc, { context, settings, save, api = characterA
     else if (act === 'persona') run('В персону', () => api.toPersona(avatar));
     else if (act === 'ext') run('Расширенное описание', () => openExt(avatar));
     else if (act === 'image') { imageInput.dataset.avatar = avatar; imageInput.click(); }
-    else if (act === 'lore') {
-      const name = book || fieldWorld(avatar);
-      if (shared.loreEditor) shared.loreEditor.open(name); else run('Лорбук', () => lore.openLorebook(name));
-    } else if (act === 'extra-del') {
-      run('Дополнительный лорбук', async () => { lore.setExtraBooks(avatar, lore.extraBooks(avatar).filter(item => item !== book)); state.forceSide = true; });
-    }
   };
-  const fieldWorld = avatar => String(raw(avatar)?.data?.extensions?.world ?? '');
 
   list.addEventListener('click', event => {
     const row = event.target.closest('.pud-prow');
@@ -375,7 +334,7 @@ export function startCharacters(doc, { context, settings, save, api = characterA
     if (gearItem === 'native') { api.openNativePanel(doc); schedule(); return; }
     if (gearItem) { doAction(gearItem === 'clone' ? 'clone' : gearItem, avatar); return; }
     if (nativeItem) { run('Ещё…', () => api.runNative(doc, nativeItem)); return; }
-    if (act) doAction(act, avatar, event.target.closest('[data-act]')?.dataset.book ?? '');
+    if (act) doAction(act, avatar);
   });
   let descTimer = 0;
   const saveDescription = textarea => run('Описание', async () => {
@@ -401,11 +360,6 @@ export function startCharacters(doc, { context, settings, save, api = characterA
     if (!avatar || !field || field === 'description') return;
     state.forceSide = true;
     if (field === 'folder') { moveToFolder(settings, avatar, event.target.value, KIND); save(); schedule(); }
-    else if (field === 'world') run('Лорбук персонажа', () => api.setWorld(avatar, event.target.value));
-    else if (field === 'extra-add' && event.target.value) {
-      const name = event.target.value;
-      run('Дополнительный лорбук', async () => { lore.setExtraBooks(avatar, [...lore.extraBooks(avatar), name]); });
-    } else if (field === 'chat-book') run('Лорбук чата', () => lore.setChatBook(doc, event.target.value));
   });
   imageInput.addEventListener('change', () => {
     const file = imageInput.files?.[0];
@@ -521,7 +475,7 @@ export function startCharacters(doc, { context, settings, save, api = characterA
     else if (tool === 'stats') {
       run('Статистика', async () => {
         const stats = characterStats(all(), settings);
-        const rows = [['Всего персонажей', stats.total], ['С чатами', stats.withChats], ['Избранных', stats.favorites], ['В архиве', stats.archived], ['С лорбуком', stats.withLorebook], ['Папок', stats.folders]];
+        const rows = [['Всего персонажей', stats.total], ['С чатами', stats.withChats], ['Избранных', stats.favorites], ['В архиве', stats.archived], ['Папок', stats.folders]];
         const box = doc.createElement('div');
         box.className = 'pud-ask pud-stats';
         box.innerHTML = `<h3>Статистика персонажей</h3><dl>${rows.map(([title, value]) => `<dt>${title}</dt><dd>${value}</dd>`).join('')}</dl>`;
@@ -577,7 +531,7 @@ export function startCharacters(doc, { context, settings, save, api = characterA
   // ── синхронизация ──
   const types = context.eventTypes ?? {};
   const onEvent = () => { state.forceSide = !side.contains(doc.activeElement); schedule(); };
-  for (const name of ['CHARACTER_EDITED', 'CHARACTER_DUPLICATED', 'CHARACTER_RENAMED', 'CHARACTER_PAGE_LOADED', 'CHAT_CHANGED', 'WORLDINFO_SETTINGS_UPDATED']) {
+  for (const name of ['CHARACTER_EDITED', 'CHARACTER_DUPLICATED', 'CHARACTER_RENAMED', 'CHARACTER_PAGE_LOADED', 'CHAT_CHANGED']) {
     const type = types[name];
     if (!type || !context.eventSource?.on) continue;
     context.eventSource.on(type, onEvent);

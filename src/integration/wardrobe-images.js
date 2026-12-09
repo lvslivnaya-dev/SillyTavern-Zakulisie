@@ -20,10 +20,10 @@ export const VISION_MAX_SIDE = 1024;
 const FORMATS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 
 /** A File (from a picker, a drop or a paste) as a data: URL. */
-export function fileToDataUrl(file) {
+export function fileToDataUrl(file, maxBytes = 25_000_000) {
   return new Promise((resolve, reject) => {
     if (!file || !/^image\//.test(file.type)) { reject(new TypeError('Это не картинка.')); return; }
-    if (file.size > 25_000_000) { reject(new RangeError('Картинка больше 25 МБ.')); return; }
+    if (file.size > maxBytes) { reject(new RangeError(`Картинка больше ${Math.round(maxBytes / 1_000_000)} МБ (эта ${Math.round(file.size / 1_000_000)} МБ).`)); return; }
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error ?? new Error('Картинка не прочиталась.'));
@@ -133,6 +133,14 @@ export async function uploadWardrobeImage(context, dataUrl, fileName, folder = W
   const format = FORMATS[mime];
   if (!format) throw new TypeError('Этот формат картинки не поддерживается: нужен PNG, JPEG, WebP или GIF.');
   return freshen(await sendImage(context, storage === 'folder' ? 'folder' : 'server', small.slice(small.indexOf(',') + 1), format, fileName, folder));
+}
+
+/** A picture kept as it is, with no shrinking (a map: its details must stay readable); returns the stored path. */
+export async function uploadFullImage(context, dataUrl, fileName, folder = WARDROBE_IMAGE_FOLDER, storage = 'server') {
+  const match = /^data:([a-z]+\/[a-z0-9.+-]+);base64,/i.exec(String(dataUrl ?? ''));
+  const format = match ? FORMATS[match[1].toLowerCase()] : '';
+  if (!format) throw new TypeError('Этот формат картинки не поддерживается: нужен PNG, JPEG, WebP или GIF.');
+  return freshen(await sendImage(context, storage === 'folder' ? 'folder' : 'server', dataUrl.slice(dataUrl.indexOf(',') + 1), format, fileName, folder));
 }
 
 /** Save a wardrobe picture into a folder of the tree ('Персона/Женское/Платья'); returns its path. */

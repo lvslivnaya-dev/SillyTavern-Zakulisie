@@ -32,14 +32,37 @@ function clone(value) {
 }
 
 /**
- * Automatic filling: an explicit per-pair choice wins; otherwise it is on only
- * for pairs with the persona (character-to-character pairs are opt-in).
+ * Automatic filling: an explicit per-pair choice wins; otherwise it is on for every pair and group
+ * (the analyzer only proposes: each fact waits for her «Добавить» under the reply).
  */
 export function isAutoHeadcanons(state, key) {
   const explicit = state.ui?.headcanons?.[key]?.auto;
-  if (typeof explicit === 'boolean') return explicit;
-  const personaId = state.ui?.personaId || '';
-  return Boolean(personaId && headcanonPairIds(key).includes(personaId));
+  return typeof explicit === 'boolean' ? explicit : true;
+}
+
+const stems = text => new Set(String(text ?? '').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').split(/[^a-zа-я0-9]+/).filter(word => word.length > 2).map(word => word.slice(0, 5)));
+
+/** How much two facts share in words (0…1): the measure when there is no model of meaning. */
+export function wordOverlap(left, right) {
+  const a = stems(left);
+  const b = stems(right);
+  if (!a.size || !b.size) return 0;
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared += 1;
+  return shared / Math.min(a.size, b.size);
+}
+
+/**
+ * The fact most like `text` among `items` ({ text }): { item, value } or null.
+ * `similarity(a, b)` → 0…1 (cosine of embeddings); without it, wordOverlap.
+ */
+export function closestFact(text, items, similarity = null) {
+  let best = null;
+  for (const item of items ?? []) {
+    const value = similarity ? similarity(text, item.text) : wordOverlap(text, item.text);
+    if (value != null && (!best || value > best.value)) best = { item, value };
+  }
+  return best;
 }
 
 /** Pairs that have headcanons or an explicit setting, with names, for lists and pickers. */

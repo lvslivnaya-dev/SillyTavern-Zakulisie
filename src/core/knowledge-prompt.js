@@ -9,6 +9,7 @@
  *
  * Line kinds (the preview groups by these prefixes):
  *   scene:                  who is present, where
+ *   height (…):             who of the scene is taller than whom
  *   strangers[A & B]:       never met — names, history unknown
  *   seen[A & B]:            met, names still unknown
  *   unknown[A]:             events A did not witness and was not told
@@ -23,6 +24,7 @@
  * The budget is spent in that order of importance; inside a character's line
  * secrets come first, then the newest events.
  */
+import { heightLine } from './heights.js';
 import { acquaintanceOf, deathOf, dossier, howKnows, isDead, presentIds } from './knowledge.js';
 
 /** A secret with a text of its own: from a lorebook entry or made by hand. Its text goes only to those who know. */
@@ -63,6 +65,9 @@ export function selectKnowledgeLines(state, options = {}) {
   const genders = { ...(options.genders ?? {}), ...(state.ui?.genders ?? {}) };
   const known = cast.filter(id => genders[id] === 'female' || genders[id] === 'male');
   if (known.length) ranked.push({ rank: 0, line: `gender: ${known.map(id => `${name(id)}=${genders[id]}`).join(', ')}` });
+  // Who is taller, so that the taller one does not come out shorter in the text.
+  const heights = heightLine(cast.map(id => ({ name: name(id), cm: options.heights?.[id] ?? 0 })));
+  if (heights) ranked.push({ rank: 0, line: heights });
   // Every dead character, not only the mentioned: the narrator must not bring anyone back unasked.
   const dead = Object.keys(state.knowledge?.deaths ?? {}).filter(id => state.entities?.[id])
     .sort((left, right) => Number(mentioned.includes(right)) - Number(mentioned.includes(left)))
@@ -103,7 +108,8 @@ export function selectKnowledgeLines(state, options = {}) {
     if (secrets.length) ranked.push({ rank: 3, items: secrets, head: `secret[${name(id)}]: ` });
     const unknown = file.doesNotKnow.filter(event => !hasText(event) || spoken.has(event.id))
       .map((event, order) => ({ event, order }))
-      .sort((left, right) => Number(Boolean(right.event.secret)) - Number(Boolean(left.event.secret)) || right.order - left.order)
+      // a milestone of a pair (core/milestones.js) already goes with its line «known only to…»: here it gives way to the other events
+      .sort((left, right) => Number(Boolean(right.event.secret)) - Number(Boolean(left.event.secret)) || Number(Boolean(left.event.bond)) - Number(Boolean(right.event.bond)) || right.order - left.order)
       .slice(0, perCharacter)
       .map(({ event }) => `${event.secret ? '(secret) ' : ''}${clip(event.text, textLimit)}`);
     if (unknown.length) ranked.push({ rank: 3, items: unknown, head: `unknown[${name(id)}]: ` });

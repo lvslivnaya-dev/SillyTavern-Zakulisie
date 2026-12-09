@@ -181,3 +181,29 @@ test('the secret window: cancel saves nothing; a model that failed leaves the pe
   await second.state.popup.finish(0);
   assert.equal(await blank, null);
 });
+
+test('a selected passage can be written as a memory: the three buttons carry it, the window offers who is named', async () => {
+  const { namedIn } = await import('../src/integration/record-dialog.js');
+  assert.deepEqual(namedIn('Он шепнул ей: «Не верь Санзу»', [{ id: 's', name: 'Санзу Харучиё' }, { id: 'r', name: 'Ран' }]), ['s']);
+  const taken = [];
+  const chip = mountSelectionChip({ onCreate: () => {}, onRecord: (kind, selection) => taken.push([kind, selection.messageIndex]) });
+  try {
+    const text = document.querySelector('#chat .mes[mesid="5"] .mes_text').firstChild;
+    select(text, 0, text.length);
+    document.dispatchEvent(new dom.window.Event('selectionchange'));
+    await wait();
+    const row = document.getElementById('ku-record-chip');
+    assert.equal(row.hidden, false);
+    row.querySelector('[data-kind="memory"]').click();
+    await wait();
+    assert.deepEqual(taken, [['memory', 5]]);
+    select(text, 0, text.length);
+    document.dispatchEvent(new dom.window.Event('selectionchange'));
+    await wait();
+    row.querySelector('[data-kind="moment"]').click();
+    await wait();
+    assert.deepEqual(taken.at(-1), ['moment', 5]);
+    assert.equal(row.hidden, true);
+  } finally { chip.unmount(); }
+  assert.equal(document.getElementById('ku-record-chip'), null);
+});

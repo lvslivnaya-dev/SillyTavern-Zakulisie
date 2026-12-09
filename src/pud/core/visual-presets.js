@@ -1,17 +1,19 @@
 /**
- * Визуальные пресеты: сохранённый вид Закулисья. Пресет = любые из четырёх частей (все заполнять не обязательно):
+ * Визуальные пресеты: сохранённый вид Закулисья. Пресет = любые из пяти частей (все заполнять не обязательно):
  *   background — фон таверны (имя файла фона);
  *   palette    — палитра (id; своя палитра кладётся целиком, чтобы пресет работал и без неё в списке) и лапки;
  *   icons      — свои иконки ({ pud, studio });
  *   mood       — «тема по настроению» (правила налёта, сила, включено).
+ *   relations  — палитра отношений (стикеры или полоски и их цвета, общие и свои у каждого значка);
  * При применении меняются только те части, что есть в пресете. Чистая логика без DOM.
  */
 import { normalizeIcons } from '../../shared/custom-icons.js';
+import { normalizeStickers } from './relgraph.js';
 import { normalizeMoodTheme } from './mood-theme.js';
 import { DEFAULT_PALETTE, PALETTES, sanitizeCustomPalettes } from './palettes.js';
 
-export const PART_IDS = Object.freeze(['background', 'palette', 'icons', 'mood']);
-export const PART_LABELS = Object.freeze({ background: 'Фон', palette: 'Палитра', icons: 'Иконки', mood: 'Тема по настроению' });
+export const PART_IDS = Object.freeze(['background', 'palette', 'relations', 'icons', 'mood']);
+export const PART_LABELS = Object.freeze({ background: 'Фон', palette: 'Палитра', relations: 'Палитра отношений', icons: 'Иконки', mood: 'Тема по настроению' });
 export const PRESET_LIMITS = Object.freeze({ presets: 30, name: 60, background: 200 });
 
 const clipName = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, PRESET_LIMITS.name);
@@ -32,7 +34,12 @@ export function cleanPart(id, raw) {
   }
   if (id === 'icons') {
     const icons = normalizeIcons(raw);
-    return Object.keys(icons.pud).length + Object.keys(icons.studio).length ? icons : null;
+    return Object.keys(icons.pud).length + Object.keys(icons.studio).length + Object.keys(icons.chat).length ? icons : null;
+  }
+  if (id === 'relations') {
+    // nothing of her own set (the stickers as they come) means no part, like the icons
+    const stickers = normalizeStickers(raw);
+    return JSON.stringify(stickers) === JSON.stringify(normalizeStickers(null)) ? null : stickers;
   }
   if (id === 'mood') return normalizeMoodTheme(raw);
   return null;
@@ -78,7 +85,7 @@ export function addPreset(list, name, now, include = PART_IDS) {
   const presets = normalizePresets(list);
   if (presets.length >= PRESET_LIMITS.presets) throw new Error(`Пресетов уже ${PRESET_LIMITS.presets}: удалите ненужные.`);
   const parts = capture(now, include);
-  if (!Object.keys(parts).length) throw new Error('Нечего сохранять: отметьте хотя бы одну часть, в которой что-то выбрано (фон, палитра, свои иконки или правила темы).');
+  if (!Object.keys(parts).length) throw new Error('Нечего сохранять: отметьте хотя бы одну часть, в которой что-то выбрано (фон, палитра, палитра отношений, свои иконки или правила темы).');
   const title = clipName(name) || `Пресет ${presets.length + 1}`;
   return [...presets, { id: newId(presets), name: title, parts }];
 }
@@ -107,8 +114,9 @@ export function describe(preset) {
     const part = preset.parts[id];
     const note = id === 'background' ? part.name
       : id === 'palette' ? (part.custom?.title ?? PALETTES.find(item => item.id === part.id)?.title ?? part.id)
-        : id === 'icons' ? `${Object.keys(part.pud).length + Object.keys(part.studio).length} шт.`
-          : (part.enabled ? 'включена' : 'выключена');
+        : id === 'relations' ? `${part.mode === 'bars' ? 'полоски' : 'стикеры'}${Object.keys(part.perScale).length ? `, своих значков: ${Object.keys(part.perScale).length}` : ''}`
+          : id === 'icons' ? `${Object.keys(part.pud).length + Object.keys(part.studio).length + Object.keys(part.chat).length} шт.`
+            : (part.enabled ? 'включена' : 'выключена');
     return { id, label: PART_LABELS[id], note };
   });
 }

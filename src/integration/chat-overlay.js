@@ -13,40 +13,62 @@
  */
 
 const CHIPS_ID = 'ku-scene-chips';
+/** The second drawer, on the right: the technical one (the clock, the calendar, the weather, the settings of the reply). */
+const TECH_ID = 'ku-scene-tech';
+const TECH_PANES = new Set(['time', 'cycle', 'weather', 'places', 'quests', 'secrets', 'chronicle', 'note', 'repeats', 'setup', 'sent']);
 
 /** Страницы шторки от других модулей (Закулисье): { id, icon, name, title, render(container) }. Плитки в рейке и страницы панели. */
 export const extraPanes = new Map();
 /** The buttons of the drawer that can be switched off in the settings (the scene's own is always there). */
 export const DRAWER_TILES = [
-  { id: 'scene', label: 'Новый кадр' }, { id: 'calendar', label: 'Календарь / погода' }, { id: 'sent', label: 'Что уходит' }, { id: 'quests', label: 'Квесты' },
-  { id: 'songs', label: 'Медиа' }, { id: 'wardrobe', label: 'Одежда' }, { id: 'narrator', label: 'Рассказчику / повторы' },
+  { id: 'scene', label: 'Новый кадр' }, { id: 'diary', label: 'Дневник' }, { id: 'songs', label: 'Медиа' }, { id: 'wardrobe', label: 'Одежда' }, { id: 'journey', label: 'Путь' },
+  { id: 'threads', label: 'Нити' }, { id: 'feelings', label: 'Связи' }, { id: 'rumors', label: 'Слухи' },
+  { id: 'time', label: 'Время и календарь (справа)' }, { id: 'cycle', label: 'Женский календарь (справа)' }, { id: 'weather', label: 'Погода (справа)' },
+  { id: 'places', label: 'Локации (справа)' }, { id: 'quests', label: 'Квесты (справа)' }, { id: 'secrets', label: 'Секреты (справа)' }, { id: 'chronicle', label: 'Хроника (справа)' },
+  { id: 'records', label: 'Записи' },
+  { id: 'narrator', label: 'Рассказчику / повторы (справа)' }, { id: 'sent', label: 'Что уходит (справа)' },
 ];
-const TILE_OF_PANE = { 'wardrobe-persona': 'wardrobe', 'wardrobe-heroes': 'wardrobe', note: 'narrator', repeats: 'narrator' };
+const TILE_OF_PANE = { 'wardrobe-persona': 'wardrobe', 'wardrobe-heroes': 'wardrobe', relgraph: 'feelings', note: 'narrator', repeats: 'narrator' };
 /** One button of the drawer with tabs inside: the pages it holds (the ones that are there) and the names of the tabs. */
 const PANE_GROUPS = [
   { id: 'wardrobe', icon: '👗', name: 'Одежда', title: 'Гардеробная: во что одеты персона и герои и что можно надеть', members: { 'wardrobe-persona': 'Персона', 'wardrobe-heroes': 'Герои' } },
+  { id: 'feelings', icon: '💞', name: 'Связи', title: 'Отношения между героями', members: { relgraph: 'Связи' } },
   { id: 'narrator', icon: '📝', name: 'Рассказчику / повторы', title: 'Указание рассказчику на следующий ответ и повторы в тексте', members: { note: 'Указание', repeats: 'Повторы' } },
 ];
 /** Связь с отрисовкой шторки: перерисовать и узнать, какая страница открыта. */
-export const extraPaneHooks = { rerender: null, current: () => '', show: null };
+export const extraPaneHooks = { rerender: null, current: () => '', shows: null, show: null };
 /** The playlist of the media library, drawn under the songs on the tab «Медиа» of the drawer (index.js sets render and now). */
 export const mediaSection = { render: null, now: () => '', suggest: null };
+/** Under «Нити»: the agreements, what is still to echo and the first times (integration/overlay-ledger.js sets render). */
+export const threadsSection = { render: null };
+/** The guess about a trip from the last post (index.js sets suggest): { kind, key, text, quote } or null. */
+export const journeySection = { suggest: null };
 
 function extraPaneBody(item) {
   const box = node('div', 'pud-pane-host');
   try { item.render(box); } catch (error) { console.error('[Kulisy] Extra pane failed.', error); box.textContent = 'Не получилось показать страницу.'; }
-  return box;
+  if (item.id !== 'threads' || !threadsSection.render) return box;
+  // «Нити»: what the story remembers stands over the threads written there
+  const page = node('div', 'ku-lg-threads');
+  const own = node('div');
+  try { threadsSection.render(own); } catch (error) { console.error('[Kulisy] The ledger of «Нити» failed.', error); }
+  page.append(own, box);
+  return page;
 }
 const STRIP_ID = 'ku-scene-strip';
 const KIND_LABELS = { holiday: 'Праздник', birthday: 'День рождения', quest: 'Квест', sentimental: 'Сентиментальный день' };
 /** The steps shown in the drawer's «Настройка» page (the full list is on the page «Настройка чата»). */
-const BANNER_STEPS = new Set(['persona', 'characters', 'lorebooks', 'calendar', 'weather', 'wardrobe']);
+const BANNER_STEPS = new Set(['persona', 'characters', 'calendar', 'weather', 'wardrobe']);
 
 const LEAK_CLASS = 'ku-leak';
+const MOVES_CLASS = 'ku-scene-moves';
+const STORY_CLASS = 'ku-story-note';
+const TURN_CLASS = 'ku-turn';
 const SLIP_CLASS = 'ku-slip';
 const DEATH_CLASS = 'ku-death-note-chat';
 const QUEST_HINT_CLASS = 'ku-quest-note-chat';
 const MEDIA_OFFER_CLASS = 'ku-media-note-chat';
+const JOURNEY_CLASS = 'ku-journey-note-chat';
 const REVEAL_CLASS = 'ku-reveal-note';
 const SECRET_HINT_CLASS = 'ku-secret-hint';
 
@@ -66,10 +88,39 @@ function actionButton(label, action, data, title) {
   return button;
 }
 
+import { STORY_LIMITS } from '../core/story.js';
+import { SWIPE_WISHES } from '../core/turn-extras.js';
+import { PHASES as CYCLE_PHASES } from '../core/cycle.js';
 import { WEATHER_KINDS, WEATHER_KIND_IDS } from '../core/weather.js';
 import { EVENT_GENRES } from '../core/direction.js';
+import { questFocus } from '../ui/wardrobe-focus.js';
 import { PLAN_UNITS, PLAN_UNIT_IDS, plural } from '../core/event-plan.js';
 import { attachTimeMask } from '../shared/time-mask.js';
+import { customIcon, onCustomIcons } from '../shared/custom-icons.js';
+import { timed } from './diagnostics.js';
+
+/** Her own picture of a slot (Закулисье → Оформление → Иконки), as a small <img>, or null when the slot keeps its usual glyph. */
+function ownPicture(slot) {
+  const data = slot ? customIcon('chat', slot) : '';
+  if (!data) return null;
+  const image = document.createElement('img');
+  image.className = 'ku-own-ico';
+  image.src = data;
+  image.alt = '';
+  image.draggable = false;
+  return image;
+}
+/** The glyph at the head of a note under a reply: the Font Awesome one, or her own picture. */
+function noteGlyph(slot, faClass) {
+  return ownPicture(slot) ?? node('i', faClass);
+}
+/** The icon of a button of the drawer: the emoji, or her own picture. */
+function tileGlyph(className, slot, fallback) {
+  const holder = node('span', className);
+  const picture = ownPicture(slot);
+  if (picture) holder.append(picture); else holder.textContent = String(fallback ?? '');
+  return holder;
+}
 
 const MODE_LABEL = { calm: 'Быт', fight: 'Бой', intim: 'Близость' };
 const MODE_MARK = { calm: '☕', fight: '⚔', intim: '🔥' };
@@ -111,15 +162,24 @@ function chipButton(text, action, data = {}, title = '', className = 'ku-dir-btn
  *                  secrets: [{ eventId, label, text }] }
  * eventIdeas() → [text]: today's calendar events, offered as ready scene events.
  */
-export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onReveal, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onCalendarSave, onCalendarRemove,
-  onCue, onRemoveCue, onKickNow, onToggleOpen, onCastLook, onFavorite, onNotes, onPlan, describe, eventIdeas }) {
+export function mountChatOverlay({ onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onFork, onWish, onIdea, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onCalendarSave, onCalendarRemove, onCalendarToday,
+  onCue, onRemoveCue, onKickNow, onToggleOpen, onRoll, onSecret, onCastLook, onCompanion, onFavorite, onNotes, onPlan, describe, eventIdeas }) {
   // The panel's own state: what is selected and typed survives every re-render.
-  const fresh = () => ({ stageNote: null, diceAdd: '', diceDraft: '', clock: null, selected: '', pane: '', wait: 0, draft: '', eventDraft: '', sceneDraft: '', noteDraft: '', noteEvery: 0, frameMore: false, noteFold: {}, noteEdit: null, planAmount: 1, planUnit: 'day', planWithin: false, planText: '', planGenre: '', wxFrom: 0, wxDays: 1, wxTemp: '', wxText: '', placeDraft: '', placeId: '', skip: 'none', sceneCast: [], songFind: '', calDay: '', calForm: null });
+  const fresh = () => ({ techPane: '', stageNote: null, diceAdd: '', diceDraft: '', clock: null, selected: '', pane: '', wait: 0, draft: '', eventDraft: '', sceneDraft: '', noteDraft: '', noteEvery: 0, frameMore: false, noteFold: {}, noteEdit: null, planAmount: 1, planUnit: 'day', planWithin: false, planText: '', planGenre: '', wxFrom: 0, wxDays: 1, wxTemp: '', wxText: '', placeDraft: '', placeId: '', skip: 'none', sceneCast: [], songFind: '', calDay: '', calForm: null, story: false, steps: [''] });
   const ui = fresh();
   let lastView = null;
   let lastChatId = null; // a new chat opens with a clean drawer: no pane, no drafts, no selected hero of the old one
   let lastMenu = null;
 
+  // the frame of length stays as she set it, from story to story
+  // «Три варианта» and the opened line of changes live through redraws
+  const forks = { list: [], busy: false, error: '' };
+  const changesOpen = new Set();
+  // the wish typed for a swipe, and whose earlier thoughts are unfolded in the diary
+  const wishBox = { open: false, text: '' };
+  const diaryOpen = new Set();
+  // a story is allowed to run long from the start: the frame is on and goes up to 15 000 signs; it is changed here, in the same place
+  const storyLength = { on: true, min: String(STORY_LIMITS.defaultMin), max: '15000' };
   const resetMenu = () => Object.assign(ui, fresh());
   /** Arm a cue; then (optionally) send right away, like «▶ Пнуть сейчас». */
   const arm = (cue, { now = false } = {}) => {
@@ -127,7 +187,7 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       if (ok === false) return;
       resetMenu();
       rerender();
-      if (now) onKickNow?.();
+      if (now) onKickNow?.(now === 'silent' ? { silent: true } : undefined);
     }).catch(error => console.error('[Kulisy] Cue failed.', error));
   };
   const sceneCue = () => {
@@ -145,6 +205,9 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
    */
   const frameCue = () => {
     const scene = sceneCue();
+    if (ui.story) {
+      return { ...scene, kind: 'story', steps: ui.steps.map(step => step.trim()).filter(Boolean), ...(storyLength.on ? { length: { min: storyLength.min, max: storyLength.max } } : {}) };
+    }
     if (scene.skip !== 'none' || scene.place || scene.castIds.length) return scene;
     return { kind: 'event', ...(scene.text ? { text: scene.text } : {}) };
   };
@@ -156,8 +219,40 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
   };
   function saveClock() {
     const draft = clockDraft();
-    Promise.resolve(onSetTime?.({ time: draft.time.trim(), day: draft.day.trim(), label: draft.label.trim() }))
-      .then(ok => { if (ok !== false) { ui.clock = null; rerender(); } });
+    // a date typed by hand is saved after the time: it belongs to the day just written
+    const typed = String(ui.calToday ?? '').trim();
+    const date = typed && typed !== (lastView?.calendar?.todayIso ?? '') ? typed : '';
+    return Promise.resolve(onSetTime?.({ time: draft.time.trim(), day: draft.day.trim(), ...(lastView?.calendar || date ? {} : { label: draft.label.trim() }) }))
+      .then(async ok => {
+        if (ok === false) return false;
+        if (date) { await onCalendarToday?.({ date }); ui.calMonth = ''; }
+        ui.calToday = undefined;
+        ui.clock = null;
+        rerender();
+        return true;
+      })
+      .catch(error => { globalThis.toastr?.error?.(error?.message || String(error), 'Закулисье'); return false; });
+  }
+  const pickIso = ({ year, month }) => `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`;
+  /** The month the picker opens on: the one of today's date, else the first one of the story's year. */
+  function pickStart() {
+    const data = lastView?.datePick;
+    const [year, month] = String(data?.todayIso ?? '').split('-').map(Number);
+    return year ? { year, month } : { year: data?.year ?? 1, month: 1 };
+  }
+  /** «🎲»: a date, a time or both with the weather of that day; a date is drawn inside the year on the picker. */
+  function drawRandom(what) {
+    const data = lastView?.datePick;
+    if (!data) return;
+    const start = data.random(ui.pick?.year ?? pickStart().year);
+    if (what !== 'date') clockDraft().time = start.time;
+    if (what !== 'time') ui.calToday = start.date;
+    ui.pick = null;
+    // «всё»: the weather too, and the woman's calendar of a female persona (the tile is there only for her) gets a random day of the cycle
+    const female = Boolean(lastView?.cycle);
+    saveClock()
+      .then(ok => (ok && what === 'all' ? Promise.resolve(onWeather?.({ random: true, from: 0, days: 1 })).then(() => (female ? onCycle?.({ op: 'random' }) : null)) : null))
+      .then(() => rerender());
   }
   /** «+1 ч»: whole minutes forward; past midnight the day goes up too (when the day is known). */
   function shiftClock(minutes) {
@@ -169,7 +264,27 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     const within = ((total % 1440) + 1440) % 1440;
     draft.time = `${String(Math.floor(within / 60)).padStart(2, '0')}:${String(within % 60).padStart(2, '0')}`;
     if (days && Number(draft.day) > 0) draft.day = String(Number(draft.day) + days);
-    saveClock();
+    return saveClock();
+  }
+  /** «⏭ Таймскип»: the clock moves on and the narrator carries on at once, from the new moment (the clock's reminder goes with it). */
+  function timeSkip(kind) {
+    const draft = clockDraft();
+    const match = /^(\d{1,2}):(\d{2})$/.exec(draft.time.trim());
+    if (!match || !(Number(draft.day) > 0)) {
+      globalThis.toastr?.warning?.('Сначала поставьте день и время истории и нажмите «Сохранить».', 'Таймскип');
+      return;
+    }
+    const now = Number(match[1]) * 60 + Number(match[2]);
+    const until = target => ((target - now) % 1440 + 1440) % 1440 || 1440;
+    const minutes = { hour: 60, evening: until(18 * 60), morning: until(8 * 60), day: 1440 }[kind];
+    if (!minutes) return;
+    const skip = { hour: 'hour', evening: 'evening', morning: 'nextday', day: 'nextday' }[kind];
+    const moved = new Date(0, 0, 0, 0, now + minutes);
+    const at = `${String(moved.getHours()).padStart(2, '0')}:${String(moved.getMinutes()).padStart(2, '0')}`;
+    // the clock moves, then a scene cue (the strongest thing the narrator gets) orders the new moment, and the narrator carries on at once
+    Promise.resolve(shiftClock(minutes)).then(ok => {
+      if (ok) arm({ kind: 'scene', skip, text: `TIME SKIP: the story clock now reads ${at}. Everything that happened between is over and done: open the scene at ${at}, not a minute before`, castIds: [] }, { now: 'silent' });
+    });
   }
 
   /** The weather the user picked goes onto the chosen days (from today by default, one day); the typed temperature and words go with it. */
@@ -180,12 +295,21 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       .then(() => { ui.wxTemp = ''; ui.wxText = ''; ui.wxFrom = 0; ui.wxDays = 1; rerender(); });
   }
 
+  const isOpen = side => Boolean(side === 'tech' ? lastView?.director?.techOpen : lastView?.director?.open);
+  /** Unfold or fold one drawer. On a narrow screen there is room for one panel only: opening one folds the other. */
+  function openSide(side, open) {
+    const other = side === 'tech' ? 'left' : 'tech';
+    if (open && isOpen(other) && globalThis.window?.matchMedia?.('(max-width: 1000px)')?.matches) onToggleOpen?.(false, other);
+    onToggleOpen?.(open, side);
+  }
   function directorAction(action, data) {
     switch (action) {
       case 'dir-weather': applyWeather(data.kind); return true;
       case 'dir-wx-apply': if (lastView?.weather?.kind) applyWeather(lastView.weather.kind); return true;
       case 'dir-wx-from': ui.wxFrom = Math.max(0, Math.round(Number(data.from)) || 0); rerender(); return true;
       case 'dir-wx-days': ui.wxDays = Math.max(1, Math.round(Number(data.days)) || 1); rerender(); return true;
+      case 'dir-wx-random': Promise.resolve(onWeather?.({ random: true, from: ui.wxFrom, days: ui.wxDays })).then(() => rerender()); return true;
+      case 'dir-weather-alerts': Promise.resolve(onWeather?.({ alerts: lastView?.weatherAlerts === false })).then(() => rerender()); return true;
       case 'dir-weather-clear': Promise.resolve(onWeather?.({ clear: true, from: ui.wxFrom, days: ui.wxDays })).then(() => { ui.wxFrom = 0; ui.wxDays = 1; rerender(); }); return true;
       case 'dir-weather-lock': Promise.resolve(onWeather?.({ kind: lastView?.weather?.kind, temp: lastView?.weather?.temp, lock: lastView?.weather?.source !== 'lock' })).then(() => rerender()); return true;
       case 'dir-dice-roll': Promise.resolve(onDiceRoll?.({ only: data.group || '' })).then(() => rerender()); return true;
@@ -208,13 +332,14 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       case 'dir-stage-clear': Promise.resolve(onStage?.({ clear: true })).then(() => rerender()); return true;
       case 'dir-heat-lock': Promise.resolve(onHeat?.({ lock: !lastView?.heat?.lock })).then(() => rerender()); return true;
       case 'dir-heat-clear': Promise.resolve(onHeat?.({ clear: true })).then(() => rerender()); return true;
-      case 'dir-quest-step': Promise.resolve(onQuestStep?.({ questId: data.questId, stepId: data.stepId, done: true })).then(() => rerender()); return true;
+      case 'dir-quest-step': Promise.resolve(onQuestStep?.({ questId: data.questId, stepId: data.stepId, done: data.done !== 'false' })).then(() => rerender()); return true;
       case 'dir-song-fav': Promise.resolve(onSong?.({ op: 'favorite', songId: data.songId })).then(() => rerender()); return true;
       case 'dir-song-pin': Promise.resolve(onSong?.({ op: 'pin', songId: data.songId, mode: data.mode || 'sound', singerId: data.singerId || '' })).then(() => rerender()); return true;
       case 'dir-song-unpin': Promise.resolve(onSong?.({ op: 'unpin', songId: data.songId })).then(() => rerender()); return true;
       case 'dir-song-mute': Promise.resolve(onSong?.({ op: 'mute', songId: data.songId })).then(() => rerender()); return true;
       case 'dir-song-unmute': Promise.resolve(onSong?.({ op: 'unmute', songId: data.songId })).then(() => rerender()); return true;
       case 'dir-quest-push': Promise.resolve(onQuestPush?.({ questId: data.questId })).then(() => rerender()); return true;
+      case 'dir-quest-new': questFocus.fresh = { push: data.push === 'yes' }; onOpenStudio?.('quests'); return true;
       case 'dir-dice-send': Promise.resolve(onDiceSend?.()).then(() => rerender()); return true;
       case 'dir-dice-clear': Promise.resolve(onDiceClear?.()).then(() => rerender()); return true;
       case 'dir-dice-add-open': ui.diceAdd = ui.diceAdd === data.group ? '' : data.group; ui.diceDraft = ''; rerender(); return true;
@@ -227,28 +352,46 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       }
       case 'dir-clock-save': saveClock(); return true;
       case 'dir-clock-shift': shiftClock(Number(data.minutes)); return true;
+      case 'dir-timeskip': timeSkip(data.kind); return true;
       case 'dir-mode': Promise.resolve(onSceneMode?.(data.mode)).then(() => rerender()); return true;
-      case 'dir-toggle': onToggleOpen?.(!lastView?.director?.open); return true;
+      case 'dir-roll': onRoll?.(data.side === 'tech' ? 'tech' : 'left', data.rolled === 'true'); return true;
+      case 'dir-secret': {
+        const payload = { op: data.op, kind: data.kind, eventId: data.eventId, entityId: data.entityId, entryId: data.entryId, sectionId: data.sectionId, name: data.name, on: data.on === 'true' };
+        Promise.resolve(onSecret?.(payload)).then(() => rerender()).catch(error => console.error('[Kulisy] The secret was not changed.', error));
+        return true;
+      }
+      case 'dir-toggle': {
+        const side = data.side === 'tech' ? 'tech' : 'left';
+        openSide(side, !isOpen(side));
+        return true;
+      }
       case 'dir-castlook': onCastLook?.(lastView?.castLook === 'icons' ? 'list' : 'icons'); return true;
+      case 'dir-companion': onCompanion?.(data.entryId); return true;
       case 'dir-select':
         if (ui.selected === data.entityId) resetMenu(); else Object.assign(ui, { selected: data.entityId, pane: '', draft: '' });
         rerender();
         return true;
       case 'dir-pane': {
-        const open = Boolean(lastView?.director?.open);
-        // The tab that is already on: a second press folds the panel back into the rail.
-        // «+ Позвать» is a part of «Сцена»: its second press only closes the list of those to call.
-        if (open && !ui.selected && data.pane === 'others' && ui.pane === 'others') { ui.pane = 'who'; rerender(); return true; }
-        if (open && !ui.selected && (ui.pane || 'who') === data.pane) { onToggleOpen?.(false); return true; }
-        ui.pane = data.pane;
-        if (['others', 'scene', 'note', 'who', 'calendar', 'quests', 'songs'].includes(data.pane) || extraPanes.has(data.pane)) ui.selected = '';
-        if (data.pane === 'who') ui.clock = null;
-        if (!open) onToggleOpen?.(true);
+        const side = TECH_PANES.has(data.pane) ? 'tech' : 'left';
+        const open = isOpen(side);
+        if (side === 'tech') {
+          if (open && (ui.techPane || 'time') === data.pane) { openSide(side, false); return true; }
+          ui.techPane = data.pane;
+          if (data.pane === 'time') ui.clock = null;
+        } else {
+          // The tab that is already on: a second press folds the panel back into the rail.
+          // «+ Позвать» is a part of «Сцена»: its second press only closes the list of those to call.
+          if (open && !ui.selected && data.pane === 'others' && ui.pane === 'others') { ui.pane = 'who'; rerender(); return true; }
+          if (open && !ui.selected && (ui.pane || 'who') === data.pane) { openSide(side, false); return true; }
+          ui.pane = data.pane;
+          if (['others', 'scene', 'who', 'dice', 'quests', 'songs', 'secrets', 'diary'].includes(data.pane) || extraPanes.has(data.pane)) ui.selected = '';
+        }
+        if (!open) openSide(side, true);
         rerender();
         return true;
       }
       case 'dir-media-tab': ui.mediaTab = data.tab; rerender(); return true;
-      case 'dir-tab': ui.pane = data.pane; ui.selected = ''; rerender(); return true;
+      case 'dir-tab': if (TECH_PANES.has(data.pane)) ui.techPane = data.pane; else { ui.pane = data.pane; ui.selected = ''; } rerender(); return true;
       case 'dir-wait': ui.wait = Number(data.wait) || 0; rerender(); return true;
       case 'dir-cue': {
         const cue = { kind: data.kind, entityId: ui.selected };
@@ -281,6 +424,45 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
         return true;
       }
       case 'dir-skip': ui.skip = data.skip; rerender(); return true;
+      case 'dir-story': ui.story = data.story === 'true'; if (ui.story && ui.skip === 'plan') ui.skip = 'none'; rerender(); return true;
+      case 'dir-step-add': ui.steps = [...ui.steps, '']; rerender(); return true;
+      case 'dir-step-del': ui.steps = ui.steps.filter((_, index) => index !== Number(data.index)); if (!ui.steps.length) ui.steps = ['']; rerender(); return true;
+      case 'dir-fork': {
+        if (forks.busy) return true;
+        Object.assign(forks, { busy: true, error: '', list: [] });
+        rerender();
+        Promise.resolve(onFork?.(ui.sceneDraft.trim()))
+          .then(list => { forks.list = list ?? []; }, error => { forks.error = String(error?.message ?? error); })
+          .finally(() => { forks.busy = false; rerender(); });
+        return true;
+      }
+      case 'dir-fork-pick': {
+        const option = forks.list[Number(data.index)];
+        if (!option) return true;
+        ui.sceneDraft = option.text;
+        if (ui.story) ui.steps = option.steps.length ? [...option.steps] : [''];
+        forks.list = [];
+        rerender();
+        return true;
+      }
+      case 'dir-fork-close': forks.list = []; forks.error = ''; rerender(); return true;
+      case 'dir-diary-open': if (!diaryOpen.delete(data.entityId)) diaryOpen.add(data.entityId); rerender(); return true;
+      case 'dir-story-length': storyLength.on = !storyLength.on; rerender(); return true;
+      // Carry on without a post: what is written in the frame goes with it; an empty frame just continues the story.
+      case 'dir-silent': {
+        const filled = ui.story || ui.sceneDraft.trim() || ui.skip !== 'none' || ui.placeDraft.trim() || ui.placeId || ui.sceneCast.length;
+        if (filled && ui.skip !== 'plan') arm(frameCue(), { now: 'silent' });
+        else onKickNow?.({ silent: true });
+        return true;
+      }
+      case 'dir-cycle': {
+        const op = { op: data.op, ...(data.safe ? { safe: data.safe === 'true' } : {}), ...(data.id ? { id: data.id } : {}), ...(data.send ? { send: data.send === 'true' } : {}), ...(data.value ? { value: data.value } : {}), ...(data.op === 'act' ? { partner: ui.cyclePartner ?? '' } : {}) };
+        Promise.resolve(onCycle?.(op)).then(() => rerender());
+        return true;
+      }
+      case 'dir-height-all': ui.heightAll = data.all === 'true'; rerender(); return true;
+      case 'dir-height-send': Promise.resolve(onHeight?.({ send: data.send === 'true' })).then(() => rerender()); return true;
+      case 'dir-height-reset': delete ui.heightDraft?.[data.entityId]; Promise.resolve(onHeight?.({ entityId: data.entityId, cm: '' })).then(() => rerender()); return true;
       case 'dir-cast': {
         const id = data.entityId;
         ui.sceneCast = ui.sceneCast.includes(id) ? ui.sceneCast.filter(item => item !== id) : [...ui.sceneCast, id];
@@ -288,9 +470,34 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
         return true;
       }
       case 'dir-cal-day': { ui.calDay = ui.calDay === data.iso ? '' : data.iso; ui.calForm = null; rerender(); return true; }
-      case 'dir-cal-new': { ui.calForm = { title: '', date: ui.calDay, kind: '', intensity: 2, time: '', repeat: 'none' }; rerender(); return true; }
+      case 'dir-month': {
+        const [year, month] = String(data.from).split('-').map(Number);
+        if (year && month) {
+          const total = year * 12 + month - 1 + Number(data.step);
+          ui[data.which] = `${String(Math.floor(total / 12)).padStart(4, '0')}-${String((total % 12) + 1).padStart(2, '0')}-01`;
+          rerender();
+        }
+        return true;
+      }
+      case 'dir-cycle-date': { ui.cycleDate = ui.cycleDate === data.iso ? '' : data.iso; rerender(); return true; }
+      case 'dir-pick-open': ui.pick = ui.pick ? null : pickStart(); rerender(); return true;
+      case 'dir-pick-step': {
+        const count = lastView?.datePick?.months?.length;
+        if (!ui.pick || !count) return true;
+        let { year, month } = ui.pick;
+        month += Number(data.step) || 0;
+        if (month < 1) { month = count; year -= 1; }
+        if (month > count) { month = 1; year += 1; }
+        ui.pick = { year: Math.max(1, Math.min(9999, year)), month };
+        rerender();
+        return true;
+      }
+      case 'dir-pick-day': ui.calToday = data.iso; ui.pick = null; saveClock(); return true;
+      case 'dir-random': drawRandom(data.what); return true;
+      case 'dir-cal-new': { ui.calForm = { title: '', date: ui.calDay || lastView?.calendar?.todayIso || '', kind: '', intensity: 2, time: '', repeat: 'none' }; rerender(); return true; }
       case 'dir-cal-edit': {
-        const found = (lastView?.calendar?.days?.[ui.calDay] ?? []).find(item => item.id === data.id);
+        const shown = (ui.calMonth && lastView?.calendar?.monthOf?.(ui.calMonth)) || lastView?.calendar?.month;
+        const found = (shown?.days?.[ui.calDay] ?? lastView?.calendar?.days?.[ui.calDay] ?? []).find(item => item.id === data.id);
         if (found) { ui.calForm = { ...found }; rerender(); }
         return true;
       }
@@ -332,6 +539,21 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       case 'dir-fav-save': if (ui.draft.trim()) onFavorite?.(ui.draft.trim(), true); return true;
       case 'dir-fav-del': onFavorite?.(data.text, false); return true;
       case 'dir-remove': onRemoveCue?.(data.cueId); return true;
+      // A frame that waits for the next post goes back into the form: edit it, then send it again the way you like.
+      case 'dir-cue-edit': {
+        const cue = (lastView?.director?.cues ?? []).find(item => item.id === data.cueId);
+        const frame = cue?.frame;
+        if (!frame) return true;
+        Promise.resolve(onRemoveCue?.(cue.id)).catch(() => {});
+        Object.assign(ui, {
+          sceneDraft: frame.text, story: cue.kind === 'story', steps: frame.steps.length ? [...frame.steps] : [''], skip: frame.skip,
+          sceneCast: [...frame.castIds], placeDraft: frame.place, placeId: frame.placeId, wait: cue.wait ?? 0, pane: 'scene', selected: '', frameMore: true,
+        });
+        if (frame.length) Object.assign(storyLength, { on: true, min: String(frame.length.min), max: String(frame.length.max) });
+        if (!isOpen('left')) openSide('left', true);
+        rerender();
+        return true;
+      }
       case 'dir-kick': onKickNow?.(); return true;
       default: return false;
     }
@@ -348,11 +570,18 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       else if (action === 'present') onTogglePresent(entityId, target.dataset.present !== 'true');
       else if (action === 'studio') onOpenStudio?.(target.dataset.tab);
       else if (action === 'open-personas') onOpenPersonas?.(target.dataset.avatar ?? '');
+      else if (action === 'wish-send') onWish?.({ messageIndex: Number(messageIndex), wish: target.dataset.wish });
+      else if (action === 'wish-own') { if (wishBox.text.trim()) onWish?.({ messageIndex: Number(messageIndex), wish: wishBox.text.trim() }); }
+      else if (action.startsWith('idea-')) onIdea?.(action.slice(5), { messageIndex: Number(messageIndex) });
+      else if (action === 'turn-undo') onUndoChange?.({ messageIndex: Number(messageIndex), operationId: eventId });
+      else if (action.startsWith('story-')) onStory?.(action.slice(6), { messageIndex: Number(messageIndex) });
+      else if (action.startsWith('moves-')) onSceneMove?.(action.slice(6), { messageIndex: Number(messageIndex), entityId });
       else if (action.startsWith('reveal-')) onReveal?.(action.slice(7), { messageIndex: Number(messageIndex), entityId, eventId });
       else if (action.startsWith('secret-')) onSecretHint?.(action.slice(7), { messageIndex: Number(messageIndex), eventId });
       else if (action.startsWith('media-')) onMediaOffer?.(action.slice(6), { id: target.dataset.mediaId });
       else if (action.startsWith('quest-')) onQuestHint?.(action.slice(6), { messageIndex: Number(messageIndex), hintId: target.dataset.hintId });
       else if (action.startsWith('death-')) onDeath?.(action.slice(6), { messageIndex: Number(messageIndex), entityId });
+      else if (action.startsWith('journey-')) onJourney?.(action.slice(8), { key: target.dataset.key });
       else if (action.startsWith('slip-')) onSlip?.(action.slice(5), { messageIndex: Number(messageIndex), slipIndex: Number(slipIndex) });
       else onLeak(action, { messageIndex: Number(messageIndex), entityId, eventId });
     } catch (error) {
@@ -366,9 +595,14 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     const field = event.target?.dataset?.kuField;
     if (field === 'custom') ui.draft = event.target.value;
     if (field === 'scene') ui.sceneDraft = event.target.value;
+    if (field?.startsWith('step-')) ui.steps[Number(field.slice(5))] = event.target.value;
+    if (field === 'story-min') storyLength.min = event.target.value;
+    if (field === 'story-max') storyLength.max = event.target.value;
     if (field === 'note') ui.noteDraft = event.target.value;
     if (field === 'note-edit' && ui.noteEdit) ui.noteEdit.text = event.target.value;
     if (field === 'note-edit-every' && ui.noteEdit) ui.noteEdit.every = Math.max(0, Math.min(99, Math.round(Number(event.target.value)) || 0));
+    if (field === 'cycle-partner') ui.cyclePartner = event.target.value;
+    if (field?.startsWith('height-')) ui.heightDraft = { ...ui.heightDraft, [field.slice(7)]: event.target.value };
     if (field === 'plan-amount') ui.planAmount = Math.max(1, Math.min(99, Math.round(Number(event.target.value)) || 1));
     if (field === 'plan-unit' && PLAN_UNIT_IDS.includes(event.target.value)) { ui.planUnit = event.target.value; rerender(); }
     if (field === 'wx-temp') ui.wxTemp = event.target.value;
@@ -386,6 +620,8 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     if (field === 'stage-note') ui.stageNote = event.target.value;
     if (field === 'cal-title' && ui.calForm) ui.calForm.title = event.target.value;
     if (field === 'cal-time' && ui.calForm) ui.calForm.time = event.target.value;
+    if (field === 'cal-date' && ui.calForm) ui.calForm.date = event.target.value;
+    if (field === 'cal-today') ui.calToday = event.target.value;
     if (field === 'cal-kind' && ui.calForm) ui.calForm.kind = event.target.value;
     if (field === 'cal-intensity' && ui.calForm) ui.calForm.intensity = Number(event.target.value) || 2;
     if (field === 'clock-time') clockDraft().time = event.target.value;
@@ -399,10 +635,34 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     }
   };
   // Enter sends from one-line fields; the scene's text is a textarea, Enter there is a new line.
-  const ENTER_ACTIONS = { custom: 'dir-custom', scene: 'dir-frame', note: 'dir-note', 'note-edit': 'dir-note-edit-save', 'note-edit-every': 'dir-note-edit-save', 'wx-text': 'dir-wx-apply', 'wx-temp': 'dir-wx-apply', 'dice-add': 'dir-dice-add-save', 'stage-note': 'dir-stage-note', 'clock-time': 'dir-clock-save', 'clock-day': 'dir-clock-save', 'clock-label': 'dir-clock-save', 'cal-title': 'dir-cal-save' };
+  const ENTER_ACTIONS = { custom: 'dir-custom', scene: 'dir-frame', note: 'dir-note', 'note-edit': 'dir-note-edit-save', 'note-edit-every': 'dir-note-edit-save', 'wx-text': 'dir-wx-apply', 'wx-temp': 'dir-wx-apply', 'dice-add': 'dir-dice-add-save', 'stage-note': 'dir-stage-note', 'clock-time': 'dir-clock-save', 'clock-day': 'dir-clock-save', 'clock-label': 'dir-clock-save', 'cal-today': 'dir-clock-save', 'cal-title': 'dir-cal-save' };
+  /** A height typed by hand is saved on Enter or when the field is left. */
+  function saveHeight(entityId) {
+    const value = ui.heightDraft?.[entityId];
+    if (value === undefined) return;
+    delete ui.heightDraft[entityId];
+    Promise.resolve(onHeight?.({ entityId, cm: value })).then(() => rerender()).catch(error => console.error('[Kulisy] Height save failed.', error));
+  }
+  const onChange = event => {
+    const field = event.target?.dataset?.kuField;
+    if (field?.startsWith('height-')) saveHeight(field.slice(7));
+    if (field === 'wx-count') { ui.wxDays = Math.max(1, Math.min(31, Math.round(Number(event.target.value)) || 1)); rerender(); }
+    if (field === 'pick-month' && ui.pick) { ui.pick = { ...ui.pick, month: Number(event.target.value) || 1 }; rerender(); return; }
+    if (field === 'pick-year' && ui.pick) { ui.pick = { ...ui.pick, year: Math.max(1, Math.min(9999, Math.round(Number(event.target.value)) || 1)) }; rerender(); return; }
+    if (field === 'cycle-partner') ui.cyclePartner = event.target.value;
+    // a number of the calendar («день цикла», «длина») is saved when the field is left
+    else if (field?.startsWith('cycle-')) Promise.resolve(onCycle?.({ op: field.slice(6), value: event.target.value })).then(() => rerender()).catch(error => console.error('[Kulisy] Cycle save failed.', error));
+  };
   const onKey = event => {
+    if (event.key === 'Enter' && event.target?.dataset?.kuField?.startsWith('height-')) {
+      event.preventDefault();
+      event.stopPropagation();
+      saveHeight(event.target.dataset.kuField.slice(7));
+      return;
+    }
     const action = ENTER_ACTIONS[event.target?.dataset?.kuField];
-    if (action && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    // in a story Enter is a new line: a long text is not sent by accident
+    if (action && !(ui.story && event.target.dataset.kuField === 'scene') && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       event.stopPropagation();
       directorAction(action, {});
@@ -427,14 +687,43 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
   function rerender() { if (lastView) renderChips(lastView); }
   extraPaneHooks.rerender = rerender;
   extraPaneHooks.current = () => ui.pane || 'who';
-  extraPaneHooks.show = id => { ui.pane = id; ui.selected = ''; if (!lastView?.director?.open) onToggleOpen?.(true); rerender(); };
+  extraPaneHooks.shows = id => (TECH_PANES.has(id) ? (ui.techPane || 'time') : (ui.pane || 'who')) === id;
+  extraPaneHooks.show = id => {
+    const side = TECH_PANES.has(id) ? 'tech' : 'left';
+    if (side === 'tech') ui.techPane = id; else { ui.pane = id; ui.selected = ''; }
+    if (!isOpen(side)) openSide(side, true);
+    rerender();
+  };
 
   function pill(text, title, tab = 'scene') {
     return chipButton(text, 'studio', { tab }, title, 'ku-chips-place');
   }
 
+  /** The place stands on a line of its own, cut short: a long name must not change the height of the head. */
+  function wherePill(location) {
+    const element = pill(`📍 ${location}`, `Место сцены: ${location}. Нажмите, чтобы открыть пульт`);
+    element.classList.add('ku-chips-where');
+    return element;
+  }
+
   // «На сцене» as big faces (the name shows when you point at one) instead of a list of names; set from the view at every draw.
   let castIcons = false;
+  /** A companion of someone on stage: a card of the encyclopedia, not a hero of the chat; a click opens the card. */
+  function companionChip(pet) {
+    const label = `${pet.name}: компаньон (${pet.owners.join(', ')}) · нажмите — открыть карточку`;
+    const chip = chipButton('', 'dir-companion', { entryId: pet.id }, label, 'ku-chip on ku-chip-pet');
+    chip.setAttribute('aria-label', label);
+    if (pet.image) {
+      const face = node('img', 'ku-chip-ava');
+      face.src = pet.image;
+      face.alt = '';
+      face.draggable = false;
+      chip.append(face);
+    } else chip.append(node('span', 'ku-chip-initial', '🐾'));
+    if (!castIcons) chip.append(node('span', 'ku-chip-name', pet.name));
+    return chip;
+  }
+
   function personChip(person, director) {
     const chip = chipButton('', 'dir-select', { entityId: person.id }, '', `ku-chip${person.present ? ' on' : ''}${ui.selected === person.id ? ' selected' : ''}`);
     chip.setAttribute('aria-pressed', String(ui.selected === person.id));
@@ -480,7 +769,7 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
   const WRAP_FIELDS = new Set(['custom', 'note', 'stage-note', 'dice-add', 'place', 'wx-text', 'scene']);
 
   function textField(field, value, placeholder) {
-    const wrap = WRAP_FIELDS.has(field);
+    const wrap = WRAP_FIELDS.has(field) || field.startsWith('step-');
     const input = node(wrap ? 'textarea' : 'input', `text_pole ku-dir-input${wrap ? ' ku-dir-wrap' : ''}`);
     if (wrap) {
       input.rows = 1;
@@ -491,7 +780,8 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     input.dataset.kuField = field;
     input.value = value;
     input.placeholder = placeholder;
-    input.maxLength = 400;
+    // «Новый кадр» takes as much as she writes
+    if (field !== 'scene' && !field.startsWith('step-')) input.maxLength = 400;
     return input;
   }
 
@@ -578,37 +868,106 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
 
   /** «Новый кадр»: what happens next, when, and (if you want) where and who. One form for what were «Сцена» and «Событие». */
   function frameMenu(director) {
-    const planning = ui.skip === 'plan';
+    const story = ui.story;
+    const planning = !story && ui.skip === 'plan';
     const card = node('div', 'ku-dir-card ku-dir-frame');
     card.append(node('div', 'ku-dir-card-head', '🎬 Новый кадр'));
     card.querySelector('.ku-dir-card-head').title = 'Что происходит дальше. Срок, место или состав делают это новой сценой, без них это событие в текущей.';
-    const field = node('div', 'ku-dir-row ku-dir-field');
-    field.append(textField('scene', ui.sceneDraft, planning ? 'что случится (пусто — рассказчик придумает сам)' : 'утро после драки… в дверь звонят… Зоро чинит катану… (можно пусто: рассказчик придумает сам)'));
-    card.append(field);
-
-    // Ideas: ready events (sent at once), or, while planning, the genre of the planned one.
-    const ideas = node('div', 'ku-dir-row ku-dir-genres');
-    ideas.append(node('span', 'ku-dir-caption', 'Идеи:'));
-    if (!planning) ideas.append(chipButton('🎲 Что-нибудь случится', 'dir-cue', { kind: 'event' }, 'Рассказчик сам выберет: звонок, гость, погода, шум, новость'));
-    for (const [id, genre] of Object.entries(EVENT_GENRES)) {
-      if (planning) {
-        const on = ui.planGenre === id;
-        const chip = chipButton(`${genre.icon} ${genre.label}`, 'dir-plan-genre', { genre: id }, `Событие в жанре «${genre.label.toLowerCase()}»; ещё раз — снять`, `ku-dir-btn${on ? ' on' : ''}`);
-        chip.setAttribute('aria-pressed', String(on));
-        ideas.append(chip);
-      } else ideas.append(chipButton(`${genre.icon} ${genre.label}`, 'dir-cue', { kind: 'event', genre: id }, `Пусть в сцене случится что-то в жанре «${genre.label.toLowerCase()}»`));
+    // What already waits for the next post: it can be taken back here, edited and put again.
+    const waiting = (director.cues ?? []).filter(cue => cue.frame);
+    if (waiting.length) {
+      const queue = node('div', 'ku-dir-queue');
+      queue.append(node('span', 'ku-dir-caption', 'Ждёт твоего поста:'));
+      for (const cue of waiting) {
+        const tag = node('div', 'ku-dir-tag');
+        const text = cue.frame.text || cue.label;
+        const body = node('span', 'ku-dir-waittext', `${cue.badge} ${cue.kind === 'story' ? `${cue.label}` : text}`);
+        body.title = [cue.frame.text, ...cue.frame.steps.map((step, index) => `${index + 1}. ${step}`)].filter(Boolean).join('\n') || cue.label;
+        tag.append(body, chipButton('✎ Править', 'dir-cue-edit', { cueId: cue.id }, 'Вернуть в поле ниже: поправь и отправь снова', 'ku-dir-btn ku-dir-mini'), chipButton('×', 'dir-remove', { cueId: cue.id }, 'Снять, не отправляя', 'ku-dir-fav-del'));
+        queue.append(tag);
+      }
+      card.append(queue);
     }
-    if (!planning) {
+    const modes = node('div', 'ku-dir-row ku-dir-when');
+    modes.append(
+      chipButton('🎬 Кадр', 'dir-story', { story: 'false' }, 'Обычный ход: сцена или событие', `ku-dir-seg${story ? '' : ' on'}`),
+      chipButton('📖 Рассказ', 'dir-story', { story: 'true' }, 'Длинный ответ по этапам, пока твоя персона не участвует', `ku-dir-seg${story ? ' on' : ''}`),
+    );
+    card.append(modes);
+    const field = node('div', 'ku-dir-row ku-dir-field');
+    field.append(textField('scene', ui.sceneDraft, story ? 'о чём рассказ (пока персона спит…)' : planning ? 'что случится (пусто — рассказчик придумает сам)' : 'утро после драки… в дверь звонят… Зоро чинит катану… (можно пусто: рассказчик придумает сам)'));
+    card.append(field);
+    if (story) {
+      card.append(node('span', 'ku-dir-caption', 'Этапы, по порядку:'));
+      ui.steps.forEach((step, index) => {
+        const row = node('div', 'ku-dir-row ku-dir-field ku-dir-step');
+        row.append(node('span', 'ku-dir-caption', `${index + 1}.`), textField(`step-${index}`, step, index ? 'что дальше' : 'с чего начинается'),
+          chipButton('✕', 'dir-step-del', { index }, 'Убрать этап', 'ku-dir-btn ku-dir-mini'));
+        card.append(row);
+      });
+      const add = node('div', 'ku-dir-row');
+      add.append(chipButton('＋ Этап', 'dir-step-add', {}, 'Добавить ещё один этап', 'ku-dir-btn'));
+      card.append(add);
+
+      const length = node('div', 'ku-dir-row ku-dir-length');
+      const toggle = chipButton(`${storyLength.on ? '☑' : '☐'} Свой объём ответа`, 'dir-story-length', {}, 'Включено: рамки в знаках с пробелами заменяют объём из пресета. Длиннее — обрежется по абзацу, короче — рассказ допишется (ещё запрос).', `ku-dir-seg${storyLength.on ? ' on' : ''}`);
+      toggle.setAttribute('aria-pressed', String(storyLength.on));
+      length.append(toggle);
+      if (storyLength.on) {
+        for (const [key, label] of [['min', 'от'], ['max', 'до']]) {
+          const input = node('input', 'text_pole ku-dir-input ku-dir-chars');
+          input.type = 'number';
+          input.min = String(STORY_LIMITS.min);
+          input.max = String(STORY_LIMITS.max);
+          input.step = '500';
+          input.value = storyLength[key];
+          input.dataset.kuField = `story-${key}`;
+          input.setAttribute('aria-label', `Знаков ${label}`);
+          length.append(node('span', 'ku-dir-caption', label), input);
+        }
+        length.append(node('span', 'ku-dir-caption', 'знаков'));
+      }
+      card.append(length);
+    }
+
+    // Directions (genres) are even icons: pressed at once, or, while planning, the genre of the planned event.
+    const genres = node('div', 'ku-dir-row ku-dir-genres');
+    genres.append(node('span', 'ku-dir-caption ku-dir-genres-title', 'Направление:'));
+    const icons = node('div', 'ku-genre-grid');
+    for (const [id, genre] of Object.entries(EVENT_GENRES)) {
+      const on = planning && ui.planGenre === id;
+      const chip = planning
+        ? chipButton(genre.icon, 'dir-plan-genre', { genre: id }, `${genre.label}: событие этого направления; ещё раз — снять`, `ku-dir-btn ku-genre${on ? ' on' : ''}`)
+        : chipButton(genre.icon, 'dir-cue', { kind: 'event', genre: id }, `${genre.label}: пусть в сцене случится что-то этого направления`, 'ku-dir-btn ku-genre');
+      chip.setAttribute('aria-label', genre.label);
+      if (planning) chip.setAttribute('aria-pressed', String(on));
+      icons.append(chip);
+    }
+    genres.append(icons);
+    const ways = node('div', 'ku-dir-row');
+    ways.append(chipButton(forks.busy ? '⏳ Придумываю…' : '🔀 Три варианта', 'dir-fork', {}, 'Модель предложит три разных продолжения (один запрос). Написанное в поле она учтёт как пожелание. Выбранный вариант впишется в кадр', 'ku-dir-btn'));
+    if (forks.list.length || forks.error) ways.append(chipButton('✕', 'dir-fork-close', {}, 'Убрать варианты', 'ku-dir-btn ku-dir-mini'));
+    card.append(ways);
+    if (forks.error) card.append(node('span', 'ku-dir-caption', forks.error));
+    forks.list.forEach((option, index) => {
+      const choice = chipButton('', 'dir-fork-pick', { index }, 'Взять этот вариант в кадр: текст можно поправить перед отправкой', 'ku-dir-btn ku-dir-fork');
+      choice.append(node('b', null, option.title), node('span', null, option.text));
+      card.append(choice);
+    });
+    if (!story) card.append(genres);
+    if (!planning && !story) {
+      const events = node('div', 'ku-dir-row ku-dir-events');
+      events.append(node('span', 'ku-dir-caption', 'События:'), chipButton('🎲 Что-нибудь случится', 'dir-cue', { kind: 'event' }, 'Рассказчик сам выберет: звонок, гость, погода, шум, новость'));
       let fromCalendar = [];
       try { fromCalendar = eventIdeas?.() ?? []; } catch (error) { console.error('[Kulisy] Calendar ideas failed.', error); }
-      for (const text of fromCalendar) ideas.append(chipButton(`📅 ${text}`, 'dir-cue', { kind: 'event', text }, 'Из календаря на сегодня'));
+      for (const text of fromCalendar) events.append(chipButton(`📅 ${text}`, 'dir-cue', { kind: 'event', text }, 'Из календаря на сегодня'));
+      card.append(events);
     }
-    card.append(ideas);
 
     // When: at once, a jump in the story time, or a plan by the story clock.
     const when = node('div', 'ku-dir-row');
     when.append(node('span', 'ku-dir-caption', 'Когда:'));
-    for (const [value, label] of [['none', 'сразу'], ['hour', 'через час'], ['evening', 'вечером'], ['nextday', 'на следующий день'], ['week', 'неделю спустя'], ['plan', 'запланировать…']]) {
+    for (const [value, label] of [['none', 'сразу'], ['hour', 'через час'], ['evening', 'вечером'], ['nextday', 'на следующий день'], ['week', 'неделю спустя'], ...(story ? [] : [['plan', 'запланировать…']])]) {
       when.append(chipButton(label, 'dir-skip', { skip: value }, value === 'plan' ? 'Кадр придёт, когда время ИСТОРИИ дойдёт до срока' : '', `ku-dir-seg${ui.skip === value ? ' on' : ''}`));
     }
     card.append(when);
@@ -640,10 +999,8 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       card.append(mode, span);
     } else {
       // Where and who are optional: they make the frame a new scene.
-      const more = node('details', 'ku-dir-more');
-      more.open = Boolean(ui.frameMore);
-      more.addEventListener('toggle', () => { ui.frameMore = more.open; });
-      more.append(node('summary', null, 'Уточнить: где и кто'));
+      const more = node('div', 'ku-dir-more');
+      more.append(node('span', 'ku-dir-caption', 'Уточнить: где и кто'));
       const where = node('div', 'ku-dir-row ku-dir-field');
       where.append(node('span', 'ku-dir-caption', 'Где:'));
       if (director.places?.length) {
@@ -677,8 +1034,10 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     const go = node('div', 'ku-dir-row');
     if (planning) go.append(chipButton('🗓 Запланировать', 'dir-frame', { now: false }, 'Поставить в план (Enter в поле)', 'ku-dir-btn ku-dir-kick'));
     else go.append(
-      chipButton('▶ Сейчас', 'dir-frame', { now: true }, 'Отправить сразу: с текстом из поля ввода, а если оно пустое — рассказчик продолжит сам', 'ku-dir-btn ku-dir-kick'),
-      chipButton('С моим постом', 'dir-frame', { now: false }, 'Уйдёт вместе с твоим следующим постом (Enter в поле)'),
+      chipButton('▶ Без моего поста', 'dir-silent', {}, 'Рассказчик пишет сейчас, в чат от твоего имени ничего не уходит; набранное в поле ввода остаётся. Пустой кадр — просто продолжить историю', 'ku-dir-btn ku-dir-kick'),
+      ...(story ? [] : [chipButton('▶ Сейчас', 'dir-frame', { now: true }, 'Отправить сразу: с текстом из поля ввода, а если оно пустое — рассказчик продолжит сам', 'ku-dir-btn')]),
+      chipButton('С моим постом', 'dir-frame', { now: false }, 'Уйдёт вместе с твоим следующим постом'),
+      ...(story ? [] : [chipButton('🚩 Квестом', 'dir-quest-new', { push: 'yes' }, 'Событие сразу квестом: откроет окно квеста с шагами, участниками и наградой; после сохранения первый шаг уйдёт со следующим ответом')]),
     );
     card.append(go);
     if (planning) {
@@ -706,6 +1065,111 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       }
     }
     return card;
+  }
+
+  /** Where everyone is and what the absent are busy with, as the chronicler last wrote it. */
+  function whereaboutsCard(view) {
+    const parts = [['📍 Кто где', view.positions ?? []], ['🚪 За кадром', view.offstage ?? []]].filter(([, lines]) => lines.length);
+    return parts.map(([title, lines]) => {
+      const card = node('div', 'ku-dir-card ku-dir-where');
+      card.append(node('div', 'ku-dir-card-head', title));
+      for (const line of lines) {
+        const row = node('div', 'ku-dir-whereline');
+        row.append(node('b', null, line.name), node('span', null, ` — ${line.text}`));
+        card.append(row);
+      }
+      return card;
+    });
+  }
+
+  /** «Дневник»: what each of them was thinking, post by post. Only she reads it all. */
+  function diaryCard(view) {
+    const people = view.diary ?? [];
+    if (!people.length) {
+      const empty = node('div', 'ku-dir-card');
+      empty.append(node('span', 'ku-dir-caption', 'Пусто. Мысли героев появляются вместе с новыми ответами: летописец записывает их, когда разбирает пост.'));
+      return [empty];
+    }
+    return people.map(person => {
+      const card = node('div', 'ku-dir-card ku-dir-thoughts');
+      card.append(node('div', 'ku-dir-card-head', person.name));
+      const [now, ...past] = person.pages;
+      card.append(node('div', 'ku-dir-moment-text', now.text));
+      if (!now.latest) card.append(node('div', 'ku-dir-notemeta', `это ещё из поста №${now.index}`));
+      if (past.length) {
+        const open = diaryOpen.has(person.entityId);
+        card.append(chipButton(`${open ? '▾' : '▸'} Раньше · ${past.length}`, 'dir-diary-open', { entityId: person.entityId }, 'О чём этот человек думал в прошлых постах', 'ku-dir-btn ku-dir-fold'));
+        if (open) {
+          for (const page of past) {
+            const row = node('div', 'ku-dir-moment');
+            row.append(node('div', 'ku-dir-notemeta', `пост №${page.index}`), node('div', 'ku-dir-moment-text', page.text));
+            card.append(row);
+          }
+        }
+      }
+      return card;
+    });
+  }
+
+  /** Under the last reply: how long it took, and what the chronicler changed, each line with a way back. */
+  function renderTurn(view) {
+    for (const old of document.querySelectorAll(`#chat .${TURN_CLASS}`)) old.remove();
+    const turn = view.turn;
+    if (view.chips === false || !turn) return;
+    const block = document.querySelector(`#chat .mes[mesid="${turn.messageIndex}"] .mes_block`);
+    if (!block) return;
+    const box = node('div', TURN_CLASS);
+    if (turn.speed) {
+      box.append(node('div', 'ku-turn-speed', turn.speed.text));
+      if (turn.speed.warn) box.append(node('div', 'ku-turn-warn', `⚠ ${turn.speed.warn}`));
+    }
+    if (turn.changes.length) {
+      const fold = node('details', 'ku-turn-changes');
+      fold.open = changesOpen.has(turn.messageIndex);
+      fold.addEventListener('toggle', () => { if (fold.open) changesOpen.add(turn.messageIndex); else changesOpen.delete(turn.messageIndex); });
+      fold.append(node('summary', null, `Что изменилось за ход · ${turn.changes.length}`));
+      for (const change of turn.changes) {
+        const row = node('div', 'ku-turn-row');
+        row.append(node('span', null, change.text), actionButton('Отменить', 'turn-undo', { messageIndex: turn.messageIndex, eventId: change.id }, 'Убрать только это изменение'));
+        fold.append(row);
+      }
+      box.append(fold);
+    }
+    if (turn.canSwipe) box.append(wishFold(turn.messageIndex));
+    if (turn.idea) {
+      const idea = node('div', 'ku-turn-idea');
+      const data = { messageIndex: turn.messageIndex };
+      idea.append(node('span', null, `💡 ${turn.idea.name}${turn.idea.away ? ' (не на сцене)' : ''}: «${turn.idea.about}»`));
+      const actions = node('div', 'ku-leak-actions');
+      actions.append(
+        actionButton('Ввести в сцену', 'idea-take', data, 'Со следующим ответом герой сам это поднимет'),
+        actionButton('Другое', 'idea-other', data, 'Показать другую задумку'),
+        actionButton('Не сейчас', 'idea-drop', data, 'Убрать'),
+      );
+      idea.append(actions);
+      box.append(idea);
+    }
+    if (box.childElementCount) block.append(box);
+  }
+
+  /** «Свайп с пожеланием»: folded; one press redoes the reply with that wish, for that swipe only. */
+  function wishFold(messageIndex) {
+    const fold = node('details', 'ku-turn-wish');
+    fold.open = wishBox.open;
+    fold.addEventListener('toggle', () => { wishBox.open = fold.open; });
+    fold.append(node('summary', null, '↻ Свайп с пожеланием'));
+    const row = node('div', 'ku-leak-actions');
+    for (const wish of SWIPE_WISHES) row.append(actionButton(wish.label, 'wish-send', { messageIndex, wish: wish.id }, 'Перегенерировать ответ с этим пожеланием'));
+    const own = node('div', 'ku-turn-row');
+    const field = node('input', 'text_pole ku-turn-input');
+    field.type = 'text';
+    field.placeholder = 'своё: пусть Ран не уступает…';
+    field.value = wishBox.text;
+    field.addEventListener('input', () => { wishBox.text = field.value; });
+    field.addEventListener('keydown', event => { if (event.key === 'Enter' && field.value.trim()) { event.preventDefault(); onWish?.({ messageIndex, wish: field.value.trim() }); } });
+    own.append(field, actionButton('↻', 'wish-own', { messageIndex }, 'Перегенерировать с этим пожеланием'));
+    fold.append(row, own);
+    return fold;
   }
 
   function noteMenu(director) {
@@ -809,6 +1273,46 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
   }
 
   /** The dice window's content: the ladder of the scene, the roll, the groups with their chips. */
+  /** «Секреты» of the drawer: what waits for an answer, every secret with who knows it, one tap to change. */
+  function secretsCard(view) {
+    const card = node('div', 'ku-dir-card ku-dir-secrets');
+    for (const item of view.reveals ?? []) {
+      const row = node('div', 'ku-dir-secret waiting');
+      row.append(node('span', null, `${item.name} узнаёт: ${item.eventText}`));
+      const buttons = node('div', 'ku-dir-row');
+      const data = { messageIndex: item.messageIndex, entityId: item.entityId, eventId: item.eventId };
+      buttons.append(chipButton('Отметить', 'reveal-confirm', data, 'Записать, что он теперь знает', 'ku-dir-btn on'), chipButton('Нет', 'reveal-dismiss', data, 'Не знает'));
+      row.append(buttons);
+      card.append(row);
+    }
+    const list = view.secretList ?? [];
+    if (!list.length) card.append(node('span', 'ku-dir-caption', 'Секретов пока нет. Их приносят раздел энциклопедии с правилом «Секрет», выделенный в чате текст и подсказки летописца.'));
+    for (const secret of list) {
+      const row = node('div', `ku-dir-secret${secret.off ? ' off' : ''}`);
+      const ids = secret.kind === 'enc' ? { kind: 'enc', entryId: secret.entryId, sectionId: secret.sectionId } : { kind: 'chat', eventId: secret.eventId };
+      row.append(node('b', null, secret.title), node('span', 'ku-dir-caption', secret.status));
+      const people = node('div', 'ku-dir-row ku-dir-knowers');
+      for (const person of secret.people) {
+        const chip = chipButton(`${person.on ? '✓ ' : ''}${person.name}`, 'dir-secret', { op: 'know', ...ids, entityId: person.id ?? '', name: person.name, on: String(!person.on) }, person.on ? `${person.name} знает — убрать` : `${person.name} не знает — отметить, что знает`, `ku-chip${person.on ? ' on' : ''}`);
+        chip.setAttribute('aria-pressed', String(Boolean(person.on)));
+        people.append(chip);
+      }
+      row.append(people);
+      if (secret.text) {
+        const more = node('details', 'ku-dir-secret-text');
+        const key = secret.eventId || `${secret.entryId}:${secret.sectionId}`;
+        more.open = ui.secretOpen === key;
+        more.addEventListener('toggle', () => { if (more.open) ui.secretOpen = key; else if (ui.secretOpen === key) ui.secretOpen = ''; });
+        more.append(node('summary', null, 'Текст секрета'), node('div', null, secret.text));
+        row.append(more);
+      }
+      if (secret.kind !== 'enc') row.append(chipButton(secret.off ? 'Включить' : 'Выключить', 'dir-secret', { op: 'switch', ...ids, on: String(Boolean(secret.off)) }, secret.off ? 'Модель снова получает этот секрет' : 'Модель перестанет получать этот секрет', 'ku-dir-btn'));
+      card.append(row);
+    }
+    card.append(chipButton('Все настройки секретов', 'studio', { tab: 'secrets' }, 'Большое окно: условие раскрытия, новый секрет, другие имена', 'ku-dir-btn'));
+    return card;
+  }
+
   function diceCard(view) {
     const dice = view.dice ?? { groups: [], picks: [], locked: [], sent: false };
     const card = node('div', 'ku-dir-card ku-dir-dice');
@@ -943,14 +1447,14 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       if (last.cardsLimit) {
         const lost = (last.cardsLimit.parts ?? []).map(part => `${part.name}: ${part.title} (${part.size} зн.)`).join('; ');
         const tag = node('span', 'ku-ss-tag', `⚠ карточки упёрлись в лимит: занято ${last.cardsLimit.used} из ${last.cardsLimit.limit} зн.${lost ? `, не влезло: ${lost}` : `, не всё ушло у ${last.cardsLimit.names.join(', ')}`}. Лимит: Настройки → Знания и сцена → Карточки`);
-        tag.setAttribute('title', 'Поднять можно в «Настройки → Знания и сцена → Карточки → Объём карточек» (до 60000)');
+        tag.setAttribute('title', 'Поднять можно в «Настройки → Знания и сцена → Карточки → Объём карточек» (до 200000)');
         lib.append(tag);
         any = true;
       }
       if (last.cardsOff) { lib.append(node('span', 'ku-ss-none', '📇 карточки выключены в настройках')); any = true; }
       for (const miss of last.noCard ?? []) {
         const tag = node('span', 'ku-ss-none', miss.inLibrary ? `📇 ${miss.name}: карточка есть, но не подключена к нему` : `📇 ${miss.name}: карточки нет`);
-        tag.setAttribute('title', miss.inLibrary ? 'Мир → Карточки: включите переключатель на карточке, и она привяжется к этому персонажу чата' : 'В библиотеке нет карточки с таким именем или прозвищем');
+        tag.setAttribute('title', miss.inLibrary ? 'Библиотека персонажей: включите переключатель на карточке, и она привяжется к этому персонажу чата' : 'В библиотеке нет карточки с таким именем или прозвищем');
         lib.append(tag);
         any = true;
       }
@@ -970,55 +1474,76 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
 
   /** The drawer: a slim bar when closed; opened, it stays until its arrow is clicked. */
   function renderChips(view) {
-    let bar = document.getElementById(CHIPS_ID);
     const show = view.chips && view.chatId !== '' && (view.cast.length || view.director?.others?.length);
     if (!show) {
-      bar?.remove();
+      document.getElementById(CHIPS_ID)?.remove();
+      document.getElementById(TECH_ID)?.remove();
       document.documentElement.style.removeProperty('--ku-rail-left');
       document.documentElement.style.removeProperty('--ku-rail-right');
       return;
     }
+    // Other pieces keep clear of the rails (they read these two lengths); a rolled up drawer takes no room.
+    document.documentElement.style.setProperty('--ku-rail-left', view.director?.hidden ? '0px' : '78px');
+    document.documentElement.style.setProperty('--ku-rail-right', view.director?.techHidden ? '0px' : '78px');
+    castIcons = view.castLook === 'icons';
+    renderDrawer(view, 'left');
+    renderDrawer(view, 'tech');
+  }
+
+  function renderDrawer(view, side) {
+    const tech = side === 'tech';
+    const barId = tech ? TECH_ID : CHIPS_ID;
+    let bar = document.getElementById(barId);
     if (!bar) {
-      bar = node('div', 'ku-director ku-side');
-      bar.id = CHIPS_ID;
+      bar = node('div', `ku-director ku-side${tech ? ' ku-tech ku-side-right' : ''}`);
+      bar.id = barId;
       bar.setAttribute('role', 'region');
-      bar.setAttribute('aria-label', 'Сцена и режиссура');
+      bar.setAttribute('aria-label', tech ? 'Время, календарь, погода и настройки ответа' : 'Сцена и режиссура');
       const panel = node('div', 'ku-panel');
       const headElement = node('div', 'ku-dir-head');
       const body = node('div', 'ku-dir-body');
       body.append(node('div', 'ku-dir-inner'));
       panel.append(headElement, body);
-      // One column of tabs beside the panel (all the tiles, in groups); under the tiles the little buttons of Закулисье (the sound, «пнуть») live in .pud-sidebar.
+      // One column of tabs beside the panel; under the tiles the little buttons of Закулисье (the sound, «пнуть») live in .pud-sidebar.
       const column = node('div', 'ku-rail2');
-      column.append(node('div', 'ku-rail'), node('div', 'pud-sidebar'));
+      // at the foot of the column: the arrow that rolls the whole drawer up, and brings it back
+      column.append(node('div', 'ku-rail'), node('div', 'pud-sidebar'), chipButton('▴', 'dir-roll', { side, rolled: 'true' }, '', 'ku-roll'));
       bar.append(column, panel);
       bar.addEventListener('input', onInput);
       bar.addEventListener('keydown', onKey);
+      bar.addEventListener('change', onChange);
       document.body.append(bar);
     }
     const director = { cues: [], others: [], favorites: [], silenceAfter: 0, ...(view.director ?? {}) };
-    const open = Boolean(director.open);
-    bar.classList.toggle('open', open);
-    // The side of the rail; the docked panels of the Studio keep clear of it (they read these two lengths).
-    const right = view.railSide === 'right';
-    castIcons = view.castLook === 'icons';
-    bar.classList.toggle('ku-side-right', right);
-    document.documentElement.style.setProperty('--ku-rail-left', right ? '0px' : '78px');
-    document.documentElement.style.setProperty('--ku-rail-right', right ? '78px' : '0px');
+    const open = Boolean(tech ? director.techOpen : director.open);
+    const rolled = Boolean(tech ? director.techHidden : director.hidden);
+    bar.classList.toggle('open', open && !rolled);
+    bar.classList.toggle('ku-rolled', rolled);
+    const handle = bar.querySelector('.ku-roll');
+    handle.textContent = rolled ? '▾' : '▴';
+    handle.dataset.rolled = String(!rolled);
+    handle.title = rolled ? (tech ? 'Показать правую шторку' : 'Показать левую шторку') : 'Спрятать шторку наверх';
+    handle.setAttribute('aria-label', handle.title);
+    handle.setAttribute('aria-expanded', String(!rolled));
     const focused = document.activeElement?.dataset?.kuField ?? '';
     const caret = focused ? document.activeElement.selectionStart : null;
+    // Read before anything is rebuilt: the same page drawn again stays where it was scrolled to.
+    const scroller = bar.querySelector('.ku-dir-inner');
+    const scrolled = { page: scroller.dataset.kuPage ?? '', top: scroller.scrollTop };
 
     const headElement = bar.querySelector('.ku-dir-head');
-    const places = [
-      ...(view.time ? [pill(view.time, 'Время сцены — открыть пульт')] : []),
-      ...(view.location ? [pill(`📍 ${view.location}`, 'Место сцены — открыть пульт')] : []),
+    // the short summary stands over the scene drawer only
+    const places = tech ? [] : [
+      ...(view.time ? [chipButton(view.time, 'dir-pane', { pane: 'time' }, 'Время сцены — открыть', 'ku-chips-place')] : []),
+      ...(view.location ? [wherePill(view.location)] : []),
       ...(view.weather?.badge ? [pill(view.weather.badge, 'Погода — открыть страницу «Погода»', 'weather')] : []),
       ...(view.sceneMode && view.sceneMode !== 'calm' ? [pill(`${MODE_MARK[view.sceneMode] ?? ''} ${MODE_LABEL[view.sceneMode] ?? view.sceneMode}`, 'Тип сцены: от него зависит, какие разделы анкет уходят модели')] : []),
-      ...(view.secrets ? [pill(`🔒 ${view.secrets}${view.waitingReveals ? ` · ждут ${view.waitingReveals}` : ''}`, 'Секреты — кто что знает', 'secrets')] : []),
+      ...(view.secrets ? [chipButton(`🔒 ${view.secrets}${view.waitingReveals ? ` · ждут ${view.waitingReveals}` : ''}`, 'dir-pane', { pane: 'secrets' }, 'Секреты — кто что знает', 'ku-chips-place')] : []),
     ];
     const cast = [...view.cast].sort((left, right) => Number(right.present) - Number(left.present));
     const inner = bar.querySelector('.ku-dir-inner');
     const stage = node('div', `ku-dir-row ku-dir-cast${castIcons ? ' icons' : ''}`);
+    if (view.sceneBusy) stage.append(node('span', 'ku-dir-caption ku-dir-busy', '⏳ сцена обновляется'));
     stage.append(node('span', 'ku-dir-caption', 'На сцене:'));
     const here = cast.filter(item => item.present);
     if (!here.length) stage.append(node('span', 'ku-dir-caption', 'никого'));
@@ -1028,32 +1553,30 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       stage.append(node('span', 'ku-dir-caption ku-dir-gap', 'Рядом:'));
       for (const person of nearby) stage.append(personChip(person, director));
     }
+    if (view.companions?.length) {
+      stage.append(node('span', 'ku-dir-caption ku-dir-gap', 'Компаньоны:'));
+      for (const pet of view.companions) stage.append(companionChip(pet));
+    }
     stage.append(chipButton(castIcons ? '☰' : '▦', 'dir-castlook', {}, castIcons ? 'Показывать героев на сцене списком с именами' : 'Показывать героев на сцене одними иконками (имя видно, если навести)', 'ku-dir-btn ku-dir-castlook'));
     stage.append(chipButton('+ Позвать', 'dir-pane', { pane: 'others' }, 'Позвать того, кого сейчас нет', `ku-dir-btn ku-dir-add${ui.pane === 'others' ? ' on' : ''}`));
-    const LEGACY_PANE = { time: 'who', mode: 'who', heat: 'who', dice: 'who', weather: 'calendar', event: 'scene' };
+    const LEGACY_PANE = { mode: 'who', heat: 'who', event: 'scene', calendar: 'time' };
     const hiddenTiles = new Set(view.drawerHidden ?? []);
-    const wanted = LEGACY_PANE[ui.pane] ?? (ui.pane || 'who');
+    const home = tech ? 'time' : 'who';
+    const asked = tech ? ui.techPane : ui.pane;
+    const wanted = LEGACY_PANE[asked] ?? (asked || home);
+    // the dice has its button only while the scene is intimate (or a stage of it is still marked)
+    const diceNow = view.sceneMode === 'intim' || Boolean(view.dice?.stage?.id);
+    const gone = hiddenTiles.has(TILE_OF_PANE[wanted] ?? wanted) || (wanted === 'dice' && !diceNow) || (wanted === 'cycle' && !view.cycle);
     // a switched-off page is not shown, even when it was the open one
-    const pane = hiddenTiles.has(TILE_OF_PANE[wanted] ?? wanted) ? 'who' : wanted;
+    const pane = gone ? home : wanted;
     const mode = view.sceneMode || 'calm';
     const kindInfo = view.weather ? WEATHER_KINDS[view.weather.kind] : null;
-    const tile = (icon, name, value, action, data, { on = false, kick = false, title = '' } = {}) => {
+    const tile = (icon, name, value, action, data, { on = false, kick = false, title = '', slot = '' } = {}) => {
       const button = chipButton('', action, data, title, `ku-tile${on ? ' on' : ''}${kick ? ' kick' : ''}`);
-      button.append(node('span', 'ku-tile-ico', icon), node('span', 'ku-tile-name', name), node('span', 'ku-tile-val', value));
+      button.append(tileGlyph('ku-tile-ico', slot, icon), node('span', 'ku-tile-name', name), node('span', 'ku-tile-val', value));
       if (action === 'dir-pane') button.setAttribute('aria-pressed', String(on));
       return button;
     };
-    // Secrets: a thin strip that opens their page (time and place are in «Сцена»; the «Место» button is gone).
-    const strip = (icon, value, action, data, { on = false, title = '' } = {}) => {
-      const button = chipButton('', action, data, title, `ku-strip${on ? ' on' : ''}`);
-      button.append(node('span', 'ku-strip-ico', icon), node('span', 'ku-strip-val', value));
-      if (action === 'dir-pane') button.setAttribute('aria-pressed', String(on));
-      return button;
-    };
-    const stack = node('div', 'ku-tile-stack');
-    stack.append(
-      ...(view.secrets ? [strip('🔒', `${view.secrets}${view.waitingReveals ? ` · ждут ${view.waitingReveals}` : ''}`, 'studio', { tab: 'secrets' }, { title: 'Секреты: кто что знает' })] : []),
-    );
     // The tiles that hold tabs: one button for several pages (the pages that exist now), it opens the tab used last.
     const setupProgressText = () => (view.setup && view.setup.total ? `${view.setup.done}/${view.setup.total}` : '');
     const hasPage = id => id === 'note' || extraPanes.has(id);
@@ -1063,23 +1586,43 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       const ids = Object.keys(group.members).filter(hasPage);
       if (!ids.length) return [];
       const current = ids.includes(pane) ? pane : (ids.includes(ui.groupTab?.[group.id]) ? ui.groupTab[group.id] : ids[0]);
-      const button = tile(group.icon, group.name, '', 'dir-pane', { pane: current }, { on: ids.includes(pane), title: group.title });
+      const button = tile(group.icon, group.name, '', 'dir-pane', { pane: current }, { on: ids.includes(pane), title: group.title, slot: `tile-${group.id}` });
       button.dataset.members = ids.join(' ');
       return [button];
     });
+    const extraTile = id => {
+      const item = extraPanes.get(id);
+      return item ? [tile(item.icon, item.name, (() => { try { return item.value?.() ?? ''; } catch { return ''; } })(), 'dir-pane', { pane: id }, { on: pane === id, title: item.title, slot: `tile-${id}` })] : [];
+    };
+    const group = id => groupTiles().filter(button => button.dataset.members.split(' ').some(member => PANE_GROUPS.find(item => item.id === id).members[member]));
+    // the pages of other modules that have no set place stand after «Связи»
+    const placed = new Set(['places', 'journey', 'threads', 'rumors', 'records', 'chronicle', ...groupedIds]);
     const grid = node('div', 'ku-dir-grid');
-    grid.append(
-      tile('👥', 'Сцена', here.length ? `${here.length} на сцене` : 'никого', 'dir-pane', { pane: 'who' }, { on: pane === 'who' || Boolean(ui.selected), title: 'Сцена: кто на месте, время, тип сцены и накал' }),
-      tile('🎬', 'Новый кадр', 'дальше', 'dir-pane', { pane: 'scene' }, { on: pane === 'scene', title: 'Что происходит дальше: новая сцена или событие, сразу или по плану' }),
-      ...(view.secrets ? [stack] : []),
-      tile(kindInfo ? kindInfo.icon : '📅', 'Календарь / погода', kindInfo ? `${view.weather.temp != null ? `${view.weather.temp}° ` : ''}${kindInfo.label.toLowerCase()}` : (view.calendar?.next?.[0] ? view.calendar.next[0].when : (view.calendar ? 'пусто' : 'не задан')), 'dir-pane', { pane: 'calendar' }, { on: pane === 'calendar', title: 'Календарь, ближайшие события и погода' }),
-      tile('📤', 'Что уходит', 'модели', 'dir-pane', { pane: 'sent' }, { on: pane === 'sent', title: 'Что уйдёт модели с твоим следующим постом, что ушло в последний запрос и какие карточки из библиотеки' }),
-      tile('🧭', 'Квесты', view.quests?.length ? `${view.quests.length} идут` : 'нет', 'dir-pane', { pane: 'quests' }, { on: pane === 'quests', title: 'Квесты: отметить шаг, ввести его в сюжет' }),
-      tile('🎵', 'Медиа', view.songs?.playing?.length ? `▶ ${view.songs.playing.length}` : view.songs?.found?.some(item => !item.muted) ? 'слышно' : 'тихо', 'dir-pane', { pane: 'songs' }, { on: pane === 'songs', title: 'Песни: что звучит, кто поёт, какая узнана в постах' }),
-      ...groupTiles(),
-      ...[...extraPanes.values()].filter(item => !groupedIds.has(item.id)).map(item => tile(item.icon, item.name, '', 'dir-pane', { pane: item.id }, { on: pane === item.id, title: item.title })),
-      tile('📋', 'Настройка', setupProgressText(), 'dir-pane', { pane: 'setup' }, { on: pane === 'setup', title: 'Настройка чата: что уже сделано и что осталось' }),
-      tile('▶', 'Пнуть', 'сейчас', 'dir-kick', {}, { kick: true, title: director.canKick ? 'Отправить: с твоим текстом из поля, а если оно пустое — без поста' : 'Сейчас идёт генерация' }),
+    if (!tech) grid.append(
+      tile('👥', 'Сцена', `${view.sceneBusy ? '⏳ ' : ''}${here.length ? `${here.length} на сцене` : 'никого'}`, 'dir-pane', { pane: 'who' }, { on: pane === 'who' || Boolean(ui.selected), title: 'Сцена: кто на месте, время, тип сцены и накал', slot: 'tile-who' }),
+      ...(diceNow ? [tile('🎲', 'Кубик', '', 'dir-pane', { pane: 'dice' }, { on: pane === 'dice', title: 'Кубик близости', slot: 'tile-dice' })] : []),
+      tile('🎬', 'Новый кадр', 'дальше', 'dir-pane', { pane: 'scene' }, { on: pane === 'scene', title: 'Что происходит дальше: новая сцена или событие, сразу или по плану', slot: 'tile-scene' }),
+      tile('🎵', 'Медиа', view.songs?.playing?.length ? `▶ ${view.songs.playing.length}` : view.songs?.found?.some(item => !item.muted) ? 'слышно' : 'тихо', 'dir-pane', { pane: 'songs' }, { on: pane === 'songs', title: 'Песни: что звучит, кто поёт, какая узнана в постах', slot: 'tile-songs' }),
+      tile('📔', 'Дневник', view.diary?.length ? `${view.diary.length} думают` : 'пусто', 'dir-pane', { pane: 'diary' }, { on: pane === 'diary', title: 'Дневник: о чём каждый думал после каждого поста', slot: 'tile-diary' }),
+      ...group('wardrobe'),
+      ...['journey', 'threads'].flatMap(extraTile),
+      ...group('feelings'),
+      ...extraTile('records'),
+      ...extraTile('rumors'),
+      ...[...extraPanes.keys()].filter(id => !placed.has(id)).flatMap(extraTile),
+      tile('▶', 'Пнуть', 'сейчас', 'dir-kick', {}, { kick: true, title: director.canKick ? 'Отправить: с твоим текстом из поля, а если оно пустое — без поста' : 'Сейчас идёт генерация', slot: 'tile-kick' }),
+    );
+    else grid.append(
+      tile('📋', 'Настройка', setupProgressText(), 'dir-pane', { pane: 'setup' }, { on: pane === 'setup', title: 'Настройка чата: что уже сделано и что осталось', slot: 'tile-setup' }),
+      tile('🕐', 'Время', view.clock?.time || '', 'dir-pane', { pane: 'time' }, { on: pane === 'time', title: 'Время и календарь: часы, дата, события', slot: 'tile-time' }),
+      ...(view.cycle ? [tile('🌸', 'Женский', '', 'dir-pane', { pane: 'cycle' }, { on: pane === 'cycle', title: 'Женский календарь', slot: 'tile-cycle' })] : []),
+      tile(kindInfo ? kindInfo.icon : '🌤', 'Погода', kindInfo ? `${view.weather.temp != null ? `${view.weather.temp}° ` : ''}${kindInfo.label.toLowerCase()}` : '', 'dir-pane', { pane: 'weather' }, { on: pane === 'weather', title: 'Погода: посмотреть и задать', slot: 'tile-weather' }),
+      ...extraTile('places'),
+      tile('🚩', 'Квесты', view.quests?.length ? `${view.quests.length} идут` : 'нет', 'dir-pane', { pane: 'quests' }, { on: pane === 'quests', title: 'Квесты: отметить шаг, ввести его в сюжет', slot: 'tile-quests' }),
+      tile('🔒', 'Секреты', `${view.secrets || 0}${view.waitingReveals ? ` · ждут ${view.waitingReveals}` : ''}`, 'dir-pane', { pane: 'secrets' }, { on: pane === 'secrets', title: 'Секреты: кто что знает', slot: 'tile-secrets' }),
+      ...extraTile('chronicle'),
+      ...group('narrator'),
+      tile('📤', 'Что уходит', 'модели', 'dir-pane', { pane: 'sent' }, { on: pane === 'sent', title: 'Что уйдёт модели с твоим следующим постом, что ушло в последний запрос и какие карточки из библиотеки', slot: 'tile-sent' }),
     );
     const modeCard = () => {
       const card = node('div', 'ku-dir-card ku-dir-mode');
@@ -1119,16 +1662,29 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     };
     const questsCard = () => {
       const card = node('div', 'ku-dir-card ku-dir-quests');
-      card.append(node('div', 'ku-dir-card-head', '🧭 Квесты'));
-      if (!view.quests?.length) card.append(node('span', 'ku-dir-caption', 'Сейчас ничего не идёт. Квесты добавляются на странице «Мир → Квесты».'));
+      card.append(node('div', 'ku-dir-card-head', '🚩 Квесты'));
+      if (!view.quests?.length) card.append(node('span', 'ku-dir-caption', 'Сейчас ничего не идёт.'));
+      card.append(chipButton('＋ Квест пинком', 'dir-quest-new', { push: 'yes' }, 'Откроет окно квеста: шаги, участники, награда. После сохранения первый шаг уйдёт со следующим ответом', 'ku-dir-btn'));
       for (const quest of view.quests ?? []) {
         const row = node('div', 'ku-dir-quest');
         const title = node('div', 'ku-dir-quest-title');
         title.append(node('b', null, `${quest.secret ? '🔒 ' : ''}${quest.name}`), node('span', 'ku-dir-caption', [quest.progress, quest.due].filter(Boolean).join(' · ')));
         row.append(title);
-        if (quest.step) row.append(node('span', 'ku-dir-quest-step', quest.step));
+        // every step with its box, ticked and unticked right here; the one the story is at is marked
+        const steps = node('div', 'ku-dir-quest-steps');
+        for (const step of quest.steps ?? []) {
+          const line = chipButton('', 'dir-quest-step', { questId: quest.id, stepId: step.id, done: String(!step.done) }, step.done ? 'Снять отметку' : 'Отметить шаг сделанным', `ku-dir-quest-line${step.done ? ' done' : ''}${step.id === quest.stepId ? ' now' : ''}`);
+          line.setAttribute('role', 'checkbox');
+          line.setAttribute('aria-checked', String(Boolean(step.done)));
+          const mark = node('span', 'ku-dir-quest-box', step.done ? '☑' : '☐');
+          mark.setAttribute('aria-hidden', 'true');
+          line.append(mark, node('span', 'ku-dir-quest-step', step.text));
+          steps.append(line);
+        }
+        if (steps.children.length) row.append(steps);
+        else row.append(node('span', 'ku-dir-caption', 'Шагов у квеста нет.'));
+        if (steps.children.length && !quest.stepId) row.append(node('span', 'ku-dir-caption', 'Все шаги отмечены: закрыть квест можно кнопкой «Открыть».'));
         const buttons = node('div', 'ku-dir-row');
-        if (quest.stepId) buttons.append(chipButton('☑ Шаг выполнен', 'dir-quest-step', { questId: quest.id, stepId: quest.stepId }, 'Отметить текущий шаг сделанным', 'ku-dir-btn'));
         buttons.append(
           chipButton('▶ Ввести сейчас', 'dir-quest-push', { questId: quest.id }, 'Следующий ответ подаст этот шаг через сюжет', `ku-dir-btn${quest.pushed ? ' on' : ''}`),
           chipButton('Открыть', 'studio', { tab: 'quests' }, 'Страница квестов: закрыть, править, награда'),
@@ -1139,58 +1695,192 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       return card;
     };
     /** The calendar at a glance: a small month, the next events; the big window is for editing. */
-    const calendarCard = () => {
-      const card = node('div', 'ku-dir-card ku-dir-calendar');
-      card.append(node('div', 'ku-dir-card-head', '📅 Календарь'));
-      const data = view.calendar;
-      if (!data) {
-        card.append(node('span', 'ku-dir-caption', 'Дата истории не задана: поставьте её в окне «Календарь».'), chipButton('Открыть календарь', 'studio', { tab: 'calendar' }, 'Окно календаря', 'ku-dir-btn'));
-        return card;
+    /** «Женский календарь» of the persona: the cycle like in a phone, the acts marked by hand, the tests. Hidden results are not shown. */
+    const cycleCard = () => {
+      const data = view.cycle;
+      const fold = node('details', 'ku-dir-card ku-cycle');
+      fold.open = Boolean(ui.cycleOpen);
+      fold.addEventListener('toggle', () => { ui.cycleOpen = fold.open; });
+      fold.append(node('summary', 'ku-dir-card-head', data.on && data.day ? `🌸 ${data.label} · день ${data.day} из ${data.length}` : '🌸 Женский календарь'));
+      const act = (label, op, title, extra = {}, className = 'ku-dir-btn') => chipButton(label, 'dir-cycle', { op, ...extra }, title, className);
+      const line = (...children) => { const row = node('div', 'ku-dir-row'); row.append(...children); return row; };
+      const caption = text => node('span', 'ku-dir-caption', text);
+      const number = (name, label, value, [min, max]) => {
+        const input = node('input', 'text_pole ku-dir-input ku-dir-every');
+        input.type = 'number';
+        input.min = String(min);
+        input.max = String(max);
+        input.value = String(value);
+        input.dataset.kuField = `cycle-${name}`;
+        input.setAttribute('aria-label', label);
+        // a row of its own: the word on the left, the whole number on the right
+        const field = node('label', 'ku-cycle-field');
+        field.append(caption(label), input);
+        return field;
+      };
+      if (!(data.today > 0)) {
+        fold.append(caption('Календарь живёт по дням истории: задайте день на вкладке «Сцена» → «Время сцены».'));
+        return fold;
       }
-      card.append(node('span', 'ku-dir-caption', `${data.month.title}${data.today ? ` · сегодня ${data.today}` : ''}`));
-      const grid = node('div', 'ku-cal-mini');
-      grid.style.gridTemplateColumns = `repeat(${data.month.weekdays.length}, minmax(0, 1fr))`;
-      for (const label of data.month.weekdays) grid.append(node('span', 'ku-cal-mini-head', label));
-      for (const cell of data.month.cells) {
-        if (!cell.iso) { grid.append(node('span', 'ku-cal-mini-cell other', '')); continue; }
-        const item = chipButton(String(cell.day), 'dir-cal-day', { iso: cell.iso }, cell.count ? `Событий: ${cell.count}` : 'Открыть день', `ku-cal-mini-cell${cell.other ? ' other' : ''}${cell.today ? ' today' : ''}${cell.count ? ' has' : ''}${ui.calDay === cell.iso ? ' on' : ''}`);
-        grid.append(item);
+      if (!data.on) {
+        fold.append(caption(`Цикл персоны (${data.name}) по дням истории, отметки о близости, тесты. Пока выключен: модели ничего не уходит.`), line(act('Начать вести', 'on', 'Включить календарь в этом чате', {}, 'ku-dir-btn ku-dir-kick')));
+        return fold;
       }
-      card.append(grid);
-      if (ui.calDay) {
-        const day = node('div', 'ku-cal-day');
-        day.append(node('b', null, ui.calDay.split('-').reverse().join('.')));
-        const events = data.month.days?.[ui.calDay] ?? [];
-        if (!events.length) day.append(node('span', 'ku-dir-caption', ' ничего не записано'));
-        for (const event of events) {
-          const row = node('div', 'ku-dir-row');
-          row.append(node('span', null, `${event.time ? `${event.time} ` : ''}${event.title}`), node('span', 'ku-dir-caption', event.kind ? ` · ${KIND_LABELS[event.kind] ?? ''}` : ''));
-          if (event.fromQuest) row.append(chipButton('К квестам', 'studio', { tab: 'quests' }, 'Срок записан у квеста', 'ku-dir-btn'));
-          else row.append(chipButton('✎', 'dir-cal-edit', { id: event.id }, 'Изменить', 'ku-dir-btn'), chipButton('×', 'dir-cal-del', { id: event.id }, 'Удалить событие', 'ku-dir-btn'));
-          day.append(row);
+      const grid = node('div', 'ku-cycle-grid');
+      for (const cell of data.cells) {
+        const square = node('span', `ku-cycle-day ${data.pregnant || data.delay ? 'calm' : cell.phase}${cell.today ? ' today' : ''}`, String(cell.day));
+        square.title = `День ${cell.day}: ${CYCLE_PHASES[cell.phase].ru.toLowerCase()}${cell.today ? ' (сегодня)' : ''}`;
+        grid.append(square);
+      }
+      if (!data.pregnant && !data.delay) {
+        const legend = node('div', 'ku-dir-row ku-cycle-legend');
+        for (const [phase, label] of [['period', 'месячные'], ['fertile', 'фертильные'], ['ovulation', 'овуляция'], ['pms', 'ПМС']]) {
+          // the square and its word never part ways on a line break
+          const item = node('span', 'ku-cycle-key');
+          item.append(node('span', `ku-cycle-day ${phase}`, ' '), caption(label));
+          legend.append(item);
         }
-        const form = ui.calForm;
-        if (form) {
-          const field = (name, value, placeholder, type = 'text') => { const input = node('input', 'text_pole ku-dir-input'); input.type = type; input.value = value ?? ''; input.placeholder = placeholder; input.dataset.kuField = name; return input; };
-          const select = (name, options, value) => { const box = node('select', 'text_pole'); box.dataset.kuField = name; for (const [key, label] of options) { const option = node('option', null, label); option.value = String(key); option.selected = String(key) === String(value); box.append(option); } return box; };
-          const row = node('div', 'ku-dir-row');
-          row.append(
-            field('cal-title', form.title, 'Что случится'), field('cal-time', form.time, 'время', 'time'),
-            select('cal-kind', [['', 'Обычное'], ...Object.entries(KIND_LABELS)], form.kind ?? ''), select('cal-intensity', [[1, 'слабо'], [2, 'заметно'], [3, 'сильно']], form.intensity ?? 2),
-            chipButton(form.id ? 'Сохранить' : 'Добавить', 'dir-cal-save', {}, 'Записать событие', 'ku-dir-btn ku-sb-go'), chipButton('Отмена', 'dir-cal-cancel', {}, 'Закрыть форму', 'ku-dir-btn'),
-          );
-          day.append(row);
-        } else day.append(chipButton('+ Событие', 'dir-cal-new', {}, 'Добавить событие на этот день', 'ku-dir-btn'));
-        card.append(day);
+        if (data.monthOf) {
+          const month = data.monthOf(ui.cycleMonth || '');
+          if (month) fold.append(monthGrid(month, { which: 'cycleMonth', action: 'dir-cycle-date', selected: ui.cycleDate, mark: iso => { const found = data.phaseOn(iso); return found?.phase ? { className: `cyc-${found.phase}`, title: `${found.label}, день цикла ${found.number}` } : {}; } }), legend);
+          const picked = ui.cycleDate ? data.phaseOn(ui.cycleDate) : null;
+          if (picked) {
+            fold.append(caption(`${picked.date}: день цикла ${picked.number}${picked.label ? `, ${picked.label.toLowerCase()}` : ''}`));
+            if (picked.past) fold.append(line(act('Месячные начались в этот день', 'start-on', 'Пересчитать цикл от этой даты', { value: String(picked.day) })));
+          }
+          if (data.ahead?.length) {
+            const ahead = node('div', 'ku-dir-sub ku-cycle-ahead');
+            ahead.append(node('div', 'ku-dir-card-head', 'Что впереди'));
+            for (const item of data.ahead) {
+              const row = node('div', 'ku-dir-row');
+              row.append(node('span', `ku-cycle-dot ${item.phase}`), node('b', null, item.label), node('span', 'ku-dir-caption', `${item.now ? 'идёт: ' : ''}${item.from}${item.to ? ` — ${item.to}` : ''}`));
+              ahead.append(row);
+            }
+            fold.append(ahead);
+          }
+        } else fold.append(grid, legend, caption('Задайте дату истории на странице «Календарь», и дни цикла лягут на числа.'));
+      } else if (data.monthOf) fold.append(caption('Цикл остановлен: даты впереди не считаются.'));
+      if (data.signs) {
+        const seen = node('div', 'ku-dir-sub ku-cycle-signs');
+        seen.append(node('div', 'ku-dir-card-head', 'Что могут заметить сегодня'));
+        const chips = node('div', 'ku-dir-row');
+        for (const sign of data.signs) {
+          const chip = act(sign.ru, 'sign', sign.on ? 'Убрать этот признак' : 'Добавить этот признак', { id: sign.id }, `ku-chip${sign.on ? ' on' : ''}`);
+          chip.setAttribute('aria-pressed', String(sign.on));
+          chips.append(chip);
+        }
+        const own = textField('cycle-sign-text', data.signText ?? '', 'своё: прихрамывает, прячет руки…');
+        own.setAttribute('aria-label', 'Свой признак');
+        seen.append(chips, own, caption('Отмеченное получает модель: внимательный и близкий персонаж может это заметить. Подходящее ко дню цикла отмечается само.'));
+        fold.append(seen);
       }
-      if (!data.next.length) card.append(node('span', 'ku-dir-caption', 'Ближайшие две недели: ничего не запланировано.'));
-      for (const event of data.next) {
-        const row = node('div', 'ku-dir-cal-row');
-        row.append(node('b', null, event.when), node('span', null, ` ${event.title}`), ...(event.kind ? [node('span', 'ku-dir-caption', ` · ${event.kind}`)] : []));
-        card.append(row);
+      for (const item of data.infections) fold.append(line(node('span', 'ku-dir-tag', `🦠 Проявилось: ${item.name}`), act('Вылечено', 'cure', 'Убрать эту болезнь', { id: item.id })));
+
+      const partner = node('select', 'text_pole ku-dir-select');
+      partner.dataset.kuField = 'cycle-partner';
+      partner.setAttribute('aria-label', 'С кем');
+      for (const [value, label] of [['', 'С кем: не указано'], ...data.people.map(name => [name, name])]) {
+        const option = node('option', null, label);
+        option.value = value;
+        option.selected = value === (ui.cyclePartner ?? '');
+        partner.append(option);
       }
-      card.append(chipButton('Открыть календарь', 'studio', { tab: 'calendar' }, 'Окно календаря: править события, шаблоны, свой календарь', 'ku-dir-btn'));
-      return card;
+      const pair = (...children) => { const row = node('div', 'ku-cycle-pair'); row.append(...children); return row; };
+      const intimacy = node('div', 'ku-dir-sub ku-cycle-intimacy');
+      intimacy.append(node('div', 'ku-dir-card-head', 'Была близость'), partner,
+        pair(act('🛡 С защитой', 'act', 'Записать: без риска', { safe: 'true' }), act('⚠ Без защиты', 'act', 'Записать: расширение тайно бросит кубик на зачатие и болезни', { safe: 'false' })));
+      fold.append(intimacy);
+      if (data.acts.length) {
+        const list = node('div', 'ku-dir-row ku-dir-queue');
+        for (const item of data.acts) {
+          const tag = node('span', 'ku-dir-tag');
+          tag.append(node('span', null, `${item.safe ? '🛡' : '⚠'} ${item.ago === 0 ? 'сегодня' : `${item.ago} дн. назад`}${item.partner ? ` · ${item.partner}` : ''}`), chipButton('×', 'dir-cycle', { op: 'remove-act', id: item.id }, 'Отметка по ошибке: убрать вместе с тем, что выпало на кубике', 'ku-dir-fav-del'));
+          list.append(tag);
+        }
+        intimacy.append(list);
+      }
+      const checks = node('div', 'ku-dir-sub');
+      checks.append(node('div', 'ku-dir-card-head', 'Проверки'), pair(act('🧪 Тест на беременность', 'test', 'Видит беременность через 12 дней после акта'), act('🩸 Анализы', 'analysis', 'Видят заражение через 3 дня')));
+      fold.append(checks);
+      if (data.test) fold.append(caption(`Последний тест (${data.test.ago === 0 ? 'сегодня' : `${data.test.ago} дн. назад`}): ${data.test.positive ? 'две полоски' : 'отрицательный'}.`));
+      if (data.pregnant) fold.append(line(act('Беременность завершена', 'end-pregnancy', 'Роды или прерывание: цикл начнётся заново с сегодняшнего дня')));
+
+      const setup = node('details', 'ku-dir-more');
+      setup.open = Boolean(ui.cycleSetup);
+      setup.addEventListener('toggle', () => { ui.cycleSetup = setup.open; });
+      const send = act(`${data.send ? '✓ ' : ''}Говорить модели`, 'send', 'Модель получает день цикла и симптомы, а тайное с пометкой «никто в истории ещё не знает»', { send: String(!data.send) }, `ku-chip${data.send ? ' on' : ''}`);
+      send.setAttribute('aria-pressed', String(data.send));
+      setup.append(node('summary', null, 'Настроить'),
+        number('day', 'Сегодня день цикла', data.day, [1, data.length]),
+        ...(data.pregnant ? [] : [line(act('Месячные начались', 'start-period', 'Сегодня первый день'))]),
+        number('length', 'Длина цикла', data.length, [21, 40]),
+        number('period', 'Месячные, дней', data.period, [2, 8]),
+        number('risk', 'Риск болезни без защиты, %', data.risk, [0, 100]),
+        line(send, act('Выключить календарь', 'off', 'Записи сохранятся, модели ничего не уходит')));
+      fold.append(setup);
+      return fold;
+    };
+    /** A date field: the native one for the earthly calendar, plain «ГГГГ-ММ-ДД» for a calendar of its own. */
+    const dateField = (name, value, label) => {
+      const input = node('input', 'text_pole ku-dir-input ku-cal-date');
+      input.type = view.calendarCustom ? 'text' : 'date';
+      input.placeholder = 'ГГГГ-ММ-ДД или 15.3.4136';
+      input.value = value ?? '';
+      input.dataset.kuField = name;
+      input.setAttribute('aria-label', label);
+      input.title = label;
+      return input;
+    };
+    /** A month by dates with arrows. `mark(iso)` gives extra classes and a title; `action` is what a tap does. */
+    const monthGrid = (month, { which, action, selected, mark }) => {
+      const box = node('div', 'ku-cal-box');
+      const head = node('div', 'ku-dir-row ku-cal-head');
+      const first = month.cells.find(cell => cell.iso && !cell.other)?.iso ?? '';
+      head.append(chipButton('◂', 'dir-month', { which, step: -1, from: first }, 'Месяц назад', 'ku-dir-btn'), node('b', 'ku-cal-title', month.title), chipButton('▸', 'dir-month', { which, step: 1, from: first }, 'Месяц вперёд', 'ku-dir-btn'));
+      const grid = node('div', 'ku-cal-mini');
+      grid.style.gridTemplateColumns = `repeat(${month.weekdays.length}, minmax(0, 1fr))`;
+      for (const label of month.weekdays) grid.append(node('span', 'ku-cal-mini-head', label));
+      for (const cell of month.cells) {
+        if (!cell.iso) { grid.append(node('span', 'ku-cal-mini-cell other', '')); continue; }
+        const extra = mark?.(cell.iso) ?? {};
+        grid.append(chipButton(String(cell.day), action, { iso: cell.iso }, [extra.title, cell.count ? `Событий: ${cell.count}` : ''].filter(Boolean).join(' · ') || 'Открыть день', `ku-cal-mini-cell${cell.other ? ' other' : ''}${cell.today ? ' today' : ''}${cell.count ? ' has' : ''}${selected === cell.iso ? ' on' : ''}${extra.className ? ` ${extra.className}` : ''}`));
+      }
+      box.append(head, grid);
+      return box;
+    };
+    /** The drop-down calendar of the time card: a month and a year to choose, a tap on a day sets today. */
+    const datePicker = data => {
+      const month = data.monthOf(pickIso(ui.pick));
+      const box = node('div', 'ku-cal-box ku-pick');
+      const head = node('div', 'ku-dir-row ku-cal-head');
+      const select = node('select', 'text_pole ku-dir-input ku-pick-month');
+      select.dataset.kuField = 'pick-month';
+      select.setAttribute('aria-label', 'Месяц');
+      data.months.forEach((name, index) => {
+        const option = node('option', null, name);
+        option.value = String(index + 1);
+        select.append(option);
+      });
+      select.value = String(ui.pick.month);
+      const year = node('input', 'text_pole ku-dir-input ku-pick-year');
+      year.type = 'number';
+      year.min = '1';
+      year.max = '9999';
+      year.value = String(ui.pick.year);
+      year.dataset.kuField = 'pick-year';
+      year.setAttribute('aria-label', 'Год');
+      head.append(chipButton('◂', 'dir-pick-step', { step: -1 }, 'Месяц назад'), select, year, chipButton('▸', 'dir-pick-step', { step: 1 }, 'Месяц вперёд'));
+      box.append(head);
+      if (!month) return box;
+      const grid = node('div', 'ku-cal-mini');
+      grid.style.gridTemplateColumns = `repeat(${month.weekdays.length}, minmax(0, 1fr))`;
+      for (const label of month.weekdays) grid.append(node('span', 'ku-cal-mini-head', label));
+      for (const cell of month.cells) {
+        if (!cell.iso || cell.other) { grid.append(node('span', 'ku-cal-mini-cell other', '')); continue; }
+        grid.append(chipButton(String(cell.day), 'dir-pick-day', { iso: cell.iso }, 'Сделать этот день сегодняшним', `ku-cal-mini-cell${cell.today ? ' today' : ''}`));
+      }
+      box.append(grid);
+      return box;
     };
     /** «Песни для рассказчика» looks like the player: the line of what sounds, a search, one list (pinned, noticed, favorites, the rest) with a star on each. */
     const songsCard = () => {
@@ -1268,28 +1958,136 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       card.append(chipButton('Подробно ▸', 'studio', { tab: 'setup' }, 'Открыть «Настройка чата»: что нажать и зачем', 'ku-dir-btn ku-sb-go'));
       return card;
     };
+    /** «Время и календарь» in one card: the moment of the story on top, the month under it, the events of the days. */
     const timeCard = () => {
       const draft = clockDraft();
-      const card = node('div', 'ku-dir-card ku-dir-time');
-      card.append(node('div', 'ku-dir-card-head', '🕑 Время сцены'));
-      const fields = node('div', 'ku-dir-row ku-dir-field');
-      const field = (name, value, placeholder, label, width) => {
+      const data = view.calendar;
+      const card = node('div', 'ku-dir-card ku-dir-time ku-dir-calendar');
+      const moment = [view.clock?.time, data?.today, view.clock?.day ? `день ${view.clock.day}` : ''].filter(Boolean).join(' · ');
+      card.append(node('div', 'ku-dir-card-head ku-time-now', `🕑 ${moment || 'Время и дата не заданы'}`));
+      const fields = node('div', 'ku-time-fields');
+      const field = (name, value, placeholder, label) => {
         const input = textField(name, value, placeholder);
         input.setAttribute('aria-label', label);
-        input.style.maxWidth = width;
         return input;
       };
+      const named = (caption, input, wide = false) => {
+        const box = node('label', `ku-time-field${wide ? ' wide' : ''}`);
+        box.append(node('span', 'ku-dir-caption', caption), input);
+        return box;
+      };
       fields.append(
-        attachTimeMask(field('clock-time', draft.time, '__:__', 'Время, часы и минуты', '6.5em')),
-        field('clock-day', draft.day, 'день', 'Номер дня истории', '5.5em'),
-        field('clock-label', draft.label, 'вторник, 8 апреля (если известно)', 'Дата или день недели', '100%'),
-        chipButton('Сохранить', 'dir-clock-save', {}, 'Записать время (Enter)', 'ku-dir-btn ku-dir-kick'),
+        named('Время', attachTimeMask(field('clock-time', draft.time, '__:__', 'Время, часы и минуты'))),
+        named('День истории', field('clock-day', draft.day, 'номер', 'Номер дня истории')),
+        named('Дата', dateField('cal-today', ui.calToday ?? data?.todayIso ?? '', 'Какое сегодня число в истории'), true),
+        // without a calendar date the day may still be named by words
+        ...(data ? [] : [named('Или словами', field('clock-label', draft.label, 'вторник, 8 апреля', 'Дата или день недели'), true)]),
+        chipButton('Сохранить', 'dir-clock-save', {}, 'Записать время и дату (Enter)', 'ku-dir-btn ku-dir-kick'),
       );
       const quick = node('div', 'ku-dir-row');
       quick.append(node('span', 'ku-dir-caption', 'Сдвинуть:'));
       for (const [label, minutes] of [['+15 мин', 15], ['+30 мин', 30], ['+1 ч', 60], ['+3 ч', 180], ['+8 ч', 480]]) quick.append(chipButton(label, 'dir-clock-shift', { minutes }, `Сдвинуть время вперёд: ${label}`));
-      card.append(fields, quick, node('span', 'ku-dir-caption', 'Время идёт вперёд само по ходу ответов. Здесь можно поправить его вручную.'));
+      const skipRow = node('div', 'ku-dir-row');
+      skipRow.append(node('span', 'ku-dir-caption', '⏭ Таймскип:'));
+      for (const [label, kind, hint] of [['+1 ч', 'hour', 'час спустя'], ['до вечера', 'evening', 'до 18:00'], ['до утра', 'morning', 'до 08:00'], ['+1 день', 'day', 'то же время на следующий день']]) {
+        skipRow.append(chipButton(label, 'dir-timeskip', { kind }, `Сдвинуть часы (${hint}) и сразу продолжить историю с нового момента`, 'ku-dir-btn'));
+      }
+      card.append(fields, quick, skipRow);
+      if (view.datePick) {
+        const pick = node('div', 'ku-dir-row ku-pick-row');
+        const open = chipButton('📅 Выбрать дату', 'dir-pick-open', {}, 'Выпадающий календарик этой истории', `ku-dir-btn${ui.pick ? ' on' : ''}`);
+        open.setAttribute('aria-expanded', String(Boolean(ui.pick)));
+        pick.append(
+          open,
+          chipButton('🎲 Дата', 'dir-random', { what: 'date' }, 'Случайный день года, который сейчас в календарике'),
+          chipButton('🎲 Время', 'dir-random', { what: 'time' }, 'Случайное время суток'),
+          chipButton('🎲 Всё и погода', 'dir-random', { what: 'all' }, 'Случайные дата, время и погода: ночью, утром, днём и вечером своя; у героини — и день женского календаря'),
+        );
+        card.append(pick);
+        if (ui.pick) card.append(datePicker(view.datePick));
+      }
+      if (!data) {
+        card.append(node('span', 'ku-dir-caption', 'Задайте дату, и здесь появится календарь с событиями.'), chipButton('Открыть календарь', 'studio', { tab: 'calendar' }, 'Окно календаря', 'ku-dir-btn'));
+        return card;
+      }
+      const month = (ui.calMonth && data.monthOf?.(ui.calMonth)) || data.month;
+      const phases = view.cycle?.on && view.cycle.phaseOn ? iso => { const found = view.cycle.phaseOn(iso); return found?.phase ? { className: `cyc-${found.phase}`, title: found.label } : {}; } : undefined;
+      card.append(monthGrid(month, { which: 'calMonth', action: 'dir-cal-day', selected: ui.calDay, mark: phases }));
+      if (!ui.calForm) card.append(chipButton('+ Событие', 'dir-cal-new', {}, 'Добавить событие: дату можно выбрать любую', 'ku-dir-btn ku-sb-go'));
+      const form = ui.calForm;
+      if (form) {
+        const field = (name, value, placeholder, type = 'text') => { const input = node('input', 'text_pole ku-dir-input'); input.type = type; input.value = value ?? ''; input.placeholder = placeholder; input.dataset.kuField = name; return input; };
+        const select = (name, options, value) => { const box = node('select', 'text_pole'); box.dataset.kuField = name; for (const [key, label] of options) { const option = node('option', null, label); option.value = String(key); option.selected = String(key) === String(value); box.append(option); } return box; };
+        const row = node('div', 'ku-dir-row ku-cal-form');
+        row.append(
+          field('cal-title', form.title, 'Что случится'), dateField('cal-date', form.date, 'Дата события'), field('cal-time', form.time, 'время', 'time'),
+          select('cal-kind', [['', 'Обычное'], ...Object.entries(KIND_LABELS)], form.kind ?? ''), select('cal-intensity', [[1, 'слабо'], [2, 'заметно'], [3, 'сильно']], form.intensity ?? 2),
+          chipButton(form.id ? 'Сохранить' : 'Добавить', 'dir-cal-save', {}, 'Записать событие', 'ku-dir-btn ku-sb-go'), chipButton('Отмена', 'dir-cal-cancel', {}, 'Закрыть форму', 'ku-dir-btn'),
+        );
+        card.append(row);
+      }
+      if (ui.calDay) {
+        const day = node('div', 'ku-cal-day');
+        day.append(node('b', null, ui.calDay.split('-').reverse().join('.')));
+        const events = month.days?.[ui.calDay] ?? [];
+        if (!events.length) day.append(node('span', 'ku-dir-caption', ' ничего не записано'));
+        for (const event of events) {
+          const row = node('div', 'ku-dir-row');
+          row.append(node('span', null, `${event.time ? `${event.time} ` : ''}${event.title}`), node('span', 'ku-dir-caption', event.kind ? ` · ${KIND_LABELS[event.kind] ?? ''}` : ''));
+          if (event.fromQuest) row.append(chipButton('К квестам', 'studio', { tab: 'quests' }, 'Срок записан у квеста', 'ku-dir-btn'));
+          else row.append(chipButton('✎', 'dir-cal-edit', { id: event.id }, 'Изменить', 'ku-dir-btn'), chipButton('×', 'dir-cal-del', { id: event.id }, 'Удалить событие', 'ku-dir-btn'));
+          day.append(row);
+        }
+        card.append(day);
+      }
+      if (!data.next.length) card.append(node('span', 'ku-dir-caption', 'Ближайшие две недели: ничего не запланировано.'));
+      for (const event of data.next) {
+        const row = node('div', 'ku-dir-cal-row');
+        row.append(node('b', null, event.when), node('span', null, ` ${event.title}`), ...(event.kind ? [node('span', 'ku-dir-caption', ` · ${event.kind}`)] : []));
+        card.append(row);
+      }
+      card.append(chipButton('Открыть календарь', 'studio', { tab: 'calendar' }, 'Окно календаря: править события, шаблоны, свой календарь', 'ku-dir-btn'));
       return card;
+    };
+    /** «Рост»: the people side by side, their bars to scale, the tallest first; a height may be corrected under each. */
+    const heightCard = () => {
+      const everybody = view.heights ?? [];
+      const shown = everybody.filter(person => ui.heightAll || person.present || person.persona).sort((left, right) => (right.cm || 0) - (left.cm || 0));
+      const fold = node('details', 'ku-dir-card ku-heights');
+      fold.open = Boolean(ui.heightOpen);
+      fold.addEventListener('toggle', () => { ui.heightOpen = fold.open; });
+      const known = shown.filter(person => person.cm);
+      fold.append(node('summary', 'ku-dir-card-head', known.length > 1 ? `📏 Рост: выше всех ${known[0].name}` : '📏 Рост'));
+      const scope = node('div', 'ku-dir-row');
+      for (const [all, label] of [[false, 'На сцене'], [true, 'Все в чате']]) scope.append(chipButton(label, 'dir-height-all', { all: String(all) }, '', `ku-dir-seg${Boolean(ui.heightAll) === all ? ' on' : ''}`));
+      const send = view.sendHeights !== false;
+      const sendButton = chipButton(`${send ? '✓ ' : ''}Говорить модели`, 'dir-height-send', { send: String(!send) }, 'Модель получает строку «кто кого выше» по тем, кто в сцене (вместе с блоком «кто что знает»)', `ku-chip${send ? ' on' : ''}`);
+      sendButton.setAttribute('aria-pressed', String(send));
+      scope.append(sendButton);
+      const row = node('div', 'ku-heights-row');
+      const tallest = known[0]?.cm ?? 0;
+      shown.forEach(person => {
+        const column = node('div', `ku-height${person.cm ? '' : ' unknown'}`);
+        column.title = person.cm ? `${person.name}: ${person.cm} см${person.manual ? ' (вписано вручную)' : ' (из карточки)'}${tallest > person.cm ? `, на ${tallest - person.cm} см ниже, чем ${known[0].name}` : ''}` : `${person.name}: рост в карточке не найден, впишите`;
+        const stand = node('div', 'ku-height-stand');
+        const bar = node('div', 'ku-height-bar');
+        bar.style.height = person.cm && tallest ? `${Math.max(6, Math.round(person.cm / tallest * 100))}%` : '0';
+        if (person.portrait) { const image = node('img', 'ku-height-face'); image.src = person.portrait; image.alt = ''; bar.append(image); }
+        stand.append(bar);
+        const input = node('input', 'text_pole ku-dir-input ku-height-cm');
+        input.type = 'number';
+        input.min = '20';
+        input.max = '1000';
+        input.value = ui.heightDraft?.[person.id] ?? (person.cm ? String(person.cm) : '');
+        input.placeholder = 'см';
+        input.dataset.kuField = `height-${person.id}`;
+        input.setAttribute('aria-label', `Рост, см: ${person.name}`);
+        column.append(stand, input, node('span', 'ku-height-name', person.name));
+        if (person.manual) column.append(chipButton('↺', 'dir-height-reset', { entityId: person.id }, 'Убрать вписанное: брать рост из карточки', 'ku-dir-fav-del'));
+        row.append(column);
+      });
+      fold.append(scope, shown.length ? row : node('span', 'ku-dir-caption', 'На сцене никого.'), node('span', 'ku-dir-caption', 'Рост берётся из «Внешности» карточки. Если там словами или неверно, впишите число под столбиком.'));
+      return fold;
     };
     /**
      * The drawer's weather: what is in force, the week ahead (click a day to start from it), how many days, the temperature and words,
@@ -1301,9 +2099,40 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       const info = now ? WEATHER_KINDS[now.kind] : null;
       const SOURCE = { lock: 'держится', set: 'выбрана', scenario: 'заготовка', forecast: 'по прогнозу' };
       const tempOf = value => (value == null ? '' : `${value > 0 ? '+' : ''}${value}°`);
-      card.append(node('div', 'ku-dir-card-head', info
-        ? `${info.icon} ${info.label}${now.temp != null ? ` · ${tempOf(now.temp)}` : ''} · ${now.manual ? 'вручную' : (SOURCE[now.source] ?? '')}${now.scenario && !now.manual ? ` «${now.scenario}»` : ''}`
-        : '🌤 Погоды пока нет'));
+      // the board on top, as on a phone: now, the day by hours, the warnings and what is going to change
+      const board = node('div', 'ku-wx-board');
+      board.append(node('div', 'ku-dir-card-head ku-wx-place', info ? `Сегодня · ${now.manual ? 'вручную' : (SOURCE[now.source] ?? '')}${now.scenario && !now.manual ? ` «${now.scenario}»` : ''}` : '🌤 Погоды пока нет'));
+      if (now) {
+        const main = node('div', 'ku-wx-main');
+        const words = node('div', 'ku-wx-about');
+        words.append(node('b', 'ku-wx-kindname', info?.label ?? ''));
+        if (now.text) words.append(node('p', 'ku-wx-words', now.text));
+        main.append(node('span', 'ku-wx-big', info?.icon ?? '·'), node('span', 'ku-wx-deg', tempOf(now.temp)), words);
+        board.append(main);
+        for (const item of now.alerts ?? []) {
+          const alert = node('div', 'ku-wx-alert');
+          alert.setAttribute('role', 'alert');
+          alert.append(node('b', null, `⚠ ${item.when === 'today' ? 'Сегодня' : 'Завтра'}${item.at !== '00:00' ? ` с ${item.at}` : ''}: ${item.title.toLowerCase()}`), node('span', null, item.advice));
+          board.append(alert);
+        }
+        if (now.parts?.length > 1) {
+          const parts = node('div', 'ku-wx-parts');
+          for (const item of now.parts) {
+            const cell = node('div', `ku-wx-partcell${(item.on ?? item.part === view.dayPart) ? ' on' : ''}`);
+            cell.title = WEATHER_KINDS[item.kind]?.label ?? '';
+            cell.append(node('span', 'ku-wx-lab', item.label), node('span', 'ku-wx-ico', WEATHER_KINDS[item.kind]?.icon ?? '·'), node('span', 'ku-wx-t', tempOf(item.temp)));
+            parts.append(cell);
+          }
+          board.append(parts);
+        }
+        const changes = now.changes ?? (now.later ?? []).map(item => `С ${item.at}: ${(WEATHER_KINDS[item.kind]?.label ?? '').toLowerCase()}${item.temp == null ? '' : `, ${tempOf(item.temp)}`}`);
+        for (const line of changes) board.append(node('span', 'ku-dir-caption ku-wx-change', line));
+        if (now.climate && (now.source === 'forecast' || now.source === 'scenario')) board.append(node('span', 'ku-dir-caption', `Климат «${now.climate}»`));
+        const warn = chipButton(view.weatherAlerts === false ? '📱 Предупреждения выключены' : '📱 Предупреждения включены', 'dir-weather-alerts', {}, 'Когда погода по-настоящему плохая, предупреждение получают персонажи (модель), всплывает у тебя и видно в телефоне', `ku-dir-seg${view.weatherAlerts === false ? '' : ' on'}`);
+        warn.setAttribute('aria-pressed', String(view.weatherAlerts !== false));
+        board.append(warn);
+      }
+      card.append(board);
       const today = view.weatherDay ?? 0;
       const week = view.weatherWeek ?? [];
       if (today > 0 && week.length) {
@@ -1322,7 +2151,16 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
         for (const [days, label] of [[1, '1'], [2, '2'], [3, '3'], [5, '5'], [7, 'неделя'], [14, '2 нед.']]) {
           spans.append(chipButton(label, 'dir-wx-days', { days }, days === 1 ? 'Только этот день' : `${days} дней подряд`, `ku-dir-seg${ui.wxDays === days ? ' on' : ''}`));
         }
-        card.append(strip, spans);
+        const custom = node('input', 'text_pole ku-dir-input ku-wx-count');
+        custom.type = 'number';
+        custom.min = '1';
+        custom.max = '31';
+        custom.value = String(ui.wxDays);
+        custom.dataset.kuField = 'wx-count';
+        custom.setAttribute('aria-label', 'Сколько дней, числом');
+        spans.append(custom);
+        const dice = chipButton(`🎲 Случайная погода: ${ui.wxDays} дн.`, 'dir-wx-random', {}, 'Придумать погоду на выбранные дни по климату: ночь, утро, день и вечер, каждый раз по-новому', 'ku-dir-btn ku-wx-random');
+        card.append(strip, spans, dice);
       }
       const fields = node('div', 'ku-dir-row ku-dir-field');
       const temp = node('input', 'text_pole ku-dir-input ku-wx-temp');
@@ -1348,62 +2186,55 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       const tools = node('div', 'ku-dir-row ku-wx-tools');
       if (now && ui.wxFrom === 0 && ui.wxDays === 1) {
         const locked = now.source === 'lock';
-        const lockButton = chipButton(locked ? '🔒 Держится' : '🔓 Держать', 'dir-weather-lock', {}, locked ? 'Погода держится: нажмите, чтобы отпустить' : 'Держать эту погоду: летописец и прогноз её не меняют', `ku-dir-btn${locked ? ' on' : ''}`);
+        const lockButton = chipButton(locked ? '🔒' : '🔓', 'dir-weather-lock', {}, locked ? 'Погода держится: нажмите, чтобы отпустить' : 'Держать эту погоду: летописец и прогноз её не меняют', `ku-dir-btn ku-wx-tool${locked ? ' on' : ''}`);
+        lockButton.setAttribute('aria-label', locked ? 'Погода держится' : 'Держать погоду');
         lockButton.setAttribute('aria-pressed', String(locked));
         tools.append(lockButton);
       }
-      tools.append(chipButton('↺ Сбросить', 'dir-weather-clear', {}, 'Снять ручную погоду и заготовки с выбранных дней: они снова считаются по прогнозу', 'ku-dir-btn'));
-      const calendarButton = chipButton('📅', 'studio', { tab: 'calendar' }, 'Календарь с погодой по дням: на любое число или промежуток, заготовки на 1, 3 и 7 дней, сочинить прогноз', 'ku-dir-btn ku-wx-calendar');
+      const reset = chipButton('↺', 'dir-weather-clear', {}, 'Сбросить: снять ручную погоду и заготовки с выбранных дней, они снова считаются по прогнозу', 'ku-dir-btn ku-wx-tool');
+      reset.setAttribute('aria-label', 'Сбросить погоду');
+      tools.append(reset);
+      const calendarButton = chipButton('📅', 'studio', { tab: 'calendar' }, 'Календарь с погодой по дням: на любое число или промежуток, заготовки на 1, 3 и 7 дней, сочинить прогноз', 'ku-dir-btn ku-wx-tool ku-wx-calendar');
       calendarButton.setAttribute('aria-label', 'Открыть календарь и погоду');
-      const corner = node('div', 'ku-dir-row ku-wx-corner');
-      corner.append(calendarButton);
-      card.append(fields, row, tools, corner);
+      tools.append(calendarButton);
+      card.append(fields, row, tools);
       if (today > 0) card.append(node('span', 'ku-dir-caption', ui.wxFrom === 0 && ui.wxDays === 1 ? 'Выбери погоду: она встанет на сегодня. Чтобы на несколько дней или на завтра — выбери дни выше.' : 'Выбери погоду: она встанет на отмеченные дни.'));
       return card;
     };
     // The rail: always there, one button per tab; the first one folds and unfolds the panel.
-    const pending = (director.cues ?? []).length;
-    const toggle = chipButton(open ? '◂' : '▸', 'dir-toggle', {}, open ? 'Свернуть панель в рейку' : 'Развернуть панель сцены', 'ku-rail-toggle');
+    const pending = tech ? 0 : (director.cues ?? []).length;
+    const arrow = open === tech ? '▸' : '◂';
+    const toggle = chipButton(arrow, 'dir-toggle', { side }, open ? 'Свернуть панель в рейку' : 'Развернуть панель', 'ku-rail-toggle');
     toggle.setAttribute('aria-expanded', String(open));
     if (pending) toggle.append(node('span', 'ku-rail-badge', pending));
-    // One column, three groups with a line between them: the state of the scene, the tools, the modules of Закулисье; «Пнуть» at the foot.
-    const STATE_PANES = new Set(['who', 'scene', 'calendar']);
-    const groupOfTile = (child, before) => child.dataset?.kuAction === 'dir-kick' || child.dataset?.pane === 'setup' ? 4
-      : !child.dataset?.pane ? before
-        : STATE_PANES.has(child.dataset.pane) ? 1
-          : ['sent', 'quests', 'songs', 'note', 'repeats'].includes(child.dataset.pane) || child.dataset.members ? 2 : 3;
     const column = [toggle];
-    let last = 0;
     for (const child of grid.children) {
       const key = child.dataset?.members ? (TILE_OF_PANE[child.dataset.pane] ?? child.dataset.pane) : child.dataset?.pane;
-      if (key && hiddenTiles.has(key)) continue;
-      const group = groupOfTile(child, last || 1);
-      if (last && group !== last) column.push(group === 4 ? node('div', 'ku-rail-grow') : node('div', 'ku-rail-sep'));
+      if (key && key !== 'who' && hiddenTiles.has(key)) continue;
+      if (child.dataset?.kuAction === 'dir-kick') column.push(node('div', 'ku-rail-grow'));
       column.push(child);
-      last = group;
     }
     bar.querySelector('.ku-rail').replaceChildren(...column);
-    const TAB_TITLES = { who: 'Сцена', others: 'Позвать', calendar: 'Календарь и погода', quests: 'Квесты', songs: 'Медиа', scene: 'Новый кадр', setup: 'Настройка чата', note: 'Рассказчику / повторы', repeats: 'Рассказчику / повторы', 'wardrobe-persona': 'Одежда', 'wardrobe-heroes': 'Одежда', sent: 'Что уходит модели' };
-    headElement.replaceChildren(node('strong', 'ku-dir-title', ui.selected ? 'Персонаж' : (TAB_TITLES[pane] ?? extraPanes.get(pane)?.title ?? 'Сцена')), ...places);
+    const TAB_TITLES = { who: 'Сцена', others: 'Позвать', dice: 'Кубик близости', secrets: 'Секреты', time: 'Время и календарь', cycle: 'Женский календарь', weather: 'Погода', quests: 'Квесты', diary: 'Дневник', songs: 'Медиа', scene: 'Новый кадр', setup: 'Настройка чата', note: 'Рассказчику / повторы', repeats: 'Рассказчику / повторы', 'wardrobe-persona': 'Одежда', 'wardrobe-heroes': 'Одежда', sent: 'Что уходит модели' };
+    const selected = tech ? '' : ui.selected;
+    headElement.replaceChildren(node('strong', 'ku-dir-title', selected ? 'Персонаж' : (TAB_TITLES[pane] ?? extraPanes.get(pane)?.title ?? 'Сцена')), ...places);
     if (!open) { inner.replaceChildren(); return; }
     const parts = [];
-    if (ui.selected) {
+    if (selected) {
       parts.push(stage);
       const menu = characterMenu(director);
       if (menu) parts.push(menu);
     } else if (pane === 'who' || pane === 'others') {
-      // The whole state of the scene in one place: who is here, the clock, the kind of scene, the heat (and the dice when it is intimate).
-      parts.push(stage, ...(pane === 'others' ? [othersMenu(director)] : []), timeCard(), modeCard(), heatCard(), ...(mode === 'intim' || view.dice?.stage?.id ? [diceCard(view)] : []));
+      // The state of the scene: who is here, the kind of scene and the heat (the clock is on the right, the dice has its own button).
+      parts.push(stage, ...(pane === 'others' ? [othersMenu(director)] : whereaboutsCard(view)), modeCard(), heatCard(), ...(view.heights?.length ? [heightCard()] : []));
     }
+    else if (pane === 'dice') parts.push(diceCard(view));
+    else if (pane === 'secrets') parts.push(secretsCard(view));
+    else if (pane === 'diary') parts.push(...diaryCard(view));
+    else if (pane === 'time') parts.push(timeCard());
+    else if (pane === 'cycle') parts.push(cycleCard());
+    else if (pane === 'weather') parts.push(weatherCard());
     else if (pane === 'quests') parts.push(questsCard());
-    else if (pane === 'calendar') {
-      // The calendar and the weather share a button: the weather folds under the calendar.
-      const weather = node('details', 'ku-weather-fold');
-      weather.open = ui.weatherOpen ?? true;
-      weather.addEventListener('toggle', () => { ui.weatherOpen = weather.open; });
-      weather.append(node('summary', null, `${kindInfo ? kindInfo.icon : '🌤'} Погода`), weatherCard());
-      parts.push(calendarCard(), weather);
-    }
     else if (pane === 'songs') {
       // «Медиа»: the songs the narrator hears (as before) and, under them, the playlist to play from
       const tab = node('div', 'ku-media-tab');
@@ -1432,29 +2263,36 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
         const tag = node('span', `ku-dir-tag${cue.used ? ' used' : ''}`);
         tag.title = cue.used ? 'Уже в силе: действует для свайпов этого ответа, сгорит с твоим следующим постом'
           : cue.wait ? `Сработает через ${cue.wait}` : 'Уйдёт с твоим следующим постом';
-        tag.append(node('span', null, `${cue.wait ? `⏳${cue.wait} ` : ''}${cue.badge} ${cue.label}${cue.used ? ' ✓' : ''}`), chipButton('×', 'dir-remove', { cueId: cue.id }, 'Снять', 'ku-dir-fav-del'));
+        tag.append(node('span', null, `${cue.wait ? `⏳${cue.wait} ` : ''}${cue.badge} ${cue.label}${cue.used ? ' ✓' : ''}`));
+        if (cue.frame) tag.append(chipButton('✎', 'dir-cue-edit', { cueId: cue.id }, 'Вернуть в «Новый кадр», чтобы поправить', 'ku-dir-fav-del'));
+        tag.append(chipButton('×', 'dir-remove', { cueId: cue.id }, 'Снять', 'ku-dir-fav-del'));
         queue.append(tag);
       }
       parts.push(queue);
     }
-    const group = ui.selected ? null : groupOf(pane);
-    if (group) {
-      ui.groupTab = { ...ui.groupTab, [group.id]: pane };
-      const ids = Object.keys(group.members).filter(hasPage);
+    const tabbed = selected ? null : groupOf(pane);
+    if (tabbed) {
+      ui.groupTab = { ...ui.groupTab, [tabbed.id]: pane };
+      const ids = Object.keys(tabbed.members).filter(hasPage);
       if (ids.length > 1) {
         const tabs = node('div', 'ku-dir-row ku-dir-tabs');
-        for (const id of ids) tabs.append(chipButton(group.members[id], 'dir-tab', { pane: id }, '', `ku-dir-seg${id === pane ? ' on' : ''}`));
+        for (const id of ids) tabs.append(chipButton(tabbed.members[id], 'dir-tab', { pane: id }, '', `ku-dir-seg${id === pane ? ' on' : ''}`));
         parts.unshift(tabs);
       }
     }
     inner.replaceChildren(...parts);
+    inner.dataset.kuPage = selected || pane;
     if (focused) {
       const field = inner.querySelector(`[data-ku-field="${focused}"]`);
       if (field) {
-        field.focus();
+        field.focus({ preventScroll: true });
         try { if (caret != null && typeof field.setSelectionRange === 'function') field.setSelectionRange(caret, caret); } catch { /* a select has no caret */ }
       }
     }
+    const top = scrolled.page === inner.dataset.kuPage ? scrolled.top : 0;
+    inner.scrollTop = top;
+    // the long text fields grow to their text a frame later: put the place back once more then
+    if (top) globalThis.requestAnimationFrame?.(() => globalThis.requestAnimationFrame?.(() => { inner.scrollTop = top; }));
   }
 
   function renderLeaks(view) {
@@ -1473,7 +2311,7 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
         note.setAttribute('role', 'note');
         const text = node('div', 'ku-leak-text');
         text.append(
-          node('i', 'fa-solid fa-triangle-exclamation'),
+          noteGlyph('note-leak', 'fa-solid fa-triangle-exclamation'),
           node('b', null, ' Возможная утечка. '),
           `${leak.name} ведёт себя так, будто знает: «${leak.eventText}». В сцене этого не видел(а), и никто не рассказывал.`,
         );
@@ -1500,7 +2338,7 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       const note = node('div', `${LEAK_CLASS} ${SECRET_HINT_CLASS}`);
       note.setAttribute('role', 'note');
       const text = node('div', 'ku-leak-text');
-      text.append(node('i', 'fa-solid fa-user-secret'), node('b', null, ' Похоже на секрет: '), `«${hint.text}»`);
+      text.append(noteGlyph('note-secret', 'fa-solid fa-user-secret'), node('b', null, ' Похоже на секрет: '), `«${hint.text}»`);
       if (hint.names) text.append(node('span', 'ku-leak-quote', ` Знают: ${hint.names}.`));
       const actions = node('div', 'ku-leak-actions');
       actions.append(
@@ -1522,12 +2360,12 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       const note = node('div', `${LEAK_CLASS} ${SLIP_CLASS}`);
       note.setAttribute('role', 'note');
       const text = node('div', 'ku-leak-text');
-      text.append(node('i', 'fa-solid fa-shirt'), node('b', null, ` Возможный ляп: ${slip.label}${slip.name ? ` — ${slip.name}` : ''}. `), `«${slip.quote}»`);
+      text.append(noteGlyph('note-slip', 'fa-solid fa-shirt'), node('b', null, ` Возможный ляп: ${slip.label}${slip.name ? ` — ${slip.name}` : ''}. `), `«${slip.quote}»`);
       if (slip.note) text.append(node('span', 'ku-leak-quote', ` ${slip.note}`));
       const actions = node('div', 'ku-leak-actions');
       actions.append(
         slip.canSwipe ? actionButton('Свайп', 'slip-swipe', data, 'Перегенерировать этот ответ') : actionButton('Править', 'slip-edit', data, 'Открыть сообщение для правки'),
-        actionButton('Так и есть', 'slip-accept', data, 'Текст верный: переписать запись под него'),
+        ...(slip.kind === 'world' || slip.kind === 'persona' ? [] : [actionButton('Так и есть', 'slip-accept', data, 'Текст верный: переписать запись под него')]),
         actionButton('Не ляп', 'slip-dismiss', data, 'Убрать отметку, ничего не меняя'),
         actionButton('Напомнить', 'slip-remind', data, 'Текст не трогать, но в следующем ответе сказать рассказчику, как на самом деле'),
       );
@@ -1547,7 +2385,7 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       const note = node('div', `${LEAK_CLASS} ${QUEST_HINT_CLASS}`);
       note.setAttribute('role', 'note');
       const text = node('div', 'ku-leak-text');
-      text.append(node('i', `fa-solid ${hint.icon ?? 'fa-flag'}`), node('b', null, ` ${hint.title} `));
+      text.append(noteGlyph('note-quest', `fa-solid ${hint.icon ?? 'fa-flag'}`), node('b', null, ` ${hint.title} `));
       if (hint.detail) text.append(node('span', 'ku-leak-quote', hint.detail));
       const actions = node('div', 'ku-leak-actions');
       actions.append(
@@ -1573,9 +2411,32 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     const note = node('div', `${LEAK_CLASS} ${MEDIA_OFFER_CLASS}`);
     note.setAttribute('role', 'note');
     const text = node('div', 'ku-leak-text');
-    text.append(node('i', 'fa-solid fa-music'), node('b', null, ' Подходит под вайб, включить? '), node('span', 'ku-leak-quote', `${offer.title}${offer.reason ? ` · ${offer.reason}` : ''}`));
+    text.append(noteGlyph('note-media', 'fa-solid fa-music'), node('b', null, ' Подходит под вайб, включить? '), node('span', 'ku-leak-quote', `${offer.title}${offer.reason ? ` · ${offer.reason}` : ''}`));
     const actions = node('div', 'ku-leak-actions');
     actions.append(actionButton('▶ Включить', 'media-play', data, 'Играть в плеере шторки'), actionButton('Нет', 'media-dismiss', data, 'Не предлагать это в этой сцене'));
+    note.append(text, actions);
+    const anchor = block.querySelector('.mes_text');
+    if (anchor?.nextSibling) block.insertBefore(note, anchor.nextSibling); else block.append(note);
+  }
+
+  /** The heroes seem to have set out / arrived: a note under the last post, only a proposal (the trip tracker of the encyclopedia). */
+  function renderJourney(view) {
+    for (const old of document.querySelectorAll(`#chat .${JOURNEY_CLASS}`)) old.remove();
+    const hint = view.chips === false ? null : journeySection.suggest?.(view);
+    if (!hint) return;
+    const last = [...document.querySelectorAll('#chat .mes')].at(-1);
+    const block = last?.querySelector('.mes_block');
+    if (!block) return;
+    const note = node('div', `${LEAK_CLASS} ${JOURNEY_CLASS}`);
+    note.setAttribute('role', 'note');
+    const text = node('div', 'ku-leak-text');
+    text.append(noteGlyph('note-journey', 'fa-solid fa-route'), node('b', null, ` ${hint.text} `));
+    if (hint.quote) text.append(node('span', 'ku-leak-quote', `«${hint.quote}»`));
+    const actions = node('div', 'ku-leak-actions');
+    actions.append(
+      actionButton('Принять', 'journey-accept', { key: hint.key }, hint.kind === 'start' ? 'Запустить путь: модель узнает про дорогу, места маршрута получат описания' : hint.kind === 'move' ? 'Отметить на пути: модель узнает, где теперь герои и сколько до остальных мест' : 'Закончить путь: модель перестанет считать героев в дороге'),
+      actionButton('Нет', 'journey-dismiss', { key: hint.key }, 'Не спрашивать про это снова'),
+    );
     note.append(text, actions);
     const anchor = block.querySelector('.mes_text');
     if (anchor?.nextSibling) block.insertBefore(note, anchor.nextSibling); else block.append(note);
@@ -1590,13 +2451,66 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       const note = node('div', `${LEAK_CLASS} ${DEATH_CLASS}`);
       note.setAttribute('role', 'note');
       const text = node('div', 'ku-leak-text');
-      text.append(node('i', 'fa-solid fa-cross'), node('b', null, ` Похоже, ${death.name} умирает${death.note ? `: ${death.note}` : ''}. `));
+      text.append(noteGlyph('note-death', 'fa-solid fa-cross'), node('b', null, ` Похоже, ${death.name} умирает${death.note ? `: ${death.note}` : ''}. `));
       if (death.quote) text.append(node('span', 'ku-leak-quote', `«${death.quote}»`));
       const actions = node('div', 'ku-leak-actions');
       actions.append(
         actionButton('Отметить', 'death-confirm', data, 'Персонаж умер: уходит со сцены, модель больше не выводит его живым. Удаление или свайп этого ответа снимут отметку.'),
         actionButton('Нет', 'death-dismiss', data, 'Не умер: убрать отметку, ничего не записывая'),
       );
+      note.append(text, actions);
+      const anchor = block.querySelector('.mes_text');
+      if (anchor?.nextSibling) block.insertBefore(note, anchor.nextSibling); else block.append(note);
+    }
+  }
+
+  /** Who the chronicler brought on stage or took off it, with a way back; and whom it wanted off without proof. */
+  function renderSceneMoves(view) {
+    for (const old of document.querySelectorAll(`#chat .${MOVES_CLASS}`)) old.remove();
+    if (view.chips === false) return;
+    for (const plaque of view.sceneMoves ?? []) {
+      const block = document.querySelector(`#chat .mes[mesid="${plaque.messageIndex}"] .mes_block`);
+      if (!block) continue;
+      const note = node('div', `${LEAK_CLASS} ${MOVES_CLASS}`);
+      note.setAttribute('role', 'note');
+      const head = node('div', 'ku-leak-text');
+      head.append(noteGlyph('note-moves', 'fa-solid fa-people-arrows'), node('b', null, ' Сцена после этого ответа'));
+      note.append(head);
+      for (const row of plaque.rows) {
+        const data = { messageIndex: plaque.messageIndex, entityId: row.entityId };
+        const line = node('div', 'ku-leak-actions');
+        const said = row.kind === 'came' ? `Пришёл: ${row.name}` : row.kind === 'left' ? `Ушёл: ${row.name}` : `Остался: ${row.name} (летописец убрал бы, но ухода не показал)`;
+        const text = node('span', 'ku-leak-text', said);
+        if (row.kind === 'left') text.append(node('span', 'ku-leak-quote', row.quote ? ` «${row.quote}»` : ' (сцена переехала)'));
+        line.append(text, row.kind === 'left'
+          ? actionButton('Вернуть', 'moves-back', data, 'Оставить на сцене')
+          : actionButton('Убрать', 'moves-away', data, 'Убрать со сцены'));
+        note.append(line);
+      }
+      const actions = node('div', 'ku-leak-actions');
+      actions.append(actionButton('Всё верно', 'moves-ok', { messageIndex: plaque.messageIndex }, 'Закрыть плашку, ничего не меняя'));
+      note.append(actions);
+      const anchor = block.querySelector('.mes_text');
+      if (anchor?.nextSibling) block.insertBefore(note, anchor.nextSibling); else block.append(note);
+    }
+  }
+
+  /** The frame of a story under its reply: the length it came to, and what was done to fit it. */
+  function renderStories(view) {
+    for (const old of document.querySelectorAll(`#chat .${STORY_CLASS}`)) old.remove();
+    if (view.chips === false) return;
+    for (const story of view.stories ?? []) {
+      const block = document.querySelector(`#chat .mes[mesid="${story.messageIndex}"] .mes_block`);
+      if (!block) continue;
+      const data = { messageIndex: story.messageIndex };
+      const note = node('div', `${LEAK_CLASS} ${STORY_CLASS}`);
+      note.setAttribute('role', 'note');
+      const text = node('div', 'ku-leak-text');
+      text.append(noteGlyph('note-story', 'fa-solid fa-book-open'), node('b', null, ' Рассказ: '), story.text);
+      const actions = node('div', 'ku-leak-actions');
+      if (story.canRestore) actions.append(actionButton('Вернуть целиком', 'story-restore', data, 'Показать ответ без обрезки'));
+      if (story.canContinue) actions.append(actionButton('Дописать', 'story-more', data, 'Ещё один запрос: продолжить до нижней границы'));
+      actions.append(actionButton('Скрыть', 'story-ok', data, 'Убрать пометку'));
       note.append(text, actions);
       const anchor = block.querySelector('.mes_text');
       if (anchor?.nextSibling) block.insertBefore(note, anchor.nextSibling); else block.append(note);
@@ -1612,7 +2526,7 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       const note = node('div', `${LEAK_CLASS} ${REVEAL_CLASS}`);
       note.setAttribute('role', 'note');
       const text = node('div', 'ku-leak-text');
-      text.append(node('i', 'fa-solid fa-key'), node('b', null, ` Похоже, ${reveal.name} узнаёт секрет: `), `«${reveal.eventText}»`);
+      text.append(noteGlyph('note-reveal', 'fa-solid fa-key'), node('b', null, ` Похоже, ${reveal.name} узнаёт секрет: `), `«${reveal.eventText}»`);
       if (reveal.how) text.append(node('span', 'ku-leak-quote', ` (${reveal.how})`));
       const actions = node('div', 'ku-leak-actions');
       actions.append(
@@ -1625,7 +2539,7 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     }
   }
 
-  return {
+  const overlay = {
     render(view) {
       lastView = view;
       if (view?.chatId !== undefined) {
@@ -1633,15 +2547,14 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
         lastChatId = view.chatId;
       }
       try {
-        renderChips(view);
-        renderStrip(view);
-        renderLeaks(view);
-        renderDeaths(view);
-        renderQuestHints(view);
-        renderMediaOffer(view);
-        renderReveals(view);
-        renderSecretHints(view);
-        renderSlips(view);
+        // each part is timed: a slow one leaves a line «Медленно: шторка — …» in the diagnostics
+        timed('шторка — рейка и панель', () => renderChips(view), 80);
+        timed('шторка — полоска', () => renderStrip(view), 80);
+        timed('шторка — утечки', () => renderLeaks(view), 80);
+        timed('шторка — смерти и квесты', () => { renderDeaths(view); renderQuestHints(view); }, 80);
+        timed('шторка — песня', () => renderMediaOffer(view), 80);
+        timed('шторка — дорога', () => renderJourney(view), 80);
+        timed('шторка — секреты и ляпы', () => { renderReveals(view); renderSecretHints(view); renderSlips(view); renderSceneMoves(view); renderStories(view); renderTurn(view); }, 80);
       } catch (error) {
         console.error('[Kulisy] Chat overlay render failed.', error);
       }
@@ -1649,10 +2562,12 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
     unmount() {
       extraPaneHooks.rerender = null;
       extraPaneHooks.current = () => '';
+      extraPaneHooks.shows = null;
       extraPaneHooks.show = null;
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('keydown', onHotkey, true);
       document.getElementById(CHIPS_ID)?.remove();
+      document.getElementById(TECH_ID)?.remove();
       document.getElementById(STRIP_ID)?.remove();
       for (const old of document.querySelectorAll(`.${LEAK_CLASS}`)) old.remove();
       for (const old of document.querySelectorAll(`.${SLIP_CLASS}`)) old.remove();
@@ -1661,6 +2576,13 @@ export function mountChatOverlay({ onDiceRelease, onStage, onHeat, onQuestHint, 
       for (const old of document.querySelectorAll(`.${MEDIA_OFFER_CLASS}`)) old.remove();
       for (const old of document.querySelectorAll(`.${REVEAL_CLASS}`)) old.remove();
       for (const old of document.querySelectorAll(`.${SECRET_HINT_CLASS}`)) old.remove();
+      for (const old of document.querySelectorAll(`.${MOVES_CLASS}`)) old.remove();
+      for (const old of document.querySelectorAll(`.${STORY_CLASS}`)) old.remove();
+      for (const old of document.querySelectorAll(`.${TURN_CLASS}`)) old.remove();
+      stopIcons();
     },
   };
+  // her own pictures for the drawer and the notes: paint again as soon as they change
+  const stopIcons = onCustomIcons(() => { if (lastView) overlay.render(lastView); });
+  return overlay;
 }

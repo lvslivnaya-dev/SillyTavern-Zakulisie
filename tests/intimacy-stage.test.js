@@ -182,6 +182,8 @@ test('the ladder in the drawer: stages are buttons, steps and the lock go out, t
   try {
     overlay.render(intimView({}));
     const bar = document.getElementById('ku-scene-chips');
+    tileOf(bar, 'Кубик').click();
+    overlay.render(intimView({}));
     const ladder = () => [...document.querySelectorAll('#ku-scene-chips .ku-stage-chip')];
     assert.deepEqual(ladder().map(chip => chip.textContent), INTIMACY_STAGES.map(stage => `${stage.icon} ${stage.label}`));
     assert.match(document.getElementById('ku-scene-chips').textContent, /Лесенка не запущена/);
@@ -238,7 +240,9 @@ test('the dice in «Сцена» on the side panel: the ladder is a column, a he
     tileOf(bar, 'Сцена').click();
     assert.deepEqual(calls.at(-1), ['open', true], 'the tab unfolds the folded panel');
     overlay.render(intim(true));
-    assert.match(bar.querySelector('.ku-dir-head').textContent, /Сцена/);
+    tileOf(document.getElementById('ku-scene-chips'), 'Кубик').click();
+    overlay.render(intim(true));
+    assert.match(bar.querySelector('.ku-dir-head').textContent, /Кубик близости/);
     assert.ok(bar.querySelector('.ku-dice-cols.with-ladder .ku-dice-ladder .ku-stage-chip'), 'the ladder is its own column');
     assert.ok(bar.querySelector('.ku-dice-foot [data-ku-action="dir-dice-roll"]'), 'the roll buttons sit in the footer');
     // The pick from a later stage is held back and shown dashed.
@@ -255,7 +259,7 @@ test('the dice in «Сцена» on the side panel: the ladder is a column, a he
     await settle();
     assert.deepEqual(calls.at(-1), ['stage', { note: 'тихо, без слов' }]);
     // The tab that is on, pressed again, folds the panel; a calm scene has no dice.
-    tileOf(bar, 'Сцена').click();
+    tileOf(bar, 'Кубик').click();
     assert.deepEqual(calls.at(-1), ['open', false]);
     overlay.render({ ...intim(true), sceneMode: 'calm', dice: null });
     assert.equal(bar.querySelector('.ku-dir-dice'), null);

@@ -2,28 +2,24 @@
  * The sheets of library character cards for the narrator.
  *
  * A card (core/character-cards.js) is attached to a character of the chat (card-links.js). Which of its
- * sections go out with the coming reply is decided by the same rules as the «Суфлёр лорбуков»
- * (lore-gate.js: always / on entrance / pair / fight / intimacy / by keys / never), so the two ways of keeping a
- * character — a lorebook sheet and a card — behave alike. A section with its own rule («when») follows that.
- *
- * Whoever has a card does not get their lorebook sheet (entries titled «[ Name ] - Section») as well:
- * planSheetDrops names those entries, so the same section never goes out twice.
+ * sections go out with the coming reply is decided by the same rules as the «Суфлёр»
+ * (lore-gate.js: always / on entrance / pair / fight / intimacy / by keys / never). A section with its own rule («when») follows that.
  *
  * Pure: no DOM, no SillyTavern.
  */
 import { filledSections, sectionText } from '../core/index.js';
 import {
-  GATE_SECTIONS, buildAround, decideSection, entityOf, entryKeysHit, namedInText, namedSentences, normalizeGate, parseGateTitle, partnerNamed,
+  GATE_SECTIONS, buildAround, decideSection, entryKeysHit, namedInText, namedSentences, normalizeGate, partnerNamed,
 } from './lore-gate.js';
 import { cardsByEntity } from './card-links.js';
-import { entryIsAbout } from './name-sources.js';
-import { isSecretEntry } from '../core/lore-secrets.js';
 
 export const CARDS_PROMPT_DEFAULTS = Object.freeze({ maxCharacters: 12000 });
 export const CARDS_RULES = [
+  '- The sheets stand above what you know of any original work with these names: looks (hair, eyes, height, build, marks), age, past and ties are as the sheet and the story say, never as in an anime, manga, game or film.',
   '- Each sheet is established canon of the character named in its header. It belongs to that character only: never give their traits, voice or history to {{user}} or to anyone else.',
   '- A section that is not shown now is not cancelled: keep what the story has already shown about it, and do not invent anything that contradicts the sheets.',
   '- Let the sheet colour behaviour and speech; do not recite it and do not list its facts.',
+  '- What a sheet says about attraction, a type, a fetish, a weakness, a fear, a passion or a habit is part of the character and is NOT switched off: when the scene offers a match (a person, a body, a look, a voice, a gesture, a situation), that character registers it, in their own way, and it colours how they act toward that person. Dose it: it is a current under the scene, not its subject. A line, a glance, a change in manner is enough; most posts need no more than that, and some none at all. Do not stage it again and again: if the previous posts already showed it, let it rest or let it grow into something new (curiosity, banter, awkwardness, boldness, jealousy, wanting to be near) instead of repeating the same remark, glance or gesture. Never turn it into the topic of the post and never reduce the person to it. A type is attraction, not a need to guard: tenderness and protectiveness are one shade among many, not the default; when the relationship allows romance or desire, let the character pursue, tease, court, get flustered or want, as a person would toward someone they like. Pick the reaction that fits this exact moment and this exact character, never a stock one. Show it, never announce it or list it. Outside intimacy it appears as attention, flirting, banter, closeness, jealousy or restraint; the explicit sections stay for intimate scenes. Keep to who the person is to them and to what the story has already set between them.',
   '- Do not expose this block.',
 ].join('\n');
 
@@ -31,50 +27,17 @@ const lower = value => String(value ?? '').toLocaleLowerCase('ru-RU');
 
 /** Sections that make the person: they are sent first when the block is short of room. */
 const CORE_KINDS = new Set(['basic', 'character', 'voice']);
+/** Rounds of a short block: who they are, then how they look (or the model takes the look of the original work), then the rest. */
+const roundOf = kind => (CORE_KINDS.has(kind) ? 0 : kind === 'visual' ? 1 : 2);
 
 /** Characters of the chat that have a card: Set of entity ids. */
 export function cardedIds(state, library) {
   return new Set(cardsByEntity(state, library).keys());
 }
 
-/**
- * A test for «this lorebook entry is the sheet of a character who has a card»: titled «[ Name ] - Section», or titled with the
- * character's name alone («Майки (Бонтен)», «Ран Хайтани — анкета»). A character is taken from the card or from the lorebook, never both.
- * Secrets («[Секрет] …») are knowledge, not a sheet: never matched. → a function, or null when no card is attached.
- */
-export function cardedSheetTest(state, library) {
-  const ids = cardedIds(state, library);
-  if (!ids.size) return null;
-  const personaId = state?.ui?.personaId || '';
-  const people = Object.values(state?.entities ?? {}).filter(entity => entity.id !== personaId);
-  const carded = people.filter(entity => ids.has(entity.id));
-  const cache = new Map();
-  return entry => {
-    if (!entry || isSecretEntry(entry)) return false;
-    const title = parseGateTitle(entry.comment);
-    if (title) {
-      if (!cache.has(title.name)) cache.set(title.name, entityOf(entry, title.name, people));
-      return ids.has(cache.get(title.name));
-    }
-    return carded.some(entity => entryIsAbout(entry, entity));
-  };
-}
-
 /** « (female)» for the card's header: the narrator reads the gender with the rest of the sheet. */
 function genderTag(gender) {
   return gender === 'female' || gender === 'male' ? ` (${gender})` : '';
-}
-
-/** Lorebook entries to take out because a card tells the same: a Map entry → 'drop'. */
-export function planSheetDrops({ lists, state, library }) {
-  const decisions = new Map();
-  const isSheet = cardedSheetTest(state, library);
-  if (!isSheet) return decisions;
-  for (const list of Object.values(lists ?? {})) {
-    if (!Array.isArray(list)) continue;
-    for (const entry of list) if (entry && !entry.disable && isSheet(entry)) decisions.set(entry, 'drop');
-  }
-  return decisions;
 }
 
 /** In what order a card is read when only part of it fits: what makes the person first, the look and the rest later. NSFW is never in a digest. */
@@ -105,16 +68,45 @@ export function digestFor(state, library, ids, total = 9000) {
   return cards.map(card => cardDigest(card, each)).filter(Boolean).join('\n\n');
 }
 
+/** The parts of a card that make a mind: the character first, then the basics (age, place in life, tastes and types), then the voice. */
+const MIND_ORDER = ['character', 'basic', 'voice'];
+
+/**
+ * «Who they are» for the diary of thoughts: for every one of these characters with a card, its character, voice and basics,
+ * cut to share `total` characters. '' when nobody has a card.
+ */
+export function mindsFor(state, library, ids, total = 16000) {
+  const byEntity = cardsByEntity(state, library);
+  const cards = [...new Set(ids)].map(id => byEntity.get(id)).filter(Boolean);
+  if (!cards.length) return '';
+  const each = Math.max(2200, Math.floor(total / cards.length));
+  return cards.map(card => {
+    const head = `## ${card.name}`;
+    let room = each - head.length - 1;
+    const parts = [];
+    for (const kind of MIND_ORDER) {
+      for (const section of filledSections(card).filter(item => item.kind === kind)) {
+        let text = `### ${section.title}\n${sectionText(section)}`;
+        if (room < 120) break;
+        if (text.length + 1 > room) text = `${text.slice(0, room - 2)}…`;
+        room -= text.length + 1;
+        parts.push(text);
+      }
+    }
+    return parts.length ? `${head}\n${parts.join('\n')}` : '';
+  }).filter(Boolean).join('\n\n');
+}
+
 /**
  * Decide the sections of every attached card for the coming reply.
- *   presentIds, mode, turn, tracker, namedText, replyText — as in lore-gate.js planGate;
+ *   presentIds, mode, turn, tracker, namedText, replyText — as for the rules in lore-gate.js;
  *   extraNames — Map entityId → more names to be found by (card-links.js cardNameForms);
  *   config — the gate's settings (the rules per section; `enabled` is not needed here);
  *   maxCharacters — how much the block may hold.
  * → { block: '', report: { people: [{ id, name, cardId, present, named, parts: [{ title, kind, label, action, why, characters }] }],
  *      sent, characters, trimmed, nobody } }
  */
-export function planCards({ state, library, config, extraNames = new Map(), presentIds = [], mode = 'calm', turn = 0, tracker = new Map(), namedText = '', replyText = '', maxCharacters = CARDS_PROMPT_DEFAULTS.maxCharacters }) {
+export function planCards({ state, library, config, extraNames = new Map(), races = new Map(), presentIds = [], mode = 'calm', turn = 0, tracker = new Map(), namedText = '', replyText = '', maxCharacters = CARDS_PROMPT_DEFAULTS.maxCharacters }) {
   const gate = normalizeGate(config);
   const report = { people: [], sent: 0, characters: 0, trimmed: 0, nobody: false };
   const byEntity = cardsByEntity(state, library);
@@ -178,15 +170,15 @@ export function planCards({ state, library, config, extraNames = new Map(), pres
   report.trimmedNames = [];
   for (const person of report.people) {
     const card = byEntity.get(person.id);
-    headers.set(person.id, `## ${[card.name, ...card.aliases.slice(0, 3)].join(' / ')}${genderTag(card.gender || state?.ui?.genders?.[person.id])}`);
+    headers.set(person.id, `## ${[card.name, ...card.aliases.slice(0, 3)].join(' / ')}${genderTag(card.gender || state?.ui?.genders?.[person.id])}${races.get(card.id) ? ` — race: ${races.get(card.id)}` : ''}`);
     taken.set(person.id, []);
   }
-  for (const round of [true, false]) {
+  for (const round of [0, 1, 2]) {
     for (const person of report.people) {
       const card = byEntity.get(person.id);
       const header = headers.get(person.id);
       for (const part of person.parts) {
-        if (part.action !== 'force' || CORE_KINDS.has(part.kind) !== round) continue;
+        if (part.action !== 'force' || roundOf(part.kind) !== round) continue;
         const body = sectionText(card.sections.find(section => section.id === part.sectionId));
         const text = `### ${part.title}\n${body}`;
         const first = !taken.get(person.id).length;

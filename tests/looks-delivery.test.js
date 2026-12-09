@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { addCard, applyOperations, composeOutfit, createDefaultState, createEntity, createOperation, emptyWardrobe, outfitLabel } from '../src/core/index.js';
-import { buildScenePrompt, looksFit, looksIssues, normalizeLooksLimits } from '../src/integration/world-prompt.js';
+import { buildScenePrompt, followLooksLimits, looksFit, looksIssues, normalizeLooksLimits } from '../src/integration/world-prompt.js';
 import { createWorldCallbacks } from '../src/integration/world-actions.js';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
@@ -44,8 +44,21 @@ function dressed() {
 
 test('limits come from the settings, clamped, and never below one card', () => {
   assert.deepEqual(normalizeLooksLimits({}), { card: 300, character: 1200 });
-  assert.deepEqual(normalizeLooksLimits({ card: 5, character: 99999 }), { card: 80, character: 4000 });
+  assert.deepEqual(normalizeLooksLimits({ card: 5, character: 99999 }), { card: 80, character: 16000 });
   assert.deepEqual(normalizeLooksLimits({ card: 900, character: 300 }), { card: 900, character: 900 });
+});
+
+test('one clothes volume changed by hand: the others follow so that everything still goes', () => {
+  const { state, wardrobe } = dressed();
+  const options = (card, character, scene) => ({ wardrobe, maxCharacters: scene, looksLimits: { card, character } });
+  const raised = followLooksLimits(state, options(1000, 200, 300), ['looksCardCharacters']);
+  assert.ok(raised.looksCharacterCharacters > 400 && raised.scenePromptCharacters > 300);
+  assert.equal(raised.looksCardCharacters, undefined, 'what was typed stays');
+  const after = looksFit(state, options(1000, raised.looksCharacterCharacters, raised.scenePromptCharacters));
+  assert.equal(after.needLooks, undefined, 'everything goes whole');
+  assert.equal(followLooksLimits(state, options(900, 300, 6000), ['looksCharacterCharacters']).looksCardCharacters, 300, 'a smaller total takes the size per thing down');
+  assert.deepEqual(followLooksLimits(state, options(1000, 4000, 6000), ['looksCardCharacters']), {}, 'nothing is ever lowered when there is room');
+  assert.deepEqual(followLooksLimits(state, options(1000, 4000, 300), ['scenePromptCharacters']), {}, 'the scene volume typed by hand is left alone');
 });
 
 test('per card: how much of the description reaches the narrator', () => {
@@ -155,16 +168,16 @@ test('when something is cut: the values that send it all; setting them makes eve
   assert.ok(after.parts[hina.id].every(part => part.sent === part.total));
 });
 
-test('a card over 1000 characters is named: it can never go whole', () => {
+test('the longest description a card can hold still fits under the cap per thing', () => {
   let { wardrobe } = dressed();
-  const { wardrobe: next, card } = addCard(wardrobe, { name: 'Пальто', category: 'outerwear', description: 'Длинное пальто. '.repeat(80).trim() });
+  const { wardrobe: next, card } = addCard(wardrobe, { name: 'Пальто', category: 'outerwear', description: 'Длинное пальто. '.repeat(300).trim() });
   wardrobe = next;
   const base = dressed().state;
   const cardIds = [...base.world.wardrobe[hina.id].cardIds, card.id];
   const state = applyOperations(base, [createOperation('wardrobe.set', { entityId: hina.id, outfit: 'x', cardIds })]);
   const need = looksFit(state, { wardrobe, maxCharacters: 6000 }).needLooks;
-  assert.equal(need.card, 1000);
-  assert.deepEqual(need.tooLong.map(item => item.label), ['Пальто']);
+  assert.ok(need.card > 1000 && need.card <= 3000);
+  assert.deepEqual(need.tooLong, []);
 });
 
 test('UI: the advice shows the exact values and its button sets them; all whole shows a green line', () => {

@@ -1,7 +1,7 @@
 /**
- * «Визуальные пресеты» (блок «Визуал» окна Закулисья): сохранить нынешний вид (фон, палитру, свои иконки, тему по настроению)
+ * «Визуальные пресеты» (блок «Визуал» окна Закулисья): сохранить нынешний вид (фон, палитру, палитру отношений, свои иконки, тему по настроению)
  * под именем и потом вернуть одним нажатием. В пресет можно положить любые части: что не отмечено, того в нём нет и при применении оно не меняется.
- * Сами части живут в своих вкладках; они отдают и принимают свои данные через shared.visual.{palette, icons, mood}.
+ * Сами части живут в своих вкладках; они отдают и принимают свои данные через shared.visual.{palette, relations, icons, mood}.
  */
 import { report } from '../core/guard.js';
 import { PART_IDS, PART_LABELS, addPreset, changeParts, describe, normalizePresets, removePreset, renamePreset } from '../core/visual-presets.js';
@@ -11,7 +11,8 @@ const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': 
 const HINTS = {
   background: 'Какой фон стоит в таверне',
   palette: 'Цвета Закулисья и лапки (своя палитра кладётся в пресет целиком)',
-  icons: 'Свои иконки, которые вы загрузили (они делают пресет тяжелее)',
+  relations: 'Цвета стикеров отношений (вкладка «Палитра отношений»): режим, общие цвета и цвета отдельных значков',
+  icons: 'Свои иконки, которые вы загрузили: панели, окна, шторка и чат (они делают пресет тяжелее)',
   mood: 'Правила «темы по настроению»: часы, накал, погода, цвета',
 };
 
@@ -38,6 +39,7 @@ export function startVisualPresets(doc, { settings, save, shared = {}, backgroun
     return {
       background: await background.current(),
       palette: read('палитра', () => visual.palette?.get?.() ?? null),
+      relations: read('палитра отношений', () => visual.relations?.get?.() ?? null),
       icons: read('иконки', () => visual.icons?.get?.() ?? null),
       mood: read('тема', () => visual.mood?.get?.() ?? null),
     };
@@ -62,7 +64,7 @@ export function startVisualPresets(doc, { settings, save, shared = {}, backgroun
   function render() {
     pane.innerHTML = `
       <h3>Визуальные пресеты</h3>
-      <p class="pud-hint">Сохраните нынешний вид под именем: фон, палитру, свои иконки и тему по настроению. Потом одним нажатием вернёте весь набор. Заполнять все части не обязательно: что не отмечено, в пресет не попадёт и при применении не изменится.</p>
+      <p class="pud-hint">Сохраните нынешний вид под именем: фон, палитру, палитру отношений, свои иконки и тему по настроению. Потом одним нажатием вернёте весь набор. Заполнять все части не обязательно: что не отмечено, в пресет не попадёт и при применении не изменится.</p>
       <div class="pud-card pud-card-col">
         <b>Сохранить текущий вид</b>
         <input type="text" class="text_pole" data-vp-new value="${escapeHtml(name)}" maxlength="60" placeholder="Название: например, «Вечерний лаванд»">
@@ -72,7 +74,7 @@ export function startVisualPresets(doc, { settings, save, shared = {}, backgroun
       ${notice ? `<p class="pud-hint pud-vp-note" role="status">${escapeHtml(notice)}</p>` : ''}
       <div class="pud-card pud-card-col">
         <b>Мои пресеты · ${list().length}</b>
-        ${list().length ? `<ul class="pud-vp-list">${list().map(presetRow).join('')}</ul>` : '<p class="pud-lib-empty">Пока пусто: настройте вид во вкладках «Фон», «Палитра», «Иконки», «Тема по настроению» и сохраните его выше.</p>'}
+        ${list().length ? `<ul class="pud-vp-list">${list().map(presetRow).join('')}</ul>` : '<p class="pud-lib-empty">Пока пусто: настройте вид во вкладках «Фон», «Палитра», «Палитра отношений», «Иконки», «Тема по настроению» и сохраните его выше.</p>'}
       </div>`;
   }
 
@@ -85,6 +87,7 @@ export function startVisualPresets(doc, { settings, save, shared = {}, backgroun
     };
     const parts = preset.parts;
     if (parts.palette) await run('palette', () => { if (!visual.palette) throw new Error('вкладка палитры не запущена'); visual.palette.set(parts.palette); });
+    if (parts.relations) await run('relations', () => { if (!visual.relations) throw new Error('палитра отношений не запущена'); visual.relations.set(parts.relations); });
     if (parts.icons) await run('icons', () => { if (!visual.icons) throw new Error('вкладка иконок не запущена'); visual.icons.set(parts.icons); });
     if (parts.mood) await run('mood', () => { if (!visual.mood) throw new Error('вкладка темы не запущена'); visual.mood.set(parts.mood); });
     if (parts.background) await run('background', () => background.apply(parts.background.name));

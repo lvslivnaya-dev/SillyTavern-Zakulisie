@@ -10,6 +10,8 @@ import {
   makeCustomPalette, normalizeHex, paletteById, paletteVars, sanitizeCustomPalettes, setCustomDark,
 } from '../core/palettes.js';
 import { buildPalettePrompt, paletteFromReply, parsePaletteReply } from '../core/palette-ai.js';
+import { dominantColors, paletteFromImage } from '../core/palette-image.js';
+import { readBackgroundPixels } from '../integration/background-api.js';
 
 export const DARK_CLASS = 'pud-dark';
 /** Классы на body, которые убирают лапки: ключ настройки settings.paws → класс. */
@@ -67,9 +69,9 @@ const editorHtml = (p, openGroups, deleteArmed) => `
 
 /**
  * @param {Document} doc
- * @param {{ settings: any, save: () => void, shared?: any, generate?: (opts: object) => Promise<string> }} deps
+ * @param {{ settings: any, save: () => void, shared?: any, generate?: (opts: object) => Promise<string>, readBackground?: () => Promise<{ data: ArrayLike<number>, name?: string }> }} deps
  */
-export function startPalette(doc, { settings, save, shared = {}, generate }) {
+export function startPalette(doc, { settings, save, shared = {}, generate, readBackground = () => readBackgroundPixels(doc) }) {
   settings.customPalettes = sanitizeCustomPalettes(settings.customPalettes);
   const custom = () => settings.customPalettes;
   const known = id => [...PALETTES, ...custom()].some(item => item.id === id);
@@ -109,6 +111,8 @@ export function startPalette(doc, { settings, save, shared = {}, generate }) {
     const openGroups = new Set(COLOR_GROUPS.map((group, index) => group.open ? index : -1).filter(index => index >= 0));
     let deleteArmed = false;
     const ai = { desc: '', busy: false, note: '' };
+    let bgNote = '';
+    let bgLast = null; // the palette made from the background: { id, variant }, so «Другой вариант» can remake it
     const labelOf = key => COLOR_GROUPS.flatMap(group => group.fields).find(([k]) => k === key)?.[1] ?? key;
     const editing = () => custom().find(item => item.id === settings.palette);
 
@@ -128,6 +132,11 @@ export function startPalette(doc, { settings, save, shared = {}, generate }) {
             </label>`).join('')}
         </div>
         <div class="pud-tabs-sub pud-palmine">Мои палитры</div>
+        <div class="pud-palai">
+          <button type="button" class="menu_button" data-pal-bg${ai.busy ? ' disabled' : ''} title="Цвета берутся из самой картинки, модель не нужна"><i class="fa-solid fa-image" aria-hidden="true"></i> Подобрать под фон</button>
+          ${bgLast && editing()?.id === bgLast.id ? `<button type="button" class="menu_button" data-pal-bg-next${ai.busy ? ' disabled' : ''} title="Те же цвета картинки, но роли меняются местами: фон одним цветом, кнопки другим"><i class="fa-solid fa-shuffle" aria-hidden="true"></i> Другой вариант</button>` : ''}
+        </div>
+        ${bgNote ? `<p class="pud-hint pud-palbg-note">${escapeHtml(bgNote)}</p>` : ''}
         ${generate ? `<div class="pud-palai">
           <input type="text" class="text_pole" data-pal-desc maxlength="200" value="${escapeHtml(ai.desc)}"
             placeholder="Опиши палитру: молочно-розовая, лавандовый вечер, мятное мороженое…"${ai.busy ? ' disabled' : ''}>
@@ -183,7 +192,7 @@ export function startPalette(doc, { settings, save, shared = {}, generate }) {
       try {
         const base = paletteById(settings.palette, custom());
         const reply = await generate({ ...buildPalettePrompt(description, base), responseLength: 2000 });
-        const { palette, missing, fixed } = paletteFromReply(parsePaletteReply(reply), base, custom(), description);
+        const { palette, missing, fixed, darkened } = paletteFromReply(parsePaletteReply(reply), base, custom(), description);
         custom().push(palette);
         settings.palette = palette.id;
         deleteArmed = false;
@@ -191,12 +200,45 @@ export function startPalette(doc, { settings, save, shared = {}, generate }) {
         save();
         ai.note = [
           `Готово: «${palette.title}».`,
-          missing.length ? `Модель не дала ${missing.length} цв., их взял из прошлой палитры.` : '',
+          missing.length ? `Модель не дала ${missing.length} цв., их взял из образца ${palette.dark ? 'тёмной' : 'светлой'} палитры.` : '',
+          darkened.length ? `Затемнил подложки, которые модель сделала светлее своего фона: ${darkened.map(labelOf).join(', ')}.` : '',
           fixed.length ? `Подправил, чтобы читалось: ${fixed.map(labelOf).join(', ')}.` : '',
         ].filter(Boolean).join(' ');
       } catch (error) {
         report('палитра по описанию', error);
         ai.note = `Не вышло: ${error?.message ?? error}. Проверь, что модель подключена, и попробуй ещё раз.`;
+      } finally {
+        ai.busy = false;
+        render();
+      }
+    };
+
+    /**
+     * Палитра под картинку фона: главные цвета берутся из пикселей, тема тёмная или светлая по яркости картинки.
+     * again: «Другой вариант» — те же цвета картинки, но роли меняются (фон одним оттенком, кнопки другим); палитра переделывается на месте, новая не копится.
+     */
+    const fromBackground = async (again = false) => {
+      if (ai.busy) return;
+      ai.busy = true;
+      bgNote = 'Смотрю на фон…';
+      render();
+      try {
+        const { data, name } = await readBackground();
+        const found = dominantColors(data);
+        const old = again && bgLast ? custom().findIndex(item => item.id === bgLast.id) : -1;
+        const variant = old >= 0 ? bgLast.variant + 1 : 0;
+        const made = paletteFromImage(found, paletteById(settings.palette, custom()), custom(), name ? `Под фон: ${name}` : 'Под фон', variant);
+        if (!made) throw new Error('на картинке нечего взять: она пустая или прозрачная');
+        if (old >= 0) { made.palette.id = bgLast.id; custom()[old] = made.palette; } else custom().push(made.palette);
+        bgLast = { id: made.palette.id, variant: made.variant };
+        settings.palette = made.palette.id;
+        deleteArmed = false;
+        reapply();
+        save();
+        bgNote = `Готово: «${made.palette.title}», ${made.dark ? 'тёмная' : 'светлая'}, потому что фон ${made.dark ? 'тёмный' : 'светлый'}. Вариант ${made.variant + 1} из ${made.variants}: фон ${made.palette.bg}, кнопки ${made.palette.accent}. Главные цвета картинки: ${made.colors.slice(0, 4).join(', ')}. «Другой вариант» меняет цвета ролями местами (чтобы оставить этот, сделай его копию кнопкой «+» ниже), в редакторе палитры любой цвет правится руками.`;
+      } catch (error) {
+        report('палитра под фон', error);
+        bgNote = `Не вышло: ${error?.message ?? error}.`;
       } finally {
         ai.busy = false;
         render();
@@ -214,6 +256,8 @@ export function startPalette(doc, { settings, save, shared = {}, generate }) {
       try {
         const target = event.target;
         if (target.closest('[data-pal-gen]')) { generateFromText(); return; }
+        if (target.closest('[data-pal-bg-next]')) { fromBackground(true); return; }
+        if (target.closest('[data-pal-bg]')) { fromBackground(); return; }
         if (target.closest('[data-pal-new]')) {
           const base = paletteById(settings.palette, custom());
           const fresh = makeCustomPalette(base, custom());

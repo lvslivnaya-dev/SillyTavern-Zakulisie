@@ -134,3 +134,21 @@ test('a field for the time of day: the colon stands from the start, digits only,
   input.dispatchEvent(new window.Event('blur'));
   assert.equal(input.value, '');
 });
+
+test('a calendar may carry its holidays: they are kept, and become events that come back every year', async () => {
+  const { holidayEvents, occursOn, normalizeCalendar } = await import('../src/core/calendar.js');
+  const made = system({ holidays: [
+    { title: 'Первый свет', date: '1-1', note: 'Новый год', intensity: 2, ahead: 3 },
+    { title: 'Ярмарка', date: '01-02', endDate: '01-04' },
+    { title: 'Нет такого дня', date: '99-99' },
+    { title: '', date: '01-01' },
+  ] });
+  assert.deepEqual(made.holidays.map(item => [item.title, item.date, item.endDate ?? '']), [['Первый свет', '01-01', ''], ['Ярмарка', '01-02', '01-04']]);
+  assert.deepEqual(normalizeSystem(made).holidays, made.holidays);
+  assert.equal(system().holidays, undefined);
+  const events = holidayEvents(made);
+  assert.deepEqual(events.map(event => [event.title, event.date, event.endDate ?? '', event.kind, event.repeat]), [['Первый свет', '0001-01-01', '', 'holiday', 'yearly'], ['Ярмарка', '0001-01-02', '0001-01-04', 'holiday', 'yearly']]);
+  const calendar = normalizeCalendar({ system: made, events });
+  assert.equal(calendar.events.length, 2);
+  assert.ok(occursOn(calendar.events[0], '4136-01-01', makeClock(made)));
+});

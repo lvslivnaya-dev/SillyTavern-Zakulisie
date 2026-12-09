@@ -11,9 +11,9 @@ function sample() {
   const added = addLibraryCharacter(library, { folderId: folder.id, name: 'Рика', aliases: ['Рикка'], persona: true, avatar: 'rika.png' });
   const lib = updateLibraryCharacter(added.library, added.character.id, {
     sections: [
-      { kind: 'visual', title: 'Visual', text: 'Невысокая, веснушки, рыжие волосы' },
-      { kind: 'voice', title: 'Voice', text: 'Тихий низкий голос' },
-      { kind: 'other', title: 'Public Info', text: 'Студентка' },
+      { kind: 'visual', title: 'Внешность', text: 'Невысокая, веснушки, рыжие волосы' },
+      { kind: 'voice', title: 'Голос', text: 'Тихий низкий голос' },
+      { kind: 'other', title: 'Публичная информация', text: 'Студентка' },
     ],
     records: [
       { text: 'Рэн видит в ней младшую сестру', about: ['Рэн'], knows: ['Мику'] },
@@ -58,7 +58,7 @@ test('the block: sections, notes and secrets with who knows; empty when there is
   const block = buildPersonaPrompt(card, { present: ['Рэн'] });
   assert.match(block, /^\[PERSONA — Рика\]\nlooks: Невысокая, веснушки/);
   assert.match(block, /voice: Тихий низкий голос/);
-  assert.match(block, /info\[Public Info\]: Студентка/);
+  assert.match(block, /info\[Публичная информация\]: Студентка/);
   assert.match(block, /note\[Рэн\]: Рэн видит в ней младшую сестру/);
   assert.match(block, /secret\[known only to Рэн\]: Носит шрамы под рукавами/);
   assert.match(block, /\[\/PERSONA\]$/);
@@ -89,10 +89,10 @@ test('the cards of an earlier version move to the library', () => {
 test('a persona card always has its looks and its voice, whatever is done to the sections', () => {
   const { library, folder } = addFolder(emptyLibrary(), { name: 'Персоны' });
   const made = addLibraryCharacter(library, { folderId: folder.id, name: 'Рика', persona: true });
-  const bare = updateLibraryCharacter(made.library, made.character.id, { sections: [{ kind: 'other', title: 'Public Info', text: 'Студентка' }] });
+  const bare = updateLibraryCharacter(made.library, made.character.id, { sections: [{ kind: 'other', title: 'Публичная информация', text: 'Студентка' }] });
   assert.deepEqual(bare.characters[0].sections.map(section => section.kind), ['visual', 'voice', 'other', 'private'], 'the ones that were taken away come back, empty: looks and voice in front, the hidden character last');
   const hero = addLibraryCharacter(library, { folderId: folder.id, name: 'Рэн' });
-  const heroBare = updateLibraryCharacter(hero.library, hero.character.id, { sections: [{ kind: 'other', title: 'Biography', text: 'x' }] });
+  const heroBare = updateLibraryCharacter(hero.library, hero.character.id, { sections: [{ kind: 'other', title: 'Биография', text: 'x' }] });
   assert.equal(heroBare.characters.find(card => card.id === hero.character.id).sections.length, 1, 'a character card is not forced to hold them');
 });
 
@@ -120,7 +120,7 @@ test('a persona note: the name, the line about her, the looks, the voice; a list
   const listed = draftFromPersonaNote('Person/Веспер.md', 'Имя: Веспер, Весп, Пера\n\nВнешность тут.\n\nГолос тут.\n');
   assert.deepEqual([listed.name, listed.aliases], ['Веспер', ['Весп', 'Пера']]);
   assert.equal(draftFromPersonaNote('Person/Кобаяси Ая.md', '**Кобаяси Ая**\n\nА.\n\nБ.\n').name, 'Кобаяси Ая');
-  const headed = draftFromPersonaNote('Person/Х.md', 'Х\n\n### Внешность\nРыжая\n### Voice\nТихая\n### Прошлое\nУчилась\n');
+  const headed = draftFromPersonaNote('Person/Х.md', 'Х\n\n### Внешность\nРыжая\n### Голос\nТихая\n### Прошлое\nУчилась\n');
   assert.deepEqual(headed.sections.map(section => section.kind), ['visual', 'voice', 'other']);
   assert.equal(draftFromPersonaNote('Person/Person.md', '---\njpg: x\n---\n'), null, 'an empty note is not a persona');
   assert.equal(draftsFromPersonaNotes([{ path: 'a/b.txt', text: 'x' }]).length, 0);
@@ -242,7 +242,7 @@ test('the hidden character is a section of the persona card that never reaches t
   const { library, folder } = addFolder(emptyLibrary(), { name: 'Персоны' });
   const made = addLibraryCharacter(library, { folderId: folder.id, name: 'Рика', persona: true });
   const lib = updateLibraryCharacter(made.library, made.character.id, { sections: [
-    { kind: 'visual', title: 'Visual', text: 'Рыжая' }, { kind: 'private', title: 'Hidden character', text: 'Колючая, но теряется от нежности' }] });
+    { kind: 'visual', title: 'Внешность', text: 'Рыжая' }, { kind: 'private', title: 'Hidden character', text: 'Колючая, но теряется от нежности' }] });
   const card = lib.characters[0];
   assert.equal(privateText(card), 'Колючая, но теряется от нежности');
   assert.ok(!filledSections(card).some(section => section.kind === 'private'), 'not in the sections that go out');

@@ -64,7 +64,7 @@ test('parseKnowledge keeps good items, drops bad ones, never throws', () => {
     met: [{ ids: ['a', 'b'], status: 'friends' }, { ids: ['a', 'b'], status: 'known' }],
     leaks: [{ entityId: 'c', eventId: 'e', quote: 'x'.repeat(500) }],
   });
-  assert.deepEqual(parsed.scene, { presentIds: ['a', 'b'], entered: [], left: [], location: 'склад', lore: null });
+  assert.deepEqual(parsed.scene, { presentIds: ['a', 'b'], entered: [], left: [], location: 'склад' });
   assert.deepEqual(parsed.events, [{ key: 'n1', text: 'Признание', witnessIds: ['a'], secret: false }]);
   assert.deepEqual(parsed.learned, [{ eventId: 'e', entityId: 'c', source: 'told' }]);
   assert.deepEqual(parsed.met, [{ ids: ['a', 'b'], status: 'known' }]);
@@ -141,11 +141,13 @@ test('an unchanged scene writes nothing; swiping the reply restores everything',
 test('who came and went wins over a cast list the model merely repeated', () => {
   // world(): Майки, Дракен and Судзу are in the garage; Ран is elsewhere.
   const same = [mikey.id, draken.id, suzu.id];
-  const cast = scene => analyse(world(), parseKnowledge({ scene })).state.knowledge.scene.presentIds;
+  const text = 'Дракен молча вышел из гаража. Судзу тоже ушла домой. Ран заглянул и тут же ушёл прочь.';
+  const cast = scene => applyAnalysisResult(world(), { operations: [], knowledge: parseKnowledge({ scene }) }, { messageId: '143', messageIndex: 143 }, [], { text }).state.knowledge.scene.presentIds;
+  const gone = (id, quote) => [{ id, quote }];
   assert.deepEqual(cast({ presentIds: same, entered: [ran.id] }), [...same, ran.id].sort(), 'вошёл, а список повторён старый');
-  assert.deepEqual(cast({ presentIds: same, left: [draken.id] }), [mikey.id, suzu.id].sort(), 'ушёл, а в списке остался');
-  assert.deepEqual(cast({ entered: [ran.id], left: [suzu.id] }), [mikey.id, draken.id, ran.id].sort(), 'списка нет вовсе');
-  assert.deepEqual(cast({ presentIds: same, entered: [ran.id], left: [ran.id] }), same.slice().sort(), 'зашёл и вышел за один ответ');
+  assert.deepEqual(cast({ presentIds: same, left: gone(draken.id, 'Дракен молча вышел из гаража') }), [mikey.id, suzu.id].sort(), 'ушёл, а в списке остался');
+  assert.deepEqual(cast({ entered: [ran.id], left: gone(suzu.id, 'Судзу тоже ушла домой') }), [mikey.id, draken.id, ran.id].sort(), 'списка нет вовсе');
+  assert.deepEqual(cast({ presentIds: same, entered: [ran.id], left: gone(ran.id, 'Ран заглянул и тут же ушёл') }), same.slice().sort(), 'зашёл и вышел за один ответ');
   assert.equal(parseKnowledge({ scene: { location: 'мост' } }).scene, null);
 });
 
@@ -166,7 +168,7 @@ test('trackKnowledge off: the chronicle is ignored', () => {
 });
 
 test('materializeKnowledge with nothing to do is a no-op', () => {
-  assert.deepEqual(materializeKnowledge(null, {}), { leaks: [], deaths: [], reveals: [], secrets: [] });
+  assert.deepEqual(materializeKnowledge(null, {}), { leaks: [], deaths: [], reveals: [], secrets: [], sceneMoves: null });
 });
 
 function fakeModel(reply) {

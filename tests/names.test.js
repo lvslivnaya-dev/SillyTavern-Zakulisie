@@ -1,4 +1,4 @@
-/** Names in any script: sound matching, the matching steps, other names from lorebooks, safe merges. */
+/** Names in any script: sound matching, the matching steps, safe merges. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -6,7 +6,6 @@ import {
   applyOperations, createDefaultState, createEntity, createOperation, duplicateCandidates, matchEntity, mergeClashes,
   namesMaybeAlike, namesSoundAlike, relationshipId, resolveEntityId,
 } from '../src/core/index.js';
-import { aliasesFromBooks, keyNames } from '../src/integration/name-sources.js';
 
 test('the same sound across scripts and romanizations', () => {
   for (const [left, right] of [
@@ -64,23 +63,6 @@ test('merging keeps the scales: the kept line stays; an empty kept line takes th
   assert.equal(state.relationships[relationshipId(ran.id, takeomi.id)].scales.respect, 25, 'the empty one took what the story built');
 });
 
-test('other names from the lorebook: plain and «whole word» regex keys; never a name that fits two', () => {
-  assert.deepEqual(keyNames('/(?<![\\p{L}\\p{M}\\p{N}_-])(?:харучие|харучиё)(?![\\p{L}\\p{M}\\p{N}_-])/iu'), ['Харучие', 'Харучиё']);
-  assert.deepEqual(keyNames('/(?<![\\p{L}\\p{M}\\p{N}_-])сано[ \\t]+манджиро(?![\\p{L}\\p{M}\\p{N}_-])/iu'), ['Сано Манджиро']);
-  assert.deepEqual(keyNames('/(?<![\\p{L}])главар(?:е|ей)[ \\t]+бонтен(?![\\p{L}])/iu'), [], 'endings: nothing');
-  assert.deepEqual(keyNames('Ран-сан'), ['Ран-сан']);
-  const book = { entries: {
-    1: { comment: '[ Ran Haitani ] - Basic Info', key: ['Ран', 'Хайтани', 'Хайтани Ран', 'ran'] },
-    2: { comment: '[ Rindo Haitani ] - Basic Info', key: ['Риндо', 'Хайтани'] },
-    3: { comment: '[ Takeomi Akashi ] - Visual', key: ['Такеоми', 'Акаши', 'Akashi'] },
-    4: { comment: 'Ран и Судзу', key: ['Судзу'] },
-  } };
-  const found = aliasesFromBooks(base(), [book]);
-  assert.deepEqual(found.get(ran.id), ['Ран', 'Хайтани Ран', 'Ran']);
-  assert.deepEqual(found.get(rindo.id), ['Риндо']);
-  assert.deepEqual(found.get(takeomi.id), ['Такеоми'], 'Акаши is a word of Хина too');
-});
-
 // ---- The page ---------------------------------------------------------------------
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
@@ -111,9 +93,6 @@ test('«Персонажи»: a maybe pair asks «Это один» / «Разн
     byText('Разные люди').click();
     await flush();
     assert.deepEqual(calls.at(-1), ['onDistinctCharacters', { firstId: kakucho.id, secondId: ran.id }]);
-    byText('Другие имена').click();
-    await flush();
-    assert.equal(calls.at(-1)[0], 'onAliasesFromLore');
     shadow.querySelector('.ku-person').click();
     assert.ok(shadow.querySelector('select[aria-label="Главное имя"]'));
   } finally { studio.destroy(); }

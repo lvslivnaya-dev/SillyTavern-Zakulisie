@@ -1,5 +1,15 @@
+import { configureTags } from './src/shared/tag-hub.js';
+import { updateLibraryItem, updateLocation } from './src/core/location-library.js';
+import { updateCard, updateLook } from './src/core/wardrobe.js';
 import { initPudrenitsa } from './src/pud/start.js';
-import {
+import { parseModelObject, requestStructured } from './src/integration/analyzer.js';
+import { addToAlbum, mergeChatAlbum, normalizeAlbumBook, removeFromAlbum, updateAlbumItem } from './src/core/album.js';
+import { buildThoughtsBlock, buildWhereabouts, cooledDown, forkRequest, initiativeIdeas, offstageNow, parseForks, positionsNow, pruneThoughts, replySpeed, thoughtPages, wishPrompt } from './src/core/turn-extras.js';
+import { formerHasHistory, releaseFormerPersonas, replyAfter, trimHandMarks, withHandMarks, withPlayerPosts } from './src/integration/scene-presence.js';
+import { watchSpaces } from './src/integration/chat-spaces.js';
+import { STORY_LIMITS, applyLength, charsLabel, storyChars, trimStory } from './src/core/story.js';
+import { cleanContinueEnd, continueInstruction, joinContinuation, seamTail } from './src/core/continue-seam.js';
+import { fixedByEntity, missingFixed,
   applyOperation,
   applyOperations,
   createDefaultState,
@@ -15,6 +25,7 @@ import {
   replayBase,
   rollbackMessage,
   addHeadcanons,
+  closestFact,
   dropAutoHeadcanons,
   headcanonKey,
   headcanonPairIds,
@@ -25,12 +36,15 @@ import {
   updateHeadcanons,
   selectRuntimePrompt,
   buildKnowledgePrompt,
-  cleanSecretText,
   anchorFor,
+  parseTypedDate,
   calendarShortDate,
   clockOf,
   EVENT_KINDS,
   comingEvents,
+  lastingCards,
+  QUEST_LIMITS,
+  randomStart,
   eventsWithQuests,
   monthView,
   READY_SYSTEMS,
@@ -43,7 +57,7 @@ import {
   dateOfDay,
   fromTemplate,
   normalizeCalendar,
-  normalizeEvent,
+  holidayEvents, normalizeEvent,
   normalizeTemplates,
   BUILTIN_CLIMATES,
   BUILTIN_SCENARIOS,
@@ -72,7 +86,7 @@ import {
   updateNameFolder,
   buildNamesPrompt,
   addSong, addSongFolder, importSongs, muteSong, normalizeSongState, normalizeSongs, pinSong, planSongs, recentText, removeSongFolder, removeSongs, unmuteSong, unpinSong, updateSong, updateSongFolder,
-  INTIMACY_STAGES, aheadGroups, stageOf, heatLevel, buildQuestsPrompt, cleanShifts, closingLine, closingShifts, currentStep, groupQuests, progressOf, questCue, questId, questsOf, dueText, daysLeft, QUEST_STATUSES,
+  INTIMACY_STAGES, aheadGroups, stageOf, heatLevel, buildQuestsPrompt, cleanShifts, closingLine, closingShifts, currentStep, groupQuests, progressOf, questCue, questId, questsOf, dueText, startText, daysLeft, QUEST_STATUSES,
   currentLocation,
   normalizeNames, normalizeAlias,
   cardNameEntry, updateLibraryCharacter, privateText, stripLatinAliases, normalizePersonaCards, addBond, updateBond, removeBond, selectBonds, buildBondsPrompt, buildPersonaPrompt, findPersonaCard, migratePersonaCards, addFolder, addLibraryCharacter,
@@ -85,9 +99,6 @@ import {
   updateName,
   wordsToFill,
   toTemplate,
-  loreSecretEvent,
-  secretEntriesOf,
-  stripSecretEntries,
   presentIds,
   howKnows,
   isDead,
@@ -97,20 +108,22 @@ import {
   buildChroniclePrompt,
   chronicleConfig,
   normalizeChronicle,
+  sceneItems,
   eventsOn,
+  worldCalendarStep,
 } from './src/core/index.js';
 import { addMediaItem, normalizeMedia, removeMediaItem, updateMediaItem, sceneMoods, suggestMedia } from './src/core/index.js';
-import { moodList, normalizeMoods } from './src/pud/core/moods.js';
 import { createMediaDock } from './src/ui/media-dock.js';
 import { renderMediaPane } from './src/ui/media-pane.js';
 import { lookupMediaTitle } from './src/integration/media-title.js';
 import {
-  armCue, buildDirectionPrompt, cueBadge, cueLabel, normalizeDirection, normalizeFavorites,
+  activeCues, armCue, buildDirectionPrompt, cueBadge, cueLabel, normalizeDirection, normalizeFavorites,
   globalPinLeft, markNoteUsed, noteCooldownLeft, normalizeNoteLibrary, pinLeft, pinNote, presenceAfterReply, removeCue, removeNote, replyCountOf, saveNote, silenceCounts, startGeneration, unpinNote,
   editNote, editPin, planEvent,
 } from './src/core/direction.js';
 import { absOf, describePlan, makePlan, normalizePlans, removePlan } from './src/core/event-plan.js';
 import { WEATHER_TEMPLATES, clearWeatherDays, paintDays, paintWeather, templateDays } from './src/core/weather.js';
+import { RANDOM_DAYS_MAX, randomDays, weatherAlerts, weatherChanges } from './src/core/weather-random.js';
 import { analyzeHistoryBatch, analyzeKnowledge, analyzeMessage, discoverHistoryCharacters } from './src/integration/analyzer.js';
 import { selectKnowledgeCandidates } from './src/integration/knowledge-analysis.js';
 import { detectConflicts } from './src/integration/conflicts.js';
@@ -120,72 +133,123 @@ import { folderName } from './src/pud/core/extensions.js';
 import { createConsoleLog, formatConsoleReport, looksLikeProblem } from './src/core/console-log.js';
 import { startConsoleWatch } from './src/integration/console-watch.js';
 import { buildCleanerBackup, cleanerFilename, formatBytes, parseCleanerBackup, removeSettings, restoreSettings, scanSettings } from './src/core/settings-cleaner.js';
-import { clearRelationshipPrompt, updateGmPrompt, updateCalendarPrompt, updateCardsPrompt, updateDirectionPrompt, updateChroniclePrompt, updateKnowledgePrompt, updateNamesPrompt, updatePersonaPrompt, updateBondsPrompt, updateQuestsPrompt, updateRelationshipPrompt, updateScenePrompt, updateSongsPrompt } from './src/integration/prompt.js';
+import { clearRelationshipPrompt, updateGmPrompt, updateCalendarPrompt, updateCardsPrompt, updateEncyclopediaPrompt, updateDirectionPrompt, updateChroniclePrompt, updateKnowledgePrompt, updateNamesPrompt, updatePersonaPrompt, updateBondsPrompt, updateQuestsPrompt, updateRelationshipPrompt, updateScenePrompt, updateSongsPrompt, updatePhonePrompt } from './src/integration/prompt.js';
+import { mountPhone } from './src/integration/phone.js';
+import { mountAskWorld } from './src/integration/ask-world.js';
+import { askSources, askWorld, postsRange, searchWorld } from './src/core/ask-world.js';
+import { askHelper } from './src/core/ask-helper.js';
+import { embeddingSimilarity } from './src/integration/ask-search.js';
+import { GROUP_LABELS as ENTRY_GROUP_LABELS, TYPE_LABELS as ENTRY_TYPE_LABELS } from './src/ui/pages/encyclopedia.js';
+import { TYPE_GUIDE } from './src/ui/pages/encyclopedia-guide.js';
+import { ENTRY_GROUPS } from './src/core/worlds.js';
+import { templateSections as entryTemplateSections } from './src/core/worlds-templates.js';
+import { alreadyRead, awaitsNewSwipe, readOfAnotherText, stateBeforeRedone } from './src/core/swipes.js';
+import { buildPhonePrompt, buildReplyRequest, hasPhone, personaTexted, findPerson as findPhonePerson, keyOf as phoneKey, readPhone, PHONE_READ, replyWithPhone, pendingPhone, dropPhoneReadings, PHONE_PASSES, witnessedPosts } from './src/core/phone.js';
+import { findPlaceFacts } from './src/integration/place-facts.js';
 import { fillNameForms } from './src/integration/name-forms.js';
 import { generateClimate, generateWeatherDays } from './src/integration/weather-generation.js';
 import { generateCalendarTemplate, generateHolidays } from './src/integration/calendar-generation.js';
-import { buildScenePrompt, looksFit, newlyDropped } from './src/integration/world-prompt.js';
+import { buildScenePrompt, followLooksLimits, looksFit, sceneShortage } from './src/integration/world-prompt.js';
+import { createTokenCounter } from './src/integration/token-counter.js';
+import { placesForChronicle, rulesForChronicle } from './src/core/worlds-facts.js';
+import { liveData } from './src/core/worlds.js';
+import { updateEntry } from './src/core/worlds.js';
+import { secretSectionsOf } from './src/core/worlds-chat.js';
+import { lostBetween, mountShortageBanner } from './src/integration/shortage.js';
+import { mountAutoHint } from './src/integration/auto-hint.js';
 import { createReminders, createWorldCallbacks } from './src/integration/world-actions.js';
 import { linkedCards } from './src/integration/location-links.js';
 import { linkedItems } from './src/integration/item-links.js';
 import { cardLinks, cardNameForms, cardsByEntity, closetsByEntity } from './src/integration/card-links.js';
-import { cardedSheetTest, digestFor, planCards, planSheetDrops } from './src/integration/card-prompt.js';
+import { cardDigest, digestFor, mindsFor, planCards } from './src/integration/card-prompt.js';
 import { translateSections } from './src/integration/card-translate.js';
 import { generateCardSections } from './src/integration/card-generate.js';
+import { mentionedRecords } from './src/core/mentions.js';
 import { auParsePrompt, parseAuAnswer } from './src/core/au-notes.js';
 import { dormantItemIds } from './src/integration/item-tidy.js';
-import { aliasOperations, aliasesFromBooks } from './src/integration/name-sources.js';
 import { createWardrobeCallbacks, createWardrobeStore } from './src/integration/wardrobe-actions.js';
 import { createHoraeCallbacks } from './src/integration/horae-import.js';
 import {
   LIBRARY_IMAGE_FOLDER, browseImageFolder, copyImageTo, deleteWardrobeImage, folderStorageStatus, isTreeImage, listInbox, moveTreeImage, prepareInbox,
-  setImageFolder, storedImageForModel, fileToDataUrl, shrinkDataUrl, VISION_MAX_SIDE, treeDirOf, uploadToTree, uploadWardrobeImage, imageUrl,
+  setImageFolder, storedImageForModel, fileToDataUrl, shrinkDataUrl, VISION_MAX_SIDE, treeDirOf, uploadToTree, uploadWardrobeImage, uploadFullImage, imageUrl,
 } from './src/integration/wardrobe-images.js';
 import { inboxDirectories, newThingFiles, newTreeFiles, placeFromPath, THINGS_DIR, treeDirFor } from './src/integration/wardrobe-inbox.js';
 import { libraryDirectories, newLibraryFiles } from './src/integration/library-inbox.js';
 import { countImages, moveImages } from './src/integration/image-move.js';
 import { TEST_IMAGE, TEST_PROMPT, askAboutImage, listVisionChoices, visionSettings } from './src/integration/vision.js';
-import { hideSummarized, summarizedMarks } from './src/integration/chronicle-run.js';
-import { createChronicleRunner } from './src/integration/chronicle-actions.js';
+import { WHERE_MARKER, hideSummarized, summarizedMarks } from './src/integration/chronicle-run.js';
+import { sceneEventOperations, sceneTransaction } from './src/integration/scene-events.js';
+import { createChronicleRunner, nextSceneText } from './src/integration/chronicle-actions.js';
 import { getSettings, GM_METADATA_KEY, KULISY_BUILD, SCENE_PROMPT_KEY } from './src/integration/settings.js';
-import { ASSISTANTS, CUSTOM_ASSISTANT_ID, DEFAULT_GM_NAME, DEFAULT_GM_PROMPT, GM_AVATAR_MAX, GM_LIMITS, acceptProposal, addMessage, dropLastReply, buildGmPrompt, buildGmRequest, clearTalk, continueTalk, editConclusion, normalizeGm, normalizeGmSettings, parseAddresses, patchCustoms, rejectProposal, removeConclusion, resolveAssistant, setProposal, splitReply, toggleConclusion } from './src/core/gm-assistant.js';
+import { DEFAULT_GM_NAME, DEFAULT_GM_PROMPT, GM_LIMITS, acceptProposal, addMessage, dropLastReply, buildGmPrompt, buildGmRequest, clearTalk, continueTalk, editConclusion, normalizeGm, normalizeGmSettings, parseAddresses, rejectProposal, removeConclusion, resolveAssistant, setProposal, splitReply, toggleConclusion } from './src/core/gm-assistant.js';
 import { createHistoryBatches, rebuildWithoutAutomaticHistory, historyFingerprint, sampleHistory } from './src/integration/history.js';
 import { applyAnalysisResult, describeProposedChanges, tempoDelta } from './src/integration/analysis-operations.js';
-import { loadLinkedLore, loadGroupLore, generationBooks, analyzeLorebookCharacters, canonKeys, namesMatch } from './src/integration/lorebooks.js';
-import { generateGrowthFactors, generatePairGoal, directionPresets, generateTriangleFactors, generateTriangleGoal, generateHeadcanons, matchingKeys } from './src/integration/growth.js';
+import { aliasOperations } from './src/integration/name-sources.js';
+import { canonKeys, namesMatch } from './src/integration/name-match.js';
+import { generateGrowthFactors, generatePairGoal, directionPresets, generateTriangleFactors, generateTriangleGoal, generateHeadcanons } from './src/integration/growth.js';
 import { pairTropeFactors, pairTropePace, pairTropes, triangleTropeFactors, triangleTropes, tropeLabel } from './src/integration/tropes.js';
 import { getAnalysisTokenUsage } from './src/integration/analyzer.js';
 import { onChangeBusy, getBusy, resetBusy, withBusy } from './src/integration/busy.js';
-import { clearLog, formatLog, logEvent } from './src/integration/diagnostics.js';
-import { AUX_PURPOSES, auxEnabledFor, auxGenerate, fetchAuxModels, listAuxProfiles, routedContext } from './src/integration/llm.js';
+import { clearLog, formatLog, logEvent, timed, watchLongTasks } from './src/integration/diagnostics.js';
+import { AUX_PURPOSES, auxEnabledFor, auxGenerate, fetchAuxModels, listAuxProfiles, ownModelFor, routedContext } from './src/integration/llm.js';
 import { collectRecords, triangleEdges } from './src/core/records.js';
 import { mountExtensionShell, mountWindowButtons } from './src/integration/shell.js';
-import { WINDOWS, normalizeLayout, reopenOnLoad, windowOf } from './src/ui/layout.js';
+import { applyBarSide, normalizeBarSide } from './src/integration/bar-position.js';
+import { WINDOWS, normalizeLayout, windowOf } from './src/ui/layout.js';
 import { mountMessageButtons } from './src/integration/message-buttons.js';
-import { mountChatOverlay, extraPanes, extraPaneHooks, mediaSection, DRAWER_TILES } from './src/integration/chat-overlay.js';
+import { mountQuoteChip } from './src/integration/quote-chip.js';
+import { mountChatOverlay, extraPanes, extraPaneHooks, mediaSection, journeySection, threadsSection, DRAWER_TILES } from './src/integration/chat-overlay.js';
+import { firstEvents, foldLedger, ledgerConfig, ledgerCue, ledgerNote, ledgerPrompt, ledgerRequest, normalizeHand, rumorAllowed, rumorTurn, itemId } from './src/core/ledger.js';
+import { registerLedgerPanes } from './src/integration/overlay-ledger.js';
+import { registerChroniclePane } from './src/integration/overlay-chronicle.js';
+import { registerRecordsPane } from './src/integration/overlay-records.js';
+import { attachPictureRoot, configurePictureFit, refreshPictures } from './src/shared/picture-fit.js';
 import { registerWardrobeRooms } from './src/integration/overlay-wardrobe.js';
+import { registerJourneyPane } from './src/integration/overlay-journey.js';
+import { registerPlacesPane } from './src/integration/overlay-places.js';
+import { materializePlace, materializeSceneLocation } from './src/integration/world-analysis.js';
 import { scanAcquaintances } from './src/integration/acquaintance-scan.js';
-import { scanLoreSecrets } from './src/integration/secret-scan.js';
 import { guessGenders } from './src/integration/genders.js';
+import { cleanHeight, heightOf, heightText } from './src/core/heights.js';
+import { applyCycle, cycleAhead, cycleDay, cyclePrompt, describeCycle, normalizeCycle, phaseOf, withoutHidden, PHASES as CYCLE_PHASE_NAMES } from './src/core/cycle.js';
+import { readLayout, readTown, readWish } from './src/integration/plan-generation.js';
+import { checkRooms, proposeRooms, writeRooms } from './src/integration/plan-writing.js';
+import { KEY_TARGETS_MAX, collectChatTexts, openKeyWordsDialog, proposeKeyWords, rankWords } from './src/integration/key-words.js';
+import { closeModelTurn } from './src/integration/model-turn.js';
 import { knowersHere, mentionScorer, mentionedEntities, recentSceneText, semanticScorer } from './src/integration/headcanon-retrieval.js';
 
 /** After the headcanon lines: only those named in the brackets know a fact; whoever was not part of it must not talk as if they were. */
 const HEADCANON_RULE = 'headcanon rule: a headcanon is known only to the people named in its brackets. Whoever else is in the scene was not part of it: they do not know where it came from and do not refer to it as if they had been there.';
-import { applyGate, normalizeGate, planGate, worldEntries } from './src/integration/lore-gate.js';
+import { normalizeGate } from './src/integration/lore-gate.js';
 import { autoSecrets, bornAt, duplicateBuckets } from './src/core/secret-tools.js';
 import { describeBlocks } from './src/integration/prompt-overview.js';
 import { classifyAutoSecrets, composeSecret, foldEvents } from './src/integration/secret-compose.js';
 import { openSecretDialog } from './src/integration/secret-dialog.js';
 import { mountSelectionChip } from './src/integration/selection-chip.js';
+import { openRecordDialog } from './src/integration/record-dialog.js';
+import { companionsOnStage } from './src/core/companions-stage.js';
+import { applySeeds, seedFromCards } from './src/core/relation-kinds.js';
+import { scanRelationSeeds } from './src/integration/relation-seed-scan.js';
+import { memoryMigration } from './src/core/milestones.js';
 import { DEFAULT_LOCAL_MODEL, LOCAL_MODELS, cosine, embedTexts } from './src/integration/embeddings.js';
 import { textSimilarities } from './src/integration/record-retrieval.js';
 import { createChatStorage } from './src/integration/storage.js';
 import { createLibraryCallbacks, createLocationLibraryStore, syncChat, syncChatCards } from './src/integration/location-library-actions.js';
-import { autoLinkNarratorCards } from './src/integration/card-links.js';
+import { createWorldsStore } from './src/integration/worlds-store.js';
+import { createHelpStore } from './src/integration/help-store.js';
+import { createEncyclopedia } from './src/integration/encyclopedia.js';
+import { normalizeEncyclopediaSettings } from './src/core/worlds-prompt.js';
+import { createEncyclopediaCallbacks } from './src/integration/encyclopedia-actions.js';
+import { createExchange } from './src/integration/exchange.js';
+import { pinButtons } from './src/ui/encyclopedia-pins.js';
+import { autoLinkWorldCards } from './src/integration/card-links.js';
+import { adoptPersonas, chatList, createCardWipe, runArchive } from './src/integration/card-wipe.js';
+import { changeArchive, normalizeArchive, setKept } from './src/core/archive-clock.js';
+import { activePersona, cardFitsWorld, cardsOfWorld, personaAvatarsInChat, pickPortraits, wornPersonaIsForeign } from './src/core/world-cards.js';
+import { worldNarrator } from './src/core/worlds-chat.js';
 import { wardrobeFocus } from './src/ui/wardrobe-focus.js';
 import { personaApi } from './src/pud/integration/personas-api.js';
 import { createRelationshipStudio } from './src/ui/studio.js';
-import { createRelationshipWidget } from './src/ui/widget.js';
 import { relationLines, scaleList, scaleSeries, recentShifts, relationOverview } from './src/pud/core/relgraph.js';
 import { icon as studioIcon, ICON_NAMES as STUDIO_ICON_NAMES } from './src/ui/icons.js';
 
@@ -196,8 +260,15 @@ const LEGACY_MESSAGE_EXTRA_KEY = 'relationshipEngineV1';
 function messageMarker(message) {
   return message?.extra?.[MESSAGE_EXTRA_KEY] ?? message?.extra?.[LEGACY_MESSAGE_EXTRA_KEY];
 }
+/** How long the phone has to be quiet before the chronicler reads it. */
+const PHONE_QUIET_MS = 15000;
+/** The note of a story on its reply: { min, max, chars, continues, full?, hidden? }. */
+const STORY_EXTRA = 'zk_story';
+/** On a reply: someone away wrote by phone after it; the idea of a hero offered under it. */
+const REACH_EXTRA = 'zk_reach';
+const IDEA_EXTRA = 'zk_idea';
 /** Plain on/off preferences edited as checkboxes in the Studio settings. */
-const TOGGLE_SETTINGS = ['sendBonds', 'linkedScales', 'autoCharacterLines', 'confirmPersonaLines', 'sendMemories', 'sendTensions', 'sendFactors', 'sendHeadcanons', 'autoHeadcanons', 'trackKnowledge', 'trackWorld', 'sendScene', 'sendCalendar', 'sendQuests', 'sendCards', 'cardsReplaceLore', 'injectPrompt', 'confirmLargeChanges', 'knowledgeSeparateRequest', 'sendKnowledge', 'sceneChips', 'setupReminder', 'sendGm'];
+const TOGGLE_SETTINGS = ['sendBonds', 'linkedScales', 'autoCharacterLines', 'confirmPersonaLines', 'sendMemories', 'sendTensions', 'sendFactors', 'sendHeadcanons', 'autoHeadcanons', 'trackKnowledge', 'trackWorld', 'sendScene', 'sendCalendar', 'sendQuests', 'sendCards', 'cardsReplaceLore', 'injectPrompt', 'confirmLargeChanges', 'knowledgeSeparateRequest', 'sendKnowledge', 'setupReminder', 'sendGm', 'randomStart', 'showSpeed', 'showTurnChanges'];
 let controller = null;
 
 function normalizeEmbeddings(config) {
@@ -212,7 +283,7 @@ function normalizeEmbeddings(config) {
     model: String(config?.model ?? '').trim().slice(0, 200),
     threshold: Math.max(0, Math.min(0.95, Number(config?.threshold) || 0)),
     recordsLimit: config?.recordsLimit == null ? 6 : Math.max(0, Math.min(40, Math.round(Number(config.recordsLimit)) || 0)),
-    chronicleLimit: config?.chronicleLimit == null ? 4 : Math.max(0, Math.min(40, Math.round(Number(config.chronicleLimit)) || 0)),
+    chronicleLimit: config?.chronicleLimit == null ? 3 : Math.max(0, Math.min(40, Math.round(Number(config.chronicleLimit)) || 0)),
   };
 }
 
@@ -229,6 +300,18 @@ function normalizeTranslate(raw) {
   };
 }
 
+function normalizeAskModel(raw) {
+  const mode = ['off', 'main', 'profile', 'custom'].includes(raw?.mode) ? raw.mode : 'off';
+  return { ...normalizeTranslate({ ...raw, maxTokens: raw?.maxTokens || 6000 }), mode, noThinking: Boolean(raw?.noThinking) };
+}
+
+function normalizeAskSense(raw) {
+  return {
+    sense: ['shared', 'local', 'off'].includes(raw?.sense) ? raw.sense : 'shared',
+    senseModel: LOCAL_MODELS[raw?.senseModel] ? raw.senseModel : DEFAULT_LOCAL_MODEL,
+  };
+}
+
 function normalizeAux(aux) {
   const mode = ['off', 'profile', 'custom'].includes(aux?.mode) ? aux.mode : 'off';
   return {
@@ -239,12 +322,21 @@ function normalizeAux(aux) {
     model: String(aux?.model ?? '').trim().slice(0, 200),
     maxTokens: Math.max(256, Math.min(32000, Math.round(Number(aux?.maxTokens)) || 4096)),
     fallbackToMain: Boolean(aux?.fallbackToMain),
+    noThinking: aux?.noThinking !== false,
     purposes: Object.fromEntries(Object.keys(AUX_PURPOSES).map(key => [key, aux?.purposes?.[key] !== false])),
   };
 }
 
 /** SillyTavern popups render their text as HTML. */
-const SLIP_LABELS = Object.freeze({ outfit: 'одежда', item: 'предмет', time: 'время', place: 'место', looks: 'внешность' });
+const SLIP_LABELS = Object.freeze({ outfit: 'одежда', item: 'предмет', time: 'время', place: 'место', looks: 'внешность', world: 'правила мира', persona: 'написано за персону' });
+
+/** A long list of ticks in a tavern popup scrolls inside, so the buttons stay on the screen. */
+function scrollableInputs(popup) {
+  try {
+    if (popup?.inputControls) Object.assign(popup.inputControls.style, { maxHeight: '55vh', overflowY: 'auto', textAlign: 'left' });
+  } catch (error) { console.warn('[Kulisy] Could not make the popup list scroll.', error); }
+  return popup;
+}
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -261,27 +353,23 @@ async function initKulisy() {
    * Only heroes who are in the library get one; the others keep their letters.
    */
   function portraitsOf(currentState) {
-    const norm = value => String(value ?? '').trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
-    const cards = (locationLibrary.get().characters ?? []).filter(card => card.image);
-    if (!cards.length) return {};
-    const byName = new Map();
-    for (const card of cards) for (const name of [card.name, ...(card.aliases ?? [])]) if (norm(name) && !byName.has(norm(name))) byName.set(norm(name), card.image);
-    const out = {};
-    for (const entity of Object.values(currentState.entities ?? {})) {
-      const image = [entity.name, ...(entity.aliases ?? [])].map(norm).map(name => byName.get(name)).find(Boolean);
-      if (image) out[entity.id] = imageUrl(image);
-    }
-    return out;
+    const library = locationLibrary.get();
+    const linked = new Map(cardsByEntity(currentState, library));
+    const persona = currentState === state ? personaCardNow() : null;
+    if (persona && currentState.ui?.personaId) linked.set(currentState.ui.personaId, persona);
+    const picked = pickPortraits(Object.values(currentState.entities ?? {}), library, linked, chatBoundWorld());
+    return Object.fromEntries(Object.entries(picked).map(([entityId, image]) => [entityId, imageUrl(image)]));
   }
   /** Who does the work of a purpose now: the auxiliary model (profile or own URL) or the chat's own one. */
   function whoDoesPurpose(purpose) {
     try {
       if (!auxEnabledFor(settings, purpose)) return 'основная модель чата (та, что выбрана для чата в таверне)';
       const aux = settings.aux ?? {};
-      if (purpose === 'translation' && settings.translate?.mode && settings.translate.mode !== 'off') {
-        const own = settings.translate;
-        if (own.mode === 'profile') return `модель для перевода, профиль «${listAuxProfiles(SillyTavern.getContext()).find(profile => profile.id === own.profileId)?.name || 'не выбран'}»`;
-        return `модель для перевода «${own.model || 'не указана'}»`;
+      const own = ownModelFor(settings, purpose);
+      if (own) {
+        const label = purpose === 'ask' ? 'своя модель Йормуга' : 'модель для перевода';
+        if (own.mode === 'profile') return `${label}, профиль «${listAuxProfiles(SillyTavern.getContext()).find(profile => profile.id === own.profileId)?.name || 'не выбран'}»`;
+        return `${label} «${own.model || 'не указана'}»`;
       }
       if (aux.mode === 'profile') {
         const name = listAuxProfiles(SillyTavern.getContext()).find(profile => profile.id === aux.profileId)?.name;
@@ -332,7 +420,6 @@ async function initKulisy() {
   const subscribers = new Set();
   let state = storage.load();
   let studio;
-  let widget;
   let unmountShell = () => {};
   let analysisQueue = Promise.resolve();
   let chatEpoch = 0;
@@ -360,9 +447,6 @@ async function initKulisy() {
       sceneHeadcanons: [...sceneHeadcanons],
       headcanonInfo: { ...headcanonInfo },
       pairs: Object.values(state.relationships).filter(relation => relation.from !== persona),
-      widgetPairs: Object.values(state.relationships)
-        .filter(relation => relation.from !== persona)
-        .filter(relation => !(state.ui?.hiddenRelationshipIds ?? []).includes(relation.id)),
       personaId: persona,
       tavernPersonas: tavernList,
       chatPersonaName: chatPersona,
@@ -378,9 +462,8 @@ async function initKulisy() {
       gm: assistantView(),
       personaMismatch: Boolean(persona && chatPersona && boundPersonaName
         && boundPersonaName.toLocaleLowerCase('ru-RU') !== chatPersona.toLocaleLowerCase('ru-RU')),
-      lorebooks: { available: SillyTavern.getContext().getWorldInfoNames?.() ?? [], selected: state.ui?.linkedLorebooks ?? [], cardWorlds: cardWorldNames(), tavern: tavernBooks, status: 'Этот список — книги, которые читает само Закулисье (анализ, поиск персонажей, секреты). Модели записи отправляет таверна, и только из книг, подключённых в ней самой: к карточке, персоне, чату или глобально. Исходные файлы не изменяются.' },
       settings: {
-        autoTrack: settings.autoAnalyze, widgetEnabled: settings.widget.visible, studioMulti: settings.studioMulti === true, railSide: settings.railSide === 'right' ? 'right' : 'left', drawerHidden: drawerHiddenNow(),
+        autoTrack: settings.autoAnalyze, barSide: normalizeBarSide(settings.barSide), drawerHidden: drawerHiddenNow(),
         maxPromptCharacters: settings.maxPromptCharacters,
         headcanonLimit: settings.headcanonLimit,
         knowledgeCandidates: settings.knowledgeCandidates,
@@ -397,24 +480,23 @@ async function initKulisy() {
         chronicle: structuredClone(settings.chronicle ?? {}),
         aux: structuredClone(settings.aux),
         translate: structuredClone(settings.translate),
+        askModel: structuredClone(settings.askModel),
+        askWorld: structuredClone(settings.askWorld),
         embeddings: structuredClone(settings.embeddings),
         loreGate: normalizeGate(settings.loreGate),
         ...Object.fromEntries(TOGGLE_SETTINGS.map(key => [key, settings[key] !== false])),
       },
-      widget: {
-        expanded: settings.widget.expanded,
-        position: { x: settings.widget.x, y: settings.widget.y },
-      },
-      loreGateReport: gateReport,
       promptPreview: buildInjectionText(state, persona) || 'Пока пусто: нет связей с ненулевыми показателями.',
       promptTokens,
-      knowledgePreview: buildKnowledgeText(state) || '',
+      knowledgePreview: withoutHidden(buildKnowledgeText(state)),
       leaks: openLeaks(),
       slips: openSlips(),
       factorHits: factorHits(),
       entityPortraits: (() => { try { return portraitsOf(state); } catch { return {}; } })(),
       tavernCharacters: (() => { try { return (SillyTavern.getContext().characters ?? []).filter(item => item?.avatar).map(item => ({ avatar: String(item.avatar), name: String(item.name ?? item.avatar) })); } catch { return []; } })(),
       narratorNow: currentNarrator(),
+      archive: normalizeArchive(settings.archive),
+      tavernAvatars: (() => { try { const known = SillyTavern.getContext().powerUserSettings?.personas; return known && Object.keys(known).length ? Object.keys(known) : null; } catch { return null; } })(),
       calendar: calendarView(state),
       calendarToday: dateOfDay(calendarOf(state), state.world?.clock?.day ?? 0),
       calendarSystems: calendarLibrary(),
@@ -422,6 +504,8 @@ async function initKulisy() {
       names: normalizeNames(settings.nameLibrary),
       songs: normalizeSongs(settings.songLibrary),
       media: normalizeMedia(settings.mediaLibrary),
+      album: normalizeAlbumBook(settings.album),
+      albumChatId: String(SillyTavern.getContext().getCurrentChatId?.() ?? ''),
       mediaNow: mediaDock.current()?.id ?? '',
       songsChat: normalizeSongState(state.ui?.songs, { songIds: normalizeSongs(settings.songLibrary).songs.map(song => song.id) }),
       songsReport,
@@ -444,22 +528,24 @@ async function initKulisy() {
       calendarTokens,
       reveals: openReveals(),
       promptBlocks: describeBlocks({
-        parts: promptParts,
-        tokens: { chronicle: chronicleTokens, scene: sceneTokens, calendar: calendarTokens, knowledge: knowledgeTokens, cards: cardsTokens, persona: personaTokens, bonds: bondsTokens, names: namesTokens, quests: questsTokens, gm: gmTokens, songs: songsTokens, relationships: promptTokens, direction: directionTokens },
+        parts: { ...promptParts, knowledge: withoutHidden(promptParts.knowledge) },
+        tokens: { chronicle: chronicleTokens, scene: sceneTokens, calendar: calendarTokens, knowledge: knowledgeTokens, cards: cardsTokens, encyclopedia: encyclopediaTokens, persona: personaTokens, bonds: bondsTokens, names: namesTokens, quests: questsTokens, gm: gmTokens, phone: phoneTokens, songs: songsTokens, relationships: promptTokens, direction: directionTokens },
         enabled: settings.enabled ? {
           chronicle: chronicleConfig(settings.chronicle).enabled ? true : 'Хроника выключена: сводки не пишутся и не уходят модели.',
           scene: settings.sendScene !== false && settings.trackWorld !== false ? true : 'Выключено: «Сцена в промпт» или слежение за миром.',
           calendar: settings.sendCalendar !== false ? true : 'Выключено: «Календарь в промпт».',
           knowledge: settings.sendKnowledge !== false ? true : 'Выключено: «Знания в промпт».',
           cards: settings.sendCards !== false ? true : 'Выключено: «Карточки в промпт» (Настройки → Знания и сцена).',
+          encyclopedia: normalizeEncyclopediaSettings(settings.encyclopedia).send ? true : 'Выключено: «Отправлять энциклопедию» (окно «Энциклопедия миров» → «Что получит модель»).',
           bonds: settings.sendBonds !== false ? true : 'Выключено: «Записи» на странице «Отношения → Записи» (Настройки → Знания и сцена).',
-          persona: normalizePersonaCards(settings.personaCards).enabled ? true : 'Выключено: «Отправлять карточку персоны» (Сцена → Персона).',
+          persona: true,
           names: state.ui?.namesOff ? 'Выключено в этом чате (Мир → Имена).' : normalizeNames(settings.nameLibrary).enabled ? true : 'Выключено: переключатель «Отправлять имена» (Мир → Имена).',
           quests: settings.sendQuests !== false ? true : 'Выключено: «Квесты в промпт» (Настройки → Знания и сцена).',
           gm: settings.sendGm !== false ? true : 'Выключено: «Отправлять договорённости с ассистентом» (Настройки).',
+          phone: true,
           songs: normalizeSongs(settings.songLibrary).enabled ? true : 'Выключено: переключатель «Отправлять песни» (Мир → Песни).',
           relationships: settings.injectPrompt ? true : 'Выключено: отправка отношений.',
-        } : Object.fromEntries(['chronicle', 'scene', 'calendar', 'knowledge', 'cards', 'persona', 'names', 'quests', 'gm', 'songs', 'relationships', 'direction'].map(id => [id, 'Закулисье выключено.'])),
+        } : Object.fromEntries(['chronicle', 'scene', 'calendar', 'knowledge', 'cards', 'encyclopedia', 'persona', 'names', 'quests', 'gm', 'phone', 'songs', 'relationships', 'direction'].map(id => [id, 'Закулисье выключено.'])),
       }),
       tidy: { autoSecrets: autoSecrets(state).length, foldable: duplicateBuckets(state).reduce((sum, bucket) => sum + bucket.events.length, 0) },
       dossiers: Object.fromEntries(Object.keys(state.entities).map(id => [id, dossier(state, id)])),
@@ -471,6 +557,7 @@ async function initKulisy() {
       linkedLocationIds: [...linkedCards(state).keys()],
       linkedItemIds: [...linkedItems(state).keys()],
       linkedCharacterIds: [...cardLinks(state).keys()],
+      fixed: fixedNow(),
       cardByEntity: Object.fromEntries([...cardsByEntity(state, locationLibrary.get())].map(([entityId, card]) => [entityId, { id: card.id, name: card.name }])),
       cardsReport,
       cardsTokens,
@@ -518,12 +605,12 @@ async function initKulisy() {
   }
 
   function notify() {
-    // The snapshot is the heaviest thing Kulisy builds: once for all, and not at all while nobody looks (the panel closed, the widget hidden).
+    // The snapshot is the heaviest thing Kulisy builds: once for all, and not at all while nobody looks (the panel closed).
     let shared;
     for (const subscriber of subscribers) {
       try {
         if (subscriber.wants && !subscriber.wants()) continue;
-        subscriber(shared ??= uiState());
+        subscriber(shared ??= timed('снимок состояния для окон', uiState));
       } catch (error) { console.error('[Kulisy] UI subscriber failed.', error); }
     }
     refreshChatOverlay();
@@ -532,36 +619,119 @@ async function initKulisy() {
     for (const listener of sceneListeners) { try { listener(); } catch (error) { console.error('[Kulisy] A scene listener failed.', error); } }
   }
 
-  /** The check of the clothes' room builds the scene text: once for a burst of changes, not on each of them. */
+  /** The check of what fits builds blocks anew: once for a burst of changes, not on each of them. */
   let looksTimer = 0;
   function scheduleLooksRoom() {
     if (looksTimer) return;
-    looksTimer = setTimeout(() => { looksTimer = 0; warnLooksRoom(); }, 600);
+    looksTimer = setTimeout(() => { looksTimer = 0; warnShortages(); }, 600);
   }
 
-  /**
-   * A toast when wardrobe descriptions of someone on stage stop fitting the scene:
-   * once, and again only after they fitted in between. Per chat; off in the settings.
-   */
-  let looksRoom = { chat: null, dropped: new Set() };
-  function warnLooksRoom() {
+  const spare = 10_000_000;
+  const shortageBanner = mountShortageBanner({
+    onOpen: note => { try { studio?.openSettings(note.section, note.field ? { focus: note.field } : undefined); } catch (error) { console.error('[Kulisy] Could not open the settings of the volume.', error); } },
+  });
+
+  /** The hint of a first chat: nothing is written down by itself until «Проверять ответы сами» is on. Answered once. */
+  const hintAnswered = () => { settings.autoHintSeen = true; SillyTavern.getContext().saveSettingsDebounced(); };
+  const autoHint = mountAutoHint({
+    onEnable: () => { Promise.resolve(changeSettings({ settings: { autoTrack: true } })).catch(error => logEvent('warn', 'Проверка ответов не включилась', error)); },
+    onMore: () => { try { studio?.openSettings('behaviour'); } catch (error) { console.error('[Kulisy] Could not open the settings of the automatics.', error); } },
+    onDismiss: hintAnswered,
+  });
+  function showAutoHint() {
     try {
-      const chat = String(SillyTavern.getContext().getCurrentChatId?.() ?? '');
-      if (looksRoom.chat !== chat) looksRoom = { chat, dropped: new Set() };
-      const fit = looksStatus(state);
-      const { dropped, fresh } = newlyDropped(looksRoom.dropped, fit);
-      looksRoom.dropped = dropped;
-      if (!fresh.length || settings.looksWarning === false) return;
-      const names = fresh.map(id => state.entities[id]?.name ?? id).join(', ');
-      const now = Number(settings.scenePromptCharacters) || 1500;
-      const enough = fit.need ? `Хватит объёма сцены ${fit.need} (сейчас ${now}).` : `Даже 6000 мало (сейчас ${now}): сократите описания.`;
-      globalThis.toastr?.warning?.(`Описания одежды не влезли в сцену: ${names}. Модель знает только, во что одеты. ${enough} Нажмите, чтобы поднять объём сцены.`, 'Закулисье', {
-        timeOut: 12000,
-        extendedTimeOut: 6000,
-        onclick: () => { try { studio?.openSettings('scene', { focus: 'Объём сцены' }); } catch (error) { console.error('[Kulisy] Could not open the scene settings.', error); } },
-      });
+      // switched on once, by any road: the person knows about it
+      if (settings.autoAnalyze && !settings.autoHintSeen) hintAnswered();
+      autoHint.update(Boolean(settings.enabled && !settings.autoAnalyze && !settings.autoHintSeen && SillyTavern.getContext().getCurrentChatId?.()));
     } catch (error) {
-      console.warn('[Kulisy] The scene-room check failed.', error);
+      console.warn('[Kulisy] The hint about the check of replies failed.', error);
+    }
+  }
+
+  /** Everything that the volumes of the settings cut or keep from the model right now: the notes of the strip above the chat. */
+  function shortageNotes() {
+    const notes = [];
+    const add = (id, title, text, section, field = '') => notes.push({ id, title, text, section, field });
+    const names = ids => [...new Set(ids)].map(id => state.entities[id]?.name ?? id).join(', ');
+    const attempt = (label, check) => { try { check(); } catch (error) { logEvent('warn', `Не удалось проверить, всё ли влезает: ${label}`, error); } };
+    const compare = (id, title, sent, full, section, field, advice) => {
+      const lost = lostBetween(sent, full);
+      if (lost) add(id, title, `не влезло строк: ${lost.lines} (около ${lost.characters} знаков). ${advice}`, section, field);
+    };
+    attempt('сцена', () => {
+      if (settings.sendScene === false || settings.trackWorld === false) return;
+      const lost = sceneShortage(state, sceneOptions(state));
+      const cut = lost.looks.filter(item => item.status === 'cut').map(item => item.entityId);
+      const gone = lost.looks.filter(item => item.status === 'dropped').map(item => item.entityId);
+      if (gone.length) add(`looks-gone:${gone.join(',')}`, 'Одежда', `описания вещей не ушли совсем: ${names(gone)}. Модель знает только названия.`, 'scene', 'Объём сцены');
+      if (cut.length) add(`looks-cut:${cut.join(',')}`, 'Одежда', `описания обрезаны: ${names(cut)}. Подними «Описание одной вещи» или «Всё надетое», либо сократи описания.`, 'scene', 'Описание одной вещи');
+      if (lost.dropped) add('scene', 'Сцена', `не влезло строк: ${lost.dropped} (вещи, состояния, место).`, 'scene', 'Объём сцены');
+    });
+    attempt('знания', () => {
+      if (settings.sendKnowledge === false || !promptParts.knowledge) return;
+      const chat = SillyTavern.getContext().chat;
+      const castIds = [...presentIds(state), ...mentionedEntities(state, recentSceneText(chat, 2, 3000))];
+      const options = { castIds, genders: cardGenders(), heights: settings.sendHeights === false ? {} : Object.fromEntries(Object.entries(heightsOf(state)).map(([id, height]) => [id, height.cm])) };
+      compare('knowledge', 'Кто что знает', buildKnowledgeLinesText(state, chat), buildKnowledgePrompt(state, { ...options, maxCharacters: spare }), 'scene', 'Объём знаний', 'Подними «Объём знаний».');
+    });
+    attempt('карточки', () => {
+      if (cardsReport?.trimmed) add('cards', 'Карточки персонажей', `разделов не ушло: ${cardsReport.trimmed} (${(cardsReport.trimmedNames ?? []).join(', ')}).`, 'scene', 'Объём карточек');
+    });
+    attempt('энциклопедия', () => {
+      if (!normalizeEncyclopediaSettings(settings.encyclopedia).send || encyclopedia.status !== 'ready') return;
+      const plan = encyclopedia.plan();
+      if (plan?.dropped) add('encyclopedia', 'Энциклопедия', `разделов не ушло: ${plan.dropped} (лимит ${plan.budget} токенов).`, 'encyclopedia');
+    });
+    attempt('персона', () => {
+      const found = promptParts.persona ? personaCardNow() : null;
+      if (!found) return;
+      const personaId = state.ui?.personaId || '';
+      const others = presentIds(state).filter(id => id !== personaId);
+      const byEntity = cardsByEntity(state, locationLibrary.get());
+      const full = buildPersonaPrompt(found, {
+        present: others.flatMap(id => [state.entities[id]?.name, ...(state.entities[id]?.aliases ?? [])]),
+        presentCardIds: others.map(id => byEntity.get(id)?.id).filter(Boolean),
+        cardNames: new Map((locationLibrary.get().characters ?? []).map(card => [card.id, card.name])), race: cardRaces().get(found.id) ?? '', maxCharacters: spare,
+      });
+      compare('persona', 'Персона', promptParts.persona, full, '', '', 'Сократи или выключи лишние записи о персоне.');
+    });
+    attempt('хроника', () => {
+      const chronicle = chronicleConfig(settings.chronicle);
+      if (!chronicle.enabled || !promptParts.chronicle) return;
+      const full = buildChroniclePrompt(chronicleState(), { maxCharacters: spare, similarity: semantic.size ? semanticNear : null, detailLimit: Number(settings.embeddings?.chronicleLimit ?? 3) });
+      compare('chronicle', 'Хроника', promptParts.chronicle, full, 'chronicle', '', 'Подними объём хроники или сожми старые сводки.');
+    });
+    attempt('отношения', () => {
+      if (!promptParts.relationships) return;
+      const persona = state.ui?.personaId && state.entities[state.ui.personaId] ? state.ui.personaId : '';
+      const full = buildInjectionText(state, persona, spare);
+      compare('relationships', 'Отношения', promptParts.relationships, full, 'relations', '', 'Подними объём блока отношений.');
+    });
+    attempt('квесты', () => {
+      if (!promptParts.quests) return;
+      const present = new Set(presentIds(state));
+      const due = questsOf(state).filter(quest => quest.status === 'active' && (!quest.secret || (quest.knownByIds ?? []).some(id => present.has(id))));
+      if (due.length > QUEST_LIMITS.sent) add('quests', 'Квесты', `идут ${due.length}, а модели уходят первые ${QUEST_LIMITS.sent}. Отложи лишние.`, '');
+    });
+    attempt('телефон', () => {
+      if (phoneCut) add('phone', 'Телефон', `в запрос не вошло старых сообщений из окна: ${phoneCut}. Модель помнит только свежие.`, '');
+    });
+    attempt('проверка ответа', () => {
+      const last = SillyTavern.getContext().chat?.at(-1);
+      const limit = Number(settings.analysisMaxCharacters) || 12000;
+      if (settings.autoAnalyze && last && !last.is_user && !last.extra?.[STORY_EXTRA] && String(last.mes ?? '').length > limit) add('analysis', 'Проверка ответа', `последний ответ длиннее ${limit} знаков: летописец читает только его конец.`, 'behaviour');
+    });
+    return notes;
+  }
+
+  /** The strip above the chat, brought up to date. */
+  function warnShortages() {
+    showAutoHint();
+    try {
+      const off = !settings.enabled || settings.looksWarning === false || !SillyTavern.getContext().getCurrentChatId?.();
+      shortageBanner.update(off ? [] : shortageNotes());
+    } catch (error) {
+      console.warn('[Kulisy] The check of the volumes failed.', error);
     }
   }
 
@@ -585,11 +755,16 @@ async function initKulisy() {
   let namesTokens = 0;
   let questsTokens = 0;
   let gmTokens = 0;
+  let phoneTokens = 0;
+  let phoneCut = 0; // messages of the phone window that did not fit
+  let phoneWindow = null; // src/integration/phone.js
+  let askWindow = null; // src/integration/ask-world.js
   let gmBusy = false; // the assistant is answering
   // Songs of the library that are in the scene (core/song-library.js): the last decision, for the drawer and the page.
   let songsTokens = 0;
   let songsReport = null;
   let cardsTokens = 0;
+  let encyclopediaTokens = 0;
   let personaTokens = 0;
   let bondsTokens = 0;
   // Character cards (card-prompt.js): when each character's «entrance» sections last went out, and the last decision for the page.
@@ -599,13 +774,93 @@ async function initKulisy() {
   let sceneTokens = 0;
   let calendarTokens = 0;
 
-  // An estimate on purpose: SillyTavern's own getTokenCount asks its server for a count with a SYNCHRONOUS request
-  // (once per text it has not seen), and refreshPrompt counts a dozen blocks — that froze the page on every post.
-  function countTokens(text) {
-    return Math.ceil(String(text ?? '').length / 3.5);
+  // The tokenizer of the chosen model, asked in the background (token-counter.js): the synchronous getTokenCount of the
+  // tavern froze the page on every post, because refreshPrompt counts a dozen blocks.
+  const tokenCounter = createTokenCounter({
+    tokenizer: () => SillyTavern.getContext().getTokenCountAsync ?? null,
+    model: () => { const ctx = SillyTavern.getContext(); return `${ctx.mainApi ?? ''} ${ctx.getTokenizerModel?.() ?? ''}`; },
+    onUpdate: () => refreshPrompt(),
+  });
+  function countTokens(text) { return tokenCounter.count(text); }
+
+  /** Who can be met in the phone: the cards attached to the chat, the characters of its world, the heroes of the chat, the persona. */
+  function phonePeople() {
+    const people = new Map();
+    const add = (name, names, image = '', persona = false) => {
+      const key = phoneKey(name);
+      if (!key) return;
+      const known = people.get(key);
+      if (!known) { people.set(key, { name: String(name).trim(), names: names.filter(Boolean), image, ...(persona ? { persona: true } : {}) }); return; }
+      known.names.push(...names.filter(Boolean));
+      known.image ||= image;
+    };
+    try {
+      const ctx = SillyTavern.getContext();
+      const library = locationLibrary.get();
+      const picture = card => (card?.image ? imageUrl(card.image) : card?.avatar ? `User Avatars/${encodeURIComponent(card.avatar)}` : '');
+      const own = personaCardNow();
+      const personaEntity = state.entities[state.ui?.personaId];
+      add(ctx.name1 || personaEntity?.name, [own?.name, ...(own?.aliases ?? []), personaEntity?.name, ...(personaEntity?.aliases ?? [])], picture(own), true);
+      const byEntity = cardsByEntity(state, library);
+      for (const [entityId, card] of byEntity) {
+        const entity = state.entities[entityId];
+        if (entityId !== state.ui?.personaId) add(card.name, [...(card.aliases ?? []), entity?.name, ...(entity?.aliases ?? [])], picture(card));
+      }
+      const worldId = chatBoundWorld();
+      for (const card of worldId ? cardsOfWorld(library, worldId, false) : []) add(card.name, card.aliases ?? [], picture(card));
+      for (const entity of Object.values(state.entities ?? {})) {
+        if (entity.id === state.ui?.personaId || byEntity.has(entity.id)) continue;
+        // a hero already met under another of their names is the same contact
+        const names = [entity.name, ...(entity.aliases ?? [])].map(phoneKey);
+        if (![...people.values()].some(person => [person.name, ...person.names].some(name => names.includes(phoneKey(name))))) add(entity.name, entity.aliases ?? []);
+      }
+    } catch (error) { logEvent('warn', 'Телефон не собрал список собеседников', error); }
+    return [...people.values()];
   }
 
-  function buildInjectionText(targetState, persona) {
+  /** The request for the other side of a chat of the phone: their cards, what they saw and remember, the chat itself. */
+  function phoneRequest({ thread, wait, auto = false }) {
+    const ctx = SillyTavern.getContext();
+    const library = locationLibrary.get();
+    const people = phonePeople();
+    const cards = [...cardsByEntity(state, library).values(), ...(chatBoundWorld() ? cardsOfWorld(library, chatBoundWorld(), false) : [])];
+    const each = Math.max(800, Math.floor(9000 / Math.max(1, thread.members.length)));
+    const sheets = thread.members.map(name => {
+      const person = people.find(item => item.name === name);
+      const wanted = [name, ...(person?.names ?? [])].map(phoneKey);
+      const card = cards.find(item => wanted.includes(phoneKey(item.name)));
+      return card ? cardDigest(card, each) : '';
+    }).filter(Boolean).join('\n\n');
+    const writers = thread.members.map(name => {
+      const names = [name, ...(people.find(item => item.name === name)?.names ?? [])].map(phoneKey);
+      const entity = Object.values(state.entities).find(item => [item.name, ...(item.aliases ?? [])].map(phoneKey).some(own => names.includes(own)));
+      return { name, id: entity?.id ?? '' };
+    });
+    const ids = writers.map(writer => writer.id).filter(Boolean);
+    const posts = witnessedPosts(ctx.chat, state.operations, writers);
+    // what these people feel and remember themselves, from the chronicle
+    const own = ids.length ? selectRuntimePrompt(state, { actorIds: ids, sceneIds: ids, memoryLimit: 4, tensionLimit: 3, maxCharacters: 3000, includeMemories: true, includeTensions: true }) : '';
+    const pages = thoughtPages(ctx.chat, MESSAGE_EXTRA_KEY);
+    const diary = writers.map(writer => ({ writer, thought: pages.flatMap(page => page.lines).find(line => line.entityId === writer.id)?.text })).filter(item => item.thought)
+      .map(item => `- ${item.writer.name}: ${item.thought}`).join('\n');
+    const threads = [...readPhone(ctx.chat, { people, personaName: ctx.name1 || 'Я' }).threads.values()].filter(item => item.entries.length);
+    const numbers = {
+      known: thread.members.every(name => threads.some(item => item.members.includes(name))),
+      holders: [...new Set(threads.flatMap(item => item.members))].filter(name => !thread.members.includes(name)).slice(0, 8),
+    };
+    const away = offstageNow(ctx.chat, MESSAGE_EXTRA_KEY, presentIds(state))
+      .filter(line => state.entities[line.entityId] && thread.members.some(name => [state.entities[line.entityId].name, ...(state.entities[line.entityId].aliases ?? [])].map(phoneKey).includes(phoneKey(name))))
+      .map(line => `- ${state.entities[line.entityId].name}: ${line.text}`).join('\n');
+    const knowledge = [
+      promptParts.knowledge,
+      own ? `WHAT ${thread.members.join(', ')} FEEL AND REMEMBER (from the chronicle):\n${own}` : '',
+      diary ? `THEIR PRIVATE THOUGHTS OF LATE:\n${diary}` : '',
+      away ? `WHAT THE WRITERS ARE BUSY WITH RIGHT NOW:\n${away}` : '',
+    ].filter(Boolean).join('\n\n');
+    return buildReplyRequest({ thread, personaName: ctx.name1 || 'Я', sheets, persona: promptParts.persona, knowledge, posts, time: state.world?.clock?.time ?? '', wait, numbers, auto });
+  }
+
+  function buildInjectionText(targetState, persona, volume = 0) {
     if (!settings.enabled || !settings.injectPrompt) return '';
     // The budget is applied per section inside selectRuntimePrompt; slicing the finished
     // text used to drop every memory, tension and stranger rule at the end.
@@ -617,7 +872,7 @@ async function initKulisy() {
       includeMemories: settings.sendMemories !== false,
       includeTensions: settings.sendTensions !== false,
       includeFactors: settings.sendFactors !== false,
-      maxCharacters: Number(settings.maxPromptCharacters) || 4000,
+      maxCharacters: volume || Number(settings.maxPromptCharacters) || 4000,
       similarity: semantic.size ? semanticNear : null,
       semanticLimit: semantic.size ? Number(settings.embeddings?.recordsLimit ?? 6) : 0,
     }) + (settings.sendHeadcanons !== false && sceneHeadcanons.length ? `\n${sceneHeadcanons.join('\n')}\n${HEADCANON_RULE}` : '');
@@ -635,16 +890,97 @@ async function initKulisy() {
   }
 
   /**
+   * { entityId: { cm, manual } }: set by hand in «Рост», else read from the card of the library, else from the card of the tavern
+   * (or the description of the persona). cm 0 = unknown.
+   */
+  function heightsOf(targetState) {
+    try {
+      const ctx = SillyTavern.getContext();
+      const library = locationLibrary.get().characters ?? [];
+      const linked = cardOfEntity();
+      const personaId = targetState.ui?.personaId || '';
+      return Object.fromEntries(Object.values(targetState.entities).map(entity => {
+        const card = library.find(item => item.id === linked.get(entity.id));
+        const tavern = entity.id === personaId ? String(ctx.powerUserSettings?.persona_description ?? '')
+          : (() => { const found = (ctx.characters ?? []).find(character => namesMatch(entity.name, character?.name)); return found ? `${found.description ?? found.data?.description ?? ''}` : ''; })();
+        return [entity.id, heightOf(targetState.ui?.heights?.[entity.id], [card ? heightText(card) : '', tavern])];
+      }));
+    } catch (error) {
+      console.error('[Kulisy] Heights failed.', error);
+      return {};
+    }
+  }
+
+  /** The persona of the chat when it is a woman (set in the dossier or on the card): the owner of «Женский календарь». */
+  function cyclePersona(targetState) {
+    const id = targetState.ui?.personaId;
+    const entity = id ? targetState.entities[id] : null;
+    if (!entity) return null;
+    return (targetState.ui?.genders?.[id] || cardGenders()[id]) === 'female' ? entity : null;
+  }
+
+  /** The window of the calendar for the drawer (nothing hidden in it); null when there is no such persona. */
+  function cycleView() {
+    try {
+      const entity = settings.enabled ? cyclePersona(state) : null;
+      if (!entity) return null;
+      const today = state.world?.clock?.day ?? 0;
+      return {
+        ...describeCycle(state.ui?.cycle, today), ...cycleDates(today), name: entity.name,
+        people: Object.values(state.entities).filter(item => item.id !== entity.id && !isDead(state, item.id)).map(item => item.name).sort((left, right) => left.localeCompare(right, 'ru')),
+      };
+    } catch (error) { console.error('[Kulisy] Cycle view failed.', error); return null; }
+  }
+
+  /** The cycle laid on the calendar: a month by dates with its phases, and what comes when. {} while the date is unknown. */
+  function cycleDates(today) {
+    const calendar = calendarOf();
+    const todayIso = dateOfDay(calendar, today);
+    const cycle = normalizeCycle(state.ui?.cycle);
+    if (!todayIso || !cycle.on) return {};
+    const clock = clockOf(calendar);
+    const dateAt = day => clock.addDays(todayIso, day - today);
+    const delayed = describeCycle(cycle, today);
+    const stopped = Boolean(delayed.pregnant || delayed.delay);
+    return {
+      todayIso,
+      monthOf: iso => monthView(calendar, iso || todayIso, { today: todayIso }),
+      phaseOn: iso => {
+        const between = clock.daysBetween(todayIso, iso);
+        if (between == null) return null;
+        const day = today + between;
+        const number = cycleDay(cycle, day);
+        const phase = stopped ? '' : phaseOf(cycle, number);
+        return { day, number, phase, label: phase ? CYCLE_PHASE_NAMES[phase].ru : '', date: clock.shortDate(iso), past: day <= today };
+      },
+      ahead: cycleAhead(cycle, today).map(item => ({ phase: item.phase, label: CYCLE_PHASE_NAMES[item.phase].ru, from: clock.shortDate(dateAt(item.from)), to: item.to > item.from ? clock.shortDate(dateAt(item.to)) : '', now: item.from <= today })),
+    };
+  }
+
+  function buildCycleText(targetState) {
+    try {
+      const entity = settings.enabled ? cyclePersona(targetState) : null;
+      return entity ? cyclePrompt(targetState.ui?.cycle, targetState.world?.clock?.day ?? 0, entity.name) : '';
+    } catch (error) { console.error('[Kulisy] Cycle prompt failed.', error); return ''; }
+  }
+
+  /**
    * Who knows what, for the coming reply: on stage, plus anyone the last two
    * messages mention (they are about to come on stage, or are talked about).
    */
   function buildKnowledgeText(targetState, chat = SillyTavern.getContext().chat) {
+    // «Женский календарь» goes with this block, but by its own switch
+    return [buildKnowledgeLinesText(targetState, chat), buildCycleText(targetState)].filter(Boolean).join('\n\n');
+  }
+
+  function buildKnowledgeLinesText(targetState, chat) {
     if (!settings.enabled || settings.sendKnowledge === false) return '';
     const castIds = [...presentIds(targetState), ...mentionedEntities(targetState, recentSceneText(chat, 2, 3000))];
     return buildKnowledgePrompt(targetState, {
       castIds,
       genders: cardGenders(),
-      maxCharacters: Math.max(300, Math.min(8000, Number(settings.knowledgePromptCharacters) || 2000)),
+      heights: settings.sendHeights === false ? {} : Object.fromEntries(Object.entries(heightsOf(targetState)).map(([id, height]) => [id, height.cm])),
+      maxCharacters: Math.max(300, Math.min(30000, Number(settings.knowledgePromptCharacters) || 2000)),
     });
   }
 
@@ -669,24 +1005,12 @@ async function initKulisy() {
   // Headcanons picked for the current scene; refreshed before every generation
   // (generate interceptor) and when the chat or the headcanons change.
   let sceneHeadcanons = [];
-  // «Суфлёр лорбуков»: when each character's «entrance» sections last went out, and the last decision for the settings page.
-  const gateTracker = new Map();
-  let gateReport = null;
-  // Titles of the lorebook notes (places, rules, items…) of the last prompt: what the chronicler may pick from.
-  let gateCatalog = [];
-  const gateLoreList = () => {
-    const gate = normalizeGate(settings.loreGate);
-    return settings.enabled && gate.enabled && gate.world === 'chronicler' ? gateCatalog : [];
-  };
-  // Books SillyTavern itself loaded for the last prompt of this chat (null until it builds one).
-  // A book linked to Kulisy only is read by the analyzer, but the model never gets it.
-  let tavernBooks = null;
   // The blocks as they were last handed to SillyTavern, for «Что получает модель».
-  const promptParts = { chronicle: '', scene: '', calendar: '', knowledge: '', cards: '', persona: '', bonds: '', names: '', quests: '', gm: '', songs: '', relationships: '', direction: '' };
+  const promptParts = { chronicle: '', scene: '', calendar: '', knowledge: '', cards: '', encyclopedia: '', persona: '', bonds: '', names: '', quests: '', gm: '', phone: '', songs: '', relationships: '', direction: '' };
   let directionTokens = 0;
   /** Whoever a stage cue is bringing in counts as on stage for this reply. */
   function calledIds() {
-    return directionState().cues.flatMap(cue => (cue.kind === 'call' || cue.kind === 'enter' ? [cue.entityId] : cue.kind === 'scene' ? (cue.castIds ?? []) : []));
+    return directionState().cues.flatMap(cue => (cue.kind === 'call' || cue.kind === 'enter' ? [cue.entityId] : cue.kind === 'scene' || cue.kind === 'story' ? (cue.castIds ?? []) : []));
   }
   /** The user's fresh post and the reply before it, apart: a name in the post weighs more than one in the reply. A reply being swiped is not counted. */
   function gateTexts(chat) {
@@ -710,8 +1034,10 @@ async function initKulisy() {
     if (config.mode !== 'local' && config.mode !== 'api') { semantic = new Map(); semanticInfo = { method: 'off', count: 0 }; return; }
     try {
       const texts = [
-        ...activeSummaries(chronicleState()).map(item => item.text),
+        // every summary: the active ones are ranked when the story does not fit, the folded ones come back as details by meaning
+        ...(chronicleState().summaries ?? []).map(item => item.text),
         ...['memories', 'tensions'].flatMap(kind => collectRecords(state, kind).filter(item => !item.disabled).map(item => item.text)),
+        ...(state.knowledge?.events ?? []).filter(event => event.bond && !event.disabled).map(event => event.text),
         ...(locationLibrary.get().bonds ?? []).filter(bond => !bond.off).map(bond => bond.text),
       ];
       semantic = await textSimilarities(config, recentSceneText(chat), texts, EMBEDDING_WAIT_MS);
@@ -821,12 +1147,40 @@ async function initKulisy() {
     return {
       library: locationLibrary.get(),
       wardrobe: wardrobeStore.get(),
+      fixed: fixedNow(),
       skipItemIds: shadeItems(targetState),
       reminders: reminders.list(),
-      weather: settings.sendWeather === false ? null : currentWeather(targetState),
-      maxCharacters: Math.max(300, Math.min(6000, Number(settings.scenePromptCharacters) || 1500)),
+      weather: settings.sendWeather === false ? null : weatherForPrompt(targetState),
+      maxCharacters: Math.max(300, Math.min(20000, Number(settings.scenePromptCharacters) || 1500)),
       looksLimits: { card: settings.looksCardCharacters, character: settings.looksCharacterCharacters },
     };
+  }
+
+  /** The pieces locked to the characters of this chat: entity ID → wardrobe card IDs. */
+  function fixedNow() {
+    try {
+      // cardOfEntity() holds card IDs; the locks are inside the cards
+      const byId = new Map((locationLibrary.get().characters ?? []).map(card => [card.id, card]));
+      return fixedByEntity(new Map([...cardOfEntity()].map(([entityId, cardId]) => [entityId, byId.get(cardId)])), wardrobeStore.get());
+    }
+    catch (error) { console.error('[Kulisy] Locked pieces could not be read.', error); return {}; }
+  }
+
+  /** A locked piece is on its owner in every chat: put on when they come, put back if something took it off. */
+  let puttingFixed = false;
+  async function syncFixedPieces() {
+    if (puttingFixed || !settings.enabled || settings.trackWorld === false || isGenerationActive() || !SillyTavern.getContext().getCurrentChatId()) return;
+    puttingFixed = true;
+    try {
+      const wanted = missingFixed(state, fixedNow());
+      if (!wanted.length) return;
+      const stamp = { transactionId: uniqueId('manual'), reason: 'Несъёмное из шкафа', timestamp: new Date().toISOString() };
+      const next = applyOperations(state, wanted.map(item => createOperation('wardrobe.set', item, stamp)));
+      puttingFixed = false; // the save redraws the prompt, which looks again and finds nothing missing
+      await commit(next, true);
+    } catch (error) {
+      logEvent('warn', 'Несъёмные вещи из шкафа не наделись', error);
+    } finally { puttingFixed = false; }
   }
 
   function buildSceneText(targetState) {
@@ -863,29 +1217,199 @@ async function initKulisy() {
     return chronicleState();
   }
 
+  /**
+   * The events of a scene from its list (scene-events.js), in the scene's own transaction: a rebuild rolls back the old ones and
+   * writes them anew; events she edited by hand come back as she left them. The list on the scene gets the event ids.
+   */
+  async function applySceneEvents({ sceneId, items, indices = [] }) {
+    if (settings.trackKnowledge === false || !Array.isArray(items)) return null;
+    const tx = sceneTransaction(sceneId);
+    const mine = state.operations.filter(operation => operation.messageId === tx);
+    const ownIds = new Set(mine.filter(operation => operation.type === 'event.add').map(operation => operation.payload?.item?.id));
+    const handIds = new Set(state.operations.filter(operation => String(operation.transactionId ?? '').startsWith('manual') && ownIds.has(operation.payload?.eventId)).map(operation => operation.payload.eventId));
+    const kept = (state.knowledge?.events ?? []).filter(event => handIds.has(event.id))
+      .map(event => ({ ...structuredClone(event), learned: (state.knowledge?.learned ?? []).filter(entry => entry.eventId === event.id) }));
+    const base = mine.length ? rollbackMessage(state, tx) : state;
+    const chat = SillyTavern.getContext().chat ?? [];
+    const when = indices.map(index => chat[index]?.extra?.[WHERE_MARKER]?.when).find(Boolean) ?? '';
+    const personaId = base.ui?.personaId ?? '';
+    const resolveId = name => resolveEntityId(base, name) || (personaId && base.entities[personaId]?.name === name ? personaId : null);
+    const { operations, items: linked, report } = sceneEventOperations({ sceneId, items, when, state: base, resolveId, kept });
+    const stamp = { transactionId: tx, messageId: tx, timestamp: new Date().toISOString() };
+    let next = base;
+    for (const operation of operations) {
+      try { next = applyOperation(next, createOperation(operation.type, operation.payload, { ...stamp, reason: operation.reason })); }
+      catch (error) { logEvent('warn', `Хроника: событие сцены не записано (${operation.reason})`, error); }
+    }
+    const chronicle = normalizeChronicle(next.ui?.chronicle);
+    const scene = chronicle.summaries.find(item => item.id === sceneId);
+    if (scene) scene.items = sceneItems(linked);
+    await commit({ ...next, ui: { ...next.ui, chronicle } }, true);
+    logEvent('info', `Хроника: события сцены — новых ${report.added}, совпало с прежними ${report.joined}, пересказов ${report.retold}, ручных правок сохранено ${report.kept}`);
+    return report;
+  }
+
+  /**
+   * The events and milestones the per-reply reading wrote (transactions of replies and of the phone), for «Начать хронику заново»:
+   * removed by journaled operations, so the history of changes can bring them back. Events she edited by hand stay.
+   */
+  async function dropReplyEvents() {
+    const fromReplies = new Set(state.operations.filter(operation => operation.type === 'event.add' && /^(message|phone):/.test(String(operation.transactionId ?? '')))
+      .map(operation => operation.payload?.item?.id).filter(Boolean));
+    const touched = new Set(state.operations.filter(operation => String(operation.transactionId ?? '').startsWith('manual')).map(operation => operation.payload?.eventId).filter(Boolean));
+    const doomed = (state.knowledge?.events ?? []).filter(event => fromReplies.has(event.id) && !touched.has(event.id));
+    if (!doomed.length) return 0;
+    const tx = uniqueId('manual');
+    const next = applyOperations(state, doomed.map(event => createOperation('event.remove', { eventId: event.id }, { transactionId: tx, reason: `Хроника заново: убрано событие разбора ответа — ${event.text}`, timestamp: new Date().toISOString() })));
+    await commit(next, true);
+    logEvent('info', `Хроника заново: убрано событий разбора ответов — ${doomed.length}`);
+    return doomed.length;
+  }
+
+  /** A scene whose messages are gone takes its events with it (her hand-edited ones stay, as plain events). */
+  async function dropSceneEvents(sceneId) {
+    const tx = sceneTransaction(sceneId);
+    if (!state.operations.some(operation => operation.messageId === tx)) return;
+    await applySceneEvents({ sceneId, items: [] });
+  }
+
+  /** The prompt is put together again; a slow one is written to the log («Медленно: сборка промпта»). */
   function refreshPrompt() {
+    const result = timed('сборка промпта', refreshForRequest);
+    try { announceAlerts(); } catch (error) { console.warn('[Zakulisie] The weather warning was not shown.', error); }
+    return result;
+  }
+
+  // ---- What the story remembers (core/ledger.js) ----------------------------
+
+  const nameOfEntity = id => state.entities?.[id]?.name ?? '';
+  const ledgerLists = (chat = SillyTavern.getContext().chat ?? [], before) => foldLedger(chat, MESSAGE_EXTRA_KEY, state.ui?.ledger, before);
+
+  function ledgerText(chat) {
+    const config = ledgerConfig(settings.ledger);
+    const before = notesBefore(chat);
+    return ledgerPrompt({
+      lists: ledgerLists(chat, before), config,
+      present: presentIds(state).filter(id => !isDead(state, id)), nameOf: nameOfEntity, surface: rumorTurn(chat, MESSAGE_EXTRA_KEY, config.rumorEvery, before),
+    });
+  }
+
+  /** What the chronicler is told when it reads the reply `messageIndex`. */
+  function ledgerAsk(messageIndex) {
+    const chat = SillyTavern.getContext().chat ?? [];
+    const config = ledgerConfig(settings.ledger);
+    return ledgerRequest({
+      lists: ledgerLists(chat, messageIndex), config,
+      allowRumor: rumorAllowed(chat, MESSAGE_EXTRA_KEY, messageIndex, config.rumorEvery), nameOf: nameOfEntity,
+    });
+  }
+
+  function ledgerView() {
+    const chat = SillyTavern.getContext().chat ?? [];
+    return {
+      enabled: Boolean(settings.enabled), config: ledgerConfig(settings.ledger), lists: ledgerLists(chat),
+      nameOf: nameOfEntity, present: presentIds(state),
+    };
+  }
+
+  /** What is done by hand on the pages «Нити» and «Слухи». */
+  async function ledgerAct(op, payload) {
+    if (op === 'config') {
+      settings.ledger = ledgerConfig({ ...ledgerConfig(settings.ledger), ...payload });
+      SillyTavern.getContext().saveSettingsDebounced?.();
+      refreshPrompt();
+      return;
+    }
+    const hand = normalizeHand(state.ui?.ledger);
+    if (op === 'add') {
+      const id = itemId(payload.kind, payload.text);
+      delete hand.status[id];
+      hand.added.push({ id, kind: payload.kind, who: [...mentionedEntities(state, payload.text)].slice(0, 6), text: payload.text, ...(payload.kind === 'rumors' ? { truth: 'distorted' } : {}) });
+    } else if (op === 'status') {
+      hand.status[payload.id] = payload.status;
+    } else if (op === 'cue') {
+      const item = ledgerLists()[payload.kind]?.find(entry => entry.id === payload.id);
+      if (!item) throw new Error('Этой записи уже нет.');
+      await saveDirection(armCue(directionState(), { id: uniqueId('cue'), kind: 'note', text: ledgerCue(payload.kind, item), label: item.text }, Object.keys(state.entities)));
+      globalThis.toastr?.info?.('Уйдёт со следующим ответом', 'Закулисье');
+      return;
+    }
+    await commit({ ...state, ui: { ...state.ui, ledger: normalizeHand(hand) } }, true);
+  }
+
+  /** The anniversaries of the first times, for the calendar. */
+  function anniversaries(source = state) {
+    try {
+      if (!ledgerConfig(settings.ledger).firsts) return [];
+      const lists = foldLedger(SillyTavern.getContext().chat ?? [], MESSAGE_EXTRA_KEY, source.ui?.ledger);
+      return firstEvents(lists.firsts, clockOf(calendarOf(source)), id => source.entities?.[id]?.name ?? '');
+    } catch (error) {
+      console.error('[Kulisy] Anniversaries failed.', error);
+      return [];
+    }
+  }
+
+  /** «Свайп с пожеланием»: what was asked for the reply being redone; gone once it arrives. */
+  let swipeWish = '';
+
+  /** A swipe or a regeneration redoes the last reply: what it recorded must not be told to the model. */
+  let redoingLast = false;
+
+  /** Up to which message the notes of the replies hold: not the one that is being redone. */
+  function notesBefore(chat) {
+    if (!redoingLast) return chat.length;
+    let last = chat.length - 1;
+    while (last >= 0 && (chat[last].is_user || chat[last].is_system)) last -= 1;
+    return last === chat.length - 1 ? last : chat.length;
+  }
+
+  function whereabouts() {
+    const chat = SillyTavern.getContext().chat ?? [];
+    const before = notesBefore(chat);
+    const present = presentIds(state).filter(id => !isDead(state, id));
+    return {
+      positions: positionsNow(chat, MESSAGE_EXTRA_KEY, present, before),
+      offstage: offstageNow(chat, MESSAGE_EXTRA_KEY, present, before).filter(line => !isDead(state, line.entityId)),
+    };
+  }
+
+  /** A reply being written anew is told the story as it stood before it: nothing of the rejected variant goes along. */
+  function refreshForRequest() {
     syncPersonaSecrets();
+    syncFixedPieces();
+    const live = state;
+    if (redoingLast) {
+      try { state = stateBeforeRedone(live, SillyTavern.getContext().chat ?? []); }
+      catch (error) { console.error('[Kulisy] The state before the reply being redone was not built.', error); }
+    }
+    try { refreshPromptNow(); }
+    finally { state = live; }
+    notify();
+  }
+
+  function refreshPromptNow() {
     const ctx = SillyTavern.getContext();
     // The chronicle has its own switch and its own place (before the chat history).
     const chronicleSettings = chronicleConfig(settings.chronicle);
     const chronicleBlock = settings.enabled && chronicleSettings.enabled
-      ? buildChroniclePrompt(chronicleState(), { maxCharacters: chronicleSettings.maxPromptCharacters, similarity: semantic.size ? semanticNear : null, semanticLimit: Number(settings.embeddings?.chronicleLimit ?? 4) }) : '';
+      ? buildChroniclePrompt(chronicleState(), { maxCharacters: chronicleSettings.maxPromptCharacters, similarity: semantic.size ? semanticNear : null, detailLimit: Number(settings.embeddings?.chronicleLimit ?? 3) }) : '';
     chronicleTokens = chronicleBlock ? countTokens(chronicleBlock) : 0;
     promptParts.chronicle = chronicleBlock;
     updateChroniclePrompt(ctx, chronicleBlock);
-    const sceneBlock = buildSceneText(state);
+    // …with where everyone is and what the absent are busy with
+    const sceneBlock = [buildSceneText(state), settings.enabled && settings.sendScene !== false && settings.trackWorld !== false && !state.world?.clock?.flashback ? buildWhereabouts(whereabouts(), id => state.entities?.[id]?.name ?? '') : '', settings.enabled && settings.trackWorld !== false ? buildThoughtsBlock(ctx.chat, MESSAGE_EXTRA_KEY, presentIds(state).filter(id => id !== state.ui?.personaId && !isDead(state, id)), id => state.entities?.[id]?.name ?? '', notesBefore(ctx.chat ?? [])) : '', settings.enabled && settings.trackWorld !== false && !state.world?.clock?.flashback ? ledgerText(ctx.chat ?? []) : ''].filter(Boolean).join('\n\n');
     sceneTokens = sceneBlock ? countTokens(sceneBlock) : 0;
     promptParts.scene = sceneBlock;
     updateScenePrompt(ctx, sceneBlock);
     const calendarBlock = settings.enabled && settings.sendCalendar !== false
-      ? buildCalendarPrompt({ ...state, ui: { ...state.ui, calendar: { ...(state.ui?.calendar ?? {}), events: [...(state.ui?.calendar?.events ?? []), ...birthdayEvents()] } } }, { flashback: Boolean(state.world?.clock?.flashback) }) : '';
+      ? buildCalendarPrompt({ ...state, ui: { ...state.ui, calendar: { ...(state.ui?.calendar ?? {}), events: [...(state.ui?.calendar?.events ?? []), ...birthdayEvents(), ...anniversaries()] } } }, { flashback: Boolean(state.world?.clock?.flashback) }) : '';
     calendarTokens = calendarBlock ? countTokens(calendarBlock) : 0;
     promptParts.calendar = calendarBlock;
     updateCalendarPrompt(ctx, calendarBlock);
     // Stage directions («пнуть»): only the cues in force for this reply.
     promptParts.direction = '';
     try {
-      promptParts.direction = settings.enabled ? buildDirectionPrompt(state, directionState(), { presentIds: presentIds(state) }) : '';
+      promptParts.direction = settings.enabled ? [buildDirectionPrompt(state, directionState(), { presentIds: presentIds(state) }), wishPrompt(swipeWish)].filter(Boolean).join('\n\n') : '';
       updateDirectionPrompt(ctx, promptParts.direction);
     } catch (error) { console.error('[Kulisy] Direction prompt failed.', error); }
     directionTokens = promptParts.direction ? countTokens(promptParts.direction) : 0;
@@ -906,7 +1430,8 @@ async function initKulisy() {
           turn: (ctx.chat ?? []).filter(message => message?.is_user && !message.is_system).length,
           tracker: cardTracker,
           extraNames: cardNameForms(state, locationLibrary.get(), normalizeNames(settings.nameLibrary), recognitionForms),
-          maxCharacters: Math.max(500, Math.min(60000, Number(settings.cardsPromptCharacters) || 12000)),
+          races: cardRaces(),
+          maxCharacters: Math.max(500, Math.min(200000, Number(settings.cardsPromptCharacters) || 12000)),
           ...gateTexts(ctx.chat),
         });
         cardsBlock = planned.block;
@@ -916,17 +1441,25 @@ async function initKulisy() {
     cardsTokens = cardsBlock ? countTokens(cardsBlock) : 0;
     promptParts.cards = cardsBlock;
     updateCardsPrompt(ctx, cardsBlock);
+    // The encyclopedia of worlds: the sections of the cards that fit the scene (core/worlds-prompt.js).
+    let encyclopediaBlock = '';
+    try {
+      if (settings.enabled && normalizeEncyclopediaSettings(settings.encyclopedia).send && encyclopedia.status === 'ready') encyclopediaBlock = encyclopedia.plan()?.block ?? '';
+    } catch (error) { console.error('[Kulisy] Encyclopedia prompt failed.', error); }
+    encyclopediaTokens = encyclopediaBlock ? countTokens(encyclopediaBlock) : 0;
+    promptParts.encyclopedia = encyclopediaBlock;
+    updateEncyclopediaPrompt(ctx, encyclopediaBlock);
     // The persona: what shows of her and the records about her that fit who is on stage and the AU that are on.
     let personaBlock = '';
     try {
       const found = personaCardNow();
-      if (settings.enabled && found && normalizePersonaCards(settings.personaCards).enabled) {
+      if (settings.enabled && found) {
         const personaId = state.ui?.personaId || '';
         const present = presentIds(state).filter(id => id !== personaId).flatMap(id => [state.entities[id]?.name, ...(state.entities[id]?.aliases ?? [])]);
         const byEntity = cardsByEntity(state, locationLibrary.get());
         const presentCardIds = presentIds(state).filter(id => id !== personaId).map(id => byEntity.get(id)?.id).filter(Boolean);
         const cardNames = new Map((locationLibrary.get().characters ?? []).map(card => [card.id, card.name]));
-        personaBlock = buildPersonaPrompt(found, { present, presentCardIds, cardNames });
+        personaBlock = buildPersonaPrompt(found, { present, presentCardIds, cardNames, race: cardRaces().get(found.id) ?? '' });
       }
     } catch (error) { console.error('[Kulisy] Persona prompt failed.', error); }
     personaTokens = personaBlock ? countTokens(personaBlock) : 0;
@@ -956,7 +1489,14 @@ async function initKulisy() {
         const entries = [...(personaOn ? [cardNameEntry(persona)] : []), ...[...byEntity.values()].map(cardNameEntry)];
         const linkedIds = [...(personaOn ? [persona.id] : []), ...[...byEntity].filter(([entityId]) => here.has(entityId)).map(([, card]) => card.id)];
         const cardNames = { version: 1, enabled: normalizeNames(settings.nameLibrary).enabled, folders: [], entries };
-        namesBlock = buildNamesPrompt(cardNames, state, { presentIds: [], linkedIds, needed: true, text: `${namedText}
+        // Everybody else the story may bring in is named briefly, so that no name is taken from a wiki:
+        // the cards of the chat, of its world and of the same folders.
+        const attached = [...byEntity.values()];
+        const folders = new Set(attached.map(card => card.folderId).filter(Boolean));
+        const worldId = chatBoundWorld();
+        const library = locationLibrary.get();
+        const others = [...attached, ...(worldId ? cardsOfWorld(library, worldId, false) : []), ...(library.characters ?? []).filter(card => !card.persona && folders.has(card.folderId))];
+        namesBlock = buildNamesPrompt(cardNames, state, { presentIds: [], linkedIds, needed: true, others, text: `${namedText}
 ${replyText}` });
       }
     } catch (error) { console.error('[Kulisy] Names prompt failed.', error); }
@@ -979,6 +1519,23 @@ ${replyText}` });
     gmTokens = gmBlock ? countTokens(gmBlock) : 0;
     promptParts.gm = gmBlock;
     updateGmPrompt(ctx, gmBlock);
+    // The phone: what was typed in its window, and how the narrator writes correspondence.
+    let phoneBlock = '';
+    phoneCut = 0;
+    try {
+      if (settings.enabled && ctx.chat?.length) {
+        const chat = ctx.chat;
+        const personaName = ctx.name1 || '{{user}}';
+        const built = buildPhonePrompt(readPhone(chat, { people: hasPhone(chat) ? phonePeople() : [], personaName }), { personaName, format: settings.phone?.format !== false, latest: chat.findLastIndex(item => item && !item.is_system) });
+        phoneBlock = built.block;
+        phoneCut = built.cut;
+      }
+    } catch (error) { console.error('[Kulisy] Phone prompt failed.', error); }
+    phoneTokens = phoneBlock ? countTokens(phoneBlock) : 0;
+    promptParts.phone = phoneBlock;
+    updatePhonePrompt(ctx, phoneBlock);
+    phoneWindow?.refresh();
+    askWindow?.refresh();
     // Songs of the library that play, are sung or were quoted in the last posts.
     let songsBlock = '';
     songsReport = null;
@@ -1000,7 +1557,6 @@ ${replyText}` });
       promptTokens = 0;
       promptParts.relationships = '';
       updateRelationshipPrompt(ctx, '', false);
-      notify();
       return;
     }
     const persona = state.ui?.personaId && state.entities[state.ui.personaId] ? state.ui.personaId : '';
@@ -1008,7 +1564,6 @@ ${replyText}` });
     promptTokens = text ? countTokens(`[RELATIONSHIP ENGINE]\n${text}\n[/RELATIONSHIP ENGINE]`) : 0;
     promptParts.relationships = text;
     updateRelationshipPrompt(ctx, text, Boolean(text));
-    notify();
   }
 
   async function ensurePair(sourceId, targetId) {
@@ -1022,7 +1577,6 @@ ${replyText}` });
     next.ui.activeRelationshipId = id;
     await commit(next, true);
     studio?.selectPair(id);
-    widget?.selectPair(id);
     return id;
   }
 
@@ -1092,6 +1646,16 @@ ${replyText}` });
   }
 
   async function addCollection(kind, payload) {
+    // A memory is a milestone among the events now (core/milestones.js): the people it is about saw it.
+    if (kind === 'memory') {
+      const ids = [...new Set(Array.isArray(payload.participantIds) ? payload.participantIds : [payload.sourceId, payload.targetId])].filter(id => state.entities[id]);
+      if (!ids.length) throw new Error('Не выбраны герои вехи.');
+      const witnessIds = [...new Set([...(payload.knownBy ?? []), ...ids])].filter(id => state.entities[id]);
+      await commit(applyOperation(state, createOperation('event.add', {
+        item: { id: uniqueId('event'), text: payload.text, witnessIds, bond: { ids, intensity: payload.intensity ?? 3 }, createdAt: new Date().toISOString() },
+      }, { transactionId: uniqueId('manual'), reason: 'Веха пары вручную', timestamp: new Date().toISOString() })), true);
+      return;
+    }
     if (Array.isArray(payload.participantIds)) {
       const knownBy = (payload.knownBy ?? payload.participantIds).filter(id => state.entities[id]);
       for (const id of payload.participantIds) if (!knownBy.includes(id)) knownBy.push(id);
@@ -1132,7 +1696,6 @@ ${replyText}` });
     const profiles = assistantProfiles.list;
     return {
       ...readGm(), busy: gmBusy, name: who.name, assistant: who, settings: gmSettings, profiles, defaultPrompt: DEFAULT_GM_PROMPT,
-      ready: ASSISTANTS.map(item => ({ id: item.id, name: item.name, tagline: item.tagline, addresses: [...item.addresses] })),
     };
   }
   const assistantListeners = new Set();
@@ -1162,6 +1725,15 @@ ${replyText}` });
   // What the console (F12) would show, for the assistant: errors, failed requests, stops of a generation. Secrets are cut out before they get here.
   const consoleLog = createConsoleLog();
   const stopConsoleWatch = startConsoleWatch(consoleLog);
+  // Pictures moved in their cards: one rule per file, for the page here and for every window of its own (ui/studio.js).
+  configurePictureFit({
+    read: () => settings.pictureFit ?? {},
+    write: next => { settings.pictureFit = next; SillyTavern.getContext().saveSettingsDebounced?.(); },
+    // a persona framed in its card of the encyclopedia is framed the same way in the chat
+    faces: () => (locationLibrary.get().characters ?? []).filter(card => card.persona && card.avatar)
+      .map(card => ({ avatar: card.avatar, image: card.image ? imageUrl(card.image) : '' })),
+  });
+  const stopPictureFit = attachPictureRoot(document);
   /** The assistant answers the last message of the author (a new one or a retry). */
   async function answerGm() {
     gmBusy = true;
@@ -1174,7 +1746,7 @@ ${replyText}` });
       const talk = readGm();
       const lastAsk = [...talk.messages].reverse().find(item => item.role === 'user')?.text ?? '';
       const consoleReport = gmSettings.seeConsole && looksLikeProblem(lastAsk) ? formatConsoleReport(consoleLog.list()) : '';
-      const request = buildGmRequest({ prompt: gmSettings.prompt, assistant: resolveAssistant(gmSettings), userGender: gmSettings.userGender, gm: talk, chat, consoleReport });
+      const request = buildGmRequest({ prompt: gmSettings.prompt, assistant: resolveAssistant(gmSettings), userGender: gmSettings.userGender, authorCard: gmSettings.authorCard, gm: talk, chat, consoleReport });
       const raw = await generateForAssistant(ctx, gmSettings, request);
       const reply = splitReply(raw);
       let gm = addMessage(readGm(), 'assistant', reply.text || (reply.proposal ? 'Вот что получилось.' : '…'));
@@ -1207,9 +1779,20 @@ ${replyText}` });
     return (Array.isArray(settings.drawerHidden) ? settings.drawerHidden : []).filter(id => DRAWER_TILES.some(tile => tile.id === id));
   }
 
+  /** One of the clothes volumes was changed by hand: the ones that depend on it move along, and the user is told which. */
+  function followClothesVolumes(edited) {
+    try {
+      const changes = followLooksLimits(state, sceneOptions(state), edited);
+      const names = { looksCardCharacters: 'Описание одной вещи', looksCharacterCharacters: 'Всё надетое', scenePromptCharacters: 'Объём сцены' };
+      const moved = Object.entries(changes);
+      if (!moved.length) return;
+      Object.assign(settings, changes);
+      globalThis.toastr?.info?.(moved.map(([key, value]) => `${names[key]}: ${value}`).join(', '), 'Подстроил следом');
+    } catch (error) { logEvent('warn', 'Не удалось подстроить объёмы одежды', error); }
+  }
+
   async function changeSettings({ settings: patch }) {
     if (Object.hasOwn(patch, 'autoTrack')) settings.autoAnalyze = Boolean(patch.autoTrack);
-    if (Object.hasOwn(patch, 'widgetEnabled')) settings.widget.visible = Boolean(patch.widgetEnabled);
     if (Object.hasOwn(patch, 'drawerTile')) {
       const { id, show } = patch.drawerTile ?? {};
       if (DRAWER_TILES.some(tile => tile.id === id)) {
@@ -1219,16 +1802,15 @@ ${replyText}` });
         refreshChatOverlay();
       }
     }
-    if (Object.hasOwn(patch, 'railSide')) { settings.railSide = patch.railSide === 'right' ? 'right' : 'left'; refreshChatOverlay(); }
-    if (Object.hasOwn(patch, 'studioMulti')) { settings.studioMulti = Boolean(patch.studioMulti); if (!settings.studioMulti) closePanels(); }
+    if (Object.hasOwn(patch, 'barSide')) { settings.barSide = applyBarSide(patch.barSide); refreshChatOverlay(); }
     for (const key of TOGGLE_SETTINGS) if (Object.hasOwn(patch, key)) settings[key] = Boolean(patch[key]);
     if (Object.hasOwn(patch, 'maxPromptCharacters')) {
       const limit = Math.round(Number(patch.maxPromptCharacters));
-      if (Number.isFinite(limit)) settings.maxPromptCharacters = Math.max(800, Math.min(20000, limit));
+      if (Number.isFinite(limit)) settings.maxPromptCharacters = Math.max(800, Math.min(60000, limit));
     }
     if (Object.hasOwn(patch, 'knowledgePromptCharacters')) {
       const limit = Math.round(Number(patch.knowledgePromptCharacters));
-      if (Number.isFinite(limit)) settings.knowledgePromptCharacters = Math.max(300, Math.min(8000, limit));
+      if (Number.isFinite(limit)) settings.knowledgePromptCharacters = Math.max(300, Math.min(30000, limit));
     }
     if (Object.hasOwn(patch, 'knowledgeCandidates')) {
       const limit = Math.round(Number(patch.knowledgeCandidates));
@@ -1238,11 +1820,12 @@ ${replyText}` });
       const limit = Math.round(Number(patch.headcanonLimit));
       if (Number.isFinite(limit)) settings.headcanonLimit = Math.max(1, Math.min(30, limit));
     }
-    for (const [key, min, max] of [['scenePromptCharacters', 300, 6000], ['cardsPromptCharacters', 500, 60000], ['largeChangeThreshold', 4, 25], ['itemsDormantAfter', 0, 500], ['looksCardCharacters', 80, 1000], ['looksCharacterCharacters', 200, 4000]]) {
+    for (const [key, min, max] of [['scenePromptCharacters', 300, 20000], ['cardsPromptCharacters', 500, 200000], ['largeChangeThreshold', 4, 25], ['itemsDormantAfter', 0, 500], ['looksCardCharacters', 80, 3000], ['looksCharacterCharacters', 200, 16000]]) {
       if (!Object.hasOwn(patch, key)) continue;
       const value = Math.round(Number(patch[key]));
       if (Number.isFinite(value)) settings[key] = Math.max(min, Math.min(max, value));
     }
+    followClothesVolumes(Object.keys(patch));
     settings.director ??= {};
     if (Object.hasOwn(patch, 'directorHotkeys')) settings.director.hotkeys = Boolean(patch.directorHotkeys);
     if (Object.hasOwn(patch, 'directorSilenceAfter')) {
@@ -1258,32 +1841,29 @@ ${replyText}` });
     }
     if (patch.aux && typeof patch.aux === 'object') settings.aux = normalizeAux({ ...settings.aux, ...patch.aux });
     if (patch.translate && typeof patch.translate === 'object') settings.translate = normalizeTranslate({ ...settings.translate, ...patch.translate });
+    if (patch.askModel && typeof patch.askModel === 'object') settings.askModel = normalizeAskModel({ ...settings.askModel, ...patch.askModel });
+    if (patch.askSense && typeof patch.askSense === 'object') settings.askWorld = { ...settings.askWorld, ...normalizeAskSense({ ...settings.askWorld, ...patch.askSense }) };
     if (patch.wardrobeVision && typeof patch.wardrobeVision === 'object') settings.wardrobeVision = visionSettings({ ...settings.wardrobeVision, ...patch.wardrobeVision });
     if (patch.embeddings && typeof patch.embeddings === 'object') {
       settings.embeddings = normalizeEmbeddings({ ...settings.embeddings, ...patch.embeddings });
       prepareHeadcanons().then(refreshPrompt);
     }
     context.saveSettingsDebounced();
-    widget.element.hidden = !settings.widget.visible;
     refreshPrompt();
     notify();
   }
 
-  /** Lorebooks bound to the current card(s) in SillyTavern (card's "world"). */
-  /** Lore about these characters from every book of the chat, for generation (factors, end points, headcanons). */
+  /** What the model that analyses or generates should know about these characters: their cards. */
   async function loreAbout(ids) {
-    const ctx = SillyTavern.getContext();
-    // The persona's own lorebook too: when the persona is one of the pair, it is the main source about her.
-    const persona = personaBookName();
-    const books = [...new Set([...generationBooks(ctx, state, cardWorldNames()), ...(persona ? [persona] : [])])];
-    const lore = await loadGroupLore(ctx, state, ids, { books, matchKeys: matchingKeys, skipEntry: sheetSkip(state) });
-    return withCardSheets(lore, state, ids);
+    return cardLore(state, ids);
   }
 
-  /** The test for lorebook entries that a library card replaces (null when cards do not replace the lorebook). */
-  function sheetSkip(source) {
-    if (settings.sendCards === false || settings.cardsReplaceLore === false) return null;
-    try { return cardedSheetTest(source, locationLibrary.get()); } catch (error) { logEvent('warn', 'Не удалось отделить анкеты карточек от лорбука', error); return null; }
+  /** «Who they are» for the chronicler's diary of thoughts: the character, voice and basics of the cards of those on stage. */
+  function chroniclerMinds(source) {
+    try {
+      const here = presentIds(source).filter(id => id !== source.ui?.personaId && !isDead(source, id));
+      return mindsFor(source, locationLibrary.get(), here.slice(0, 10), 16000);
+    } catch (error) { logEvent('warn', 'Характеры героев не переданы летописцу', error); return ''; }
   }
 
   /** Library cards of these characters as lore for a model that analyses or generates (never the NSFW section; no more than `total` characters). */
@@ -1291,7 +1871,18 @@ ${replyText}` });
     try { return digestFor(source, locationLibrary.get(), ids, total); }
     catch (error) { logEvent('warn', 'Карточки не добавлены к знаниям о персонажах', error); return ''; }
   }
-  const withCardSheets = (lore, source, ids, total) => [cardLore(source, ids, total), lore].filter(Boolean).join('\n\n');
+
+  /** The sheets of whoever and whatever the material of a card names (core/mentions.js); a failure only leaves them out. */
+  function mentionsFor(text, card) {
+    try {
+      const ready = encyclopedia.status === 'ready' && encyclopedia.data;
+      const chat = ready ? encyclopedia.chatWorld?.() ?? '' : '';
+      return mentionedRecords({ text, self: card ?? {}, library: locationLibrary.get(), data: ready ? encyclopedia.data : null, worldIds: chat ? [chat] : [] });
+    } catch (error) {
+      logEvent('warn', 'Упомянутые карточки не прочитаны', error);
+      return { block: '', names: [] };
+    }
+  }
 
   /** The chat's calendar, tidy (characters removed since are dropped from «who»). */
   function calendarOf(source = state) {
@@ -1299,19 +1890,42 @@ ${replyText}` });
   }
 
   /**
+   * Where and when the story stands in this state: { place, day, time, when } for the reply's mark (WHERE_MARKER).
+   * The chronicle cuts scenes where it changes and writes it on its summaries; events take their «when» from it too.
+   * A flashback is not «now»: it gives no mark.
+   */
+  function storyStamp(source = state) {
+    if (source.world?.clock?.flashback) return null;
+    const place = String(source.knowledge?.scene?.location ?? '').trim();
+    const day = Number(source.world?.clock?.day) || 0;
+    const time = String(source.world?.clock?.time ?? '').trim();
+    let date = '';
+    try { date = day ? calendarShortDate(calendarOf(source), dateOfDay(calendarOf(source), day)) || `день ${day}` : ''; } catch { date = day ? `день ${day}` : ''; }
+    const when = [date, time].filter(Boolean).join(', ');
+    return place || when ? { ...(place ? { place } : {}), ...(day ? { day } : {}), ...(time ? { time } : {}), ...(when ? { when } : {}) } : null;
+  }
+
+  function markWhere(message, source) {
+    const stamp = storyStamp(source);
+    message.extra ??= {};
+    if (stamp) message.extra[WHERE_MARKER] = stamp; else delete message.extra[WHERE_MARKER];
+  }
+
+  /**
    * The birthdays of the characters whose cards are switched on in THIS chat (and of the persona's card): yearly «День рождения» events,
    * made from the card's `birthday` ('MM-DD'). They are never stored in the calendar (the card is the one place that holds them), so they come
-   * only to the chats that have the card. A calendar of its own has other months: no birthdays there.
+   * only to the chats that have the card. A calendar of its own has other months: only the birthdays told in it come there.
    */
   function birthdayEvents(source = state) {
     try {
-      if (clockOf(calendarOf(source)).custom) return [];
+      // the birthdays of the calendar the chat lives by: the earthly ones, or those told in this calendar of its own
+      const system = calendarOf(source).system?.id ?? '';
       const library = locationLibrary.get().characters ?? [];
       const events = [];
       for (const [entityId, cardId] of cardOfEntity()) {
         const card = library.find(item => item.id === cardId);
-        if (!card?.birthday) continue;
-        events.push({ id: `bday:${cardId}`, title: `День рождения: ${source.entities?.[entityId]?.name ?? card.name}`, date: `1600-${card.birthday}`, repeat: 'yearly', kind: 'birthday', intensity: 2, ahead: 2, who: [entityId], fromCard: true, cardId });
+        if (!card?.birthday || (card.birthCalendar ?? '') !== system) continue;
+        events.push({ id: `bday:${cardId}`, title: `День рождения: ${source.entities?.[entityId]?.name ?? card.name}`, date: `${system ? '0001' : '1600'}-${card.birthday}`, repeat: 'yearly', kind: 'birthday', intensity: 2, ahead: 2, who: [entityId], fromCard: true, cardId });
       }
       return events;
     } catch (error) {
@@ -1323,7 +1937,7 @@ ${replyText}` });
   /** The calendar as the story reads it: the stored events and the birthdays of the cards. Writers use calendarOf (the stored one). */
   function calendarView(source = state) {
     const stored = calendarOf(source);
-    return { ...stored, events: [...stored.events, ...birthdayEvents(source)] };
+    return { ...stored, events: [...stored.events, ...birthdayEvents(source), ...anniversaries(source)] };
   }
 
   /** With a calendar of its own the climate comes from its seasons (and its months), not from the earthly climates. */
@@ -1344,6 +1958,91 @@ ${replyText}` });
     }
   }
 
+  /** The whole of one story day, stretch by stretch: [{ at, kind, temp, text }]. */
+  function dayStretches(day, source = state) {
+    const today = source.world?.clock?.day ?? 0;
+    const seen = day === today ? source : { ...source, world: { ...source.world, weather: null } };
+    const found = weatherFor(seen, { plan: source.ui?.weatherPlan, climates: settings.weatherClimates, date: dateOfDay(calendarOf(source), day), day, part: '', time: '00:00', ...weatherCalendar(source) });
+    return found ? [{ at: '00:00', kind: found.kind, temp: found.temp, text: found.text ?? '' }, ...(found.later ?? [])] : [];
+  }
+
+  /** Today (the part already gone left out) and tomorrow, with the stretch the clock is in marked. */
+  function weatherDaysAhead(source = state) {
+    const today = source.world?.clock?.day ?? 0;
+    if (!today) return { today: [], tomorrow: [], current: 0 };
+    const list = dayStretches(today, source);
+    const time = source.world?.clock?.time ?? '';
+    const current = Math.max(0, list.findLastIndex(item => time && item.at <= time.padStart(5, '0')));
+    return { today: list, tomorrow: dayStretches(today + 1, source), current };
+  }
+
+  /** Warnings about really bad weather today and tomorrow (nothing when switched off, or in a flashback). */
+  function alertsNow(source = state) {
+    if (settings.weatherAlerts === false || source.world?.clock?.flashback) return [];
+    try {
+      const ahead = weatherDaysAhead(source);
+      return weatherAlerts([{ when: 'today', stretches: ahead.today.slice(ahead.current) }, { when: 'tomorrow', stretches: ahead.tomorrow }]);
+    } catch (error) {
+      console.error('[Kulisy] Weather warnings failed.', error);
+      return [];
+    }
+  }
+
+  /** The weather as the model gets it: with the warnings. */
+  function weatherForPrompt(source) {
+    const found = currentWeather(source);
+    return found ? { ...found, alerts: alertsNow(source) } : null;
+  }
+
+  /** A warning pops up for the person once: «📱» as on a phone. */
+  const toldAlerts = new Set();
+  function announceAlerts() {
+    if (!settings.enabled || settings.sendWeather === false) return;
+    const ctx = SillyTavern.getContext();
+    if (!ctx.chat?.length) return;
+    for (const item of alertsNow()) {
+      const key = `${ctx.chatId ?? ''}|${(state.world?.clock?.day ?? 0) + (item.when === 'tomorrow' ? 1 : 0)}|${item.id}`;
+      if (toldAlerts.has(key)) continue;
+      toldAlerts.add(key);
+      globalThis.toastr?.warning?.(`${item.when === 'today' ? 'Сегодня' : 'Завтра'}: ${item.title.toLowerCase()}. ${item.advice}`, '📱 Предупреждение о погоде', { timeOut: 15000 });
+    }
+  }
+
+  /** Today by its parts, when the weather comes from a scenario or the forecast (one set by hand is the same all day). */
+  function weatherParts() {
+    try {
+      const day = state.world?.clock?.day ?? 0;
+      const date = dateOfDay(calendarOf(state), day);
+      return [['morning', 'утро', '09:00'], ['day', 'день', '14:00'], ['evening', 'вечер', '19:00'], ['night', 'ночь', '23:30']].map(([part, label, time]) => {
+        const found = weatherFor(state, { plan: state.ui?.weatherPlan, climates: settings.weatherClimates, date, day, part, time, ...weatherCalendar(state) });
+        return found && (found.source === 'forecast' || found.source === 'scenario') ? { part, label, kind: found.kind, temp: found.temp } : null;
+      }).filter(Boolean);
+    } catch (error) {
+      console.error('[Kulisy] The parts of the day failed.', error);
+      return [];
+    }
+  }
+
+  /** For the board of the drawer: today stretch by stretch, what changes, the warnings. */
+  function drawerWeatherDay() {
+    try {
+      const ahead = weatherDaysAhead();
+      const parts = ahead.today.length > 1
+        ? ahead.today.map((item, index) => ({ label: item.at, kind: item.kind, temp: item.temp, on: index === ahead.current }))
+        : weatherParts();
+      return { parts, changes: weatherChanges(ahead.today.slice(ahead.current), ahead.tomorrow), alerts: alertsNow() };
+    } catch (error) {
+      console.error('[Kulisy] The weather of the day failed.', error);
+      return { parts: [], changes: [], alerts: [] };
+    }
+  }
+
+  /** The name of the climate the forecast is made by; '' when there is none. */
+  function weatherPlace() {
+    const id = normalizePlan(state.ui?.weatherPlan).climateId;
+    return id ? findClimate(id, settings.weatherClimates)?.name ?? '' : '';
+  }
+
   async function commitCalendar(change, base = state) {
     const next = structuredClone(base);
     next.ui ??= {};
@@ -1358,6 +2057,36 @@ ${replyText}` });
     return [...READY_SYSTEMS.map(system => ({ ...system, ready: true })), ...normalizeSystems(settings.calendarSystems)];
   }
 
+  /** Another calendar in the chat: other dates, so the date of the story and the events start over. */
+  function putCalendarSystem(calendar, system) {
+    if (system) calendar.system = system; else delete calendar.system;
+    calendar.anchor = '';
+    calendar.events = system ? holidayEvents(system) : [];
+  }
+
+  const toldCalendar = new Set(); // chats already told that the calendar of their world was not put by itself
+  /** The calendar tied to the world in its passport comes into the chat of that world, as long as nothing of the chat is lost by it. */
+  async function useWorldCalendar(worldId) {
+    const chatId = SillyTavern.getContext().chatId;
+    const wantedId = encyclopedia?.data?.worlds.find(world => world.id === worldId)?.calendarId;
+    if (!chatId || !wantedId || settings.trackWorld === false) return;
+    const wanted = wantedId === 'earth' ? null : calendarLibrary().find(item => item.id === wantedId);
+    if (wanted === undefined) return; // the calendar was removed from the library
+    const system = wanted ? normalizeSystem(wanted) : null;
+    const step = worldCalendarStep(calendarOf(), system, { byHand: Boolean(state.ui?.calendarByHand) });
+    if (step === 'same') return;
+    const name = system ? `«${system.name}»` : 'земной';
+    if (step === 'busy') {
+      if (!toldCalendar.has(chatId)) globalThis.toastr?.info?.(`У мира этого чата календарь ${name}, а в чате уже своя дата или события. Сменить: «Мир → Календарь» → «Применить».`, 'Закулисье');
+      toldCalendar.add(chatId);
+      return;
+    }
+    await commitCalendar(calendar => putCalendarSystem(calendar, system));
+    globalThis.toastr?.info?.(`Включён календарь мира: ${name}`, 'Закулисье');
+    refreshPrompt();
+    notify();
+  }
+
   const calendarCallbacks = {
     /**
      * Put a calendar into this chat (`system`: a whole calendar; null: back to the earthly one). Its dates differ from the old
@@ -1366,11 +2095,8 @@ ${replyText}` });
     onCalendarSetSystem: ({ system }) => {
       const clean = system ? normalizeSystem(system) : null;
       if (system && !clean) throw new Error('Календарь неполный: нужны название, не меньше двух дней недели и хотя бы один месяц.');
-      return commitCalendar(calendar => {
-        if (clean) calendar.system = clean; else delete calendar.system;
-        calendar.anchor = '';
-        calendar.events = [];
-      });
+      // chosen by hand: the calendar of the world does not take its place later
+      return commitCalendar(calendar => putCalendarSystem(calendar, clean), { ...state, ui: { ...(state.ui ?? {}), calendarByHand: true } });
     },
     /** Keep a calendar in the library (a new one or an edited one with the same id). → its id. */
     onCalendarSaveSystem: ({ system }) => {
@@ -1382,6 +2108,8 @@ ${replyText}` });
       notify();
       return clean.id;
     },
+    /** The calendar was tied to a world in its passport: the open chat of that world takes it at once. */
+    onWorldCalendarChanged: () => enterWorldSafely(),
     onCalendarRemoveSystem: ({ id }) => {
       settings.calendarSystems = normalizeSystems(settings.calendarSystems).filter(item => item.id !== id);
       context.saveSettingsDebounced();
@@ -1391,18 +2119,20 @@ ${replyText}` });
     onCalendarSetToday: async ({ date, time }) => {
       // The time goes first: a wrong one stops before anything is written.
       if (time) await worldCallbacks.onSetClock({ time });
+      let iso = '';
       // An unknown story day becomes day 1: the date has to belong to some day.
       const day = state.world?.clock?.day || 0;
       const base = day ? state : applyOperation(state, createOperation('clock.set', { day: 1 }, {
         transactionId: uniqueId('manual'), reason: 'День 1: дата истории задана в календаре', timestamp: new Date().toISOString(),
       }));
       return commitCalendar(calendar => {
-        const anchor = anchorFor(date, day || 1, clockOf(calendar));
-        if (!anchor) throw new Error('Не понял дату.');
+        iso = parseTypedDate(date, clockOf(calendar));
+        const anchor = anchorFor(iso, day || 1, clockOf(calendar));
+        if (!anchor) throw new Error('Не понял дату. Можно так: 15.3.4136 или выбрать в календарике 📅');
         calendar.anchor = anchor;
       }, base).then(async () => {
         // «Сейчас» shows the same date with its weekday.
-        const label = clockOf(calendarOf()).humanDate(date);
+        const label = clockOf(calendarOf()).humanDate(iso);
         if (label) await worldCallbacks.onSetClock({ label });
       });
     },
@@ -1686,6 +2416,24 @@ ${replyText}` });
       await commitWeatherPlan(plan => paintDays(plan, first, days));
       await dropTodaysWeather(first, (days ?? []).length);
     },
+    /** Weather by chance for the days [startDay, startDay + days): by the climate of the chat, four stretches a day. */
+    onWeatherRandom: async ({ startDay, days = 1 }) => {
+      const first = Math.round(Number(startDay));
+      const count = Math.max(1, Math.min(RANDOM_DAYS_MAX, Math.round(Number(days)) || 1));
+      if (!first) throw new Error('Сначала задайте день истории (страница «Время сцены»).');
+      const calendar = calendarOf();
+      const own = weatherCalendar();
+      const plan = normalizePlan(state.ui?.weatherPlan);
+      const model = own.climate === false ? null : own.climate ?? findClimate(plan.climateId || 'temperate', settings.weatherClimates);
+      const months = Array.from({ length: count }, (_, index) => {
+        const date = dateOfDay(calendar, first + index);
+        const month = (own.monthOf ? own.monthOf(date) : Number(String(date).slice(5, 7))) || plan.month || 4;
+        return model?.months?.[month - 1] ?? null;
+      });
+      const made = randomDays({ months });
+      await commitWeatherPlan(current => paintDays(current, first, made));
+      await dropTodaysWeather(first, count);
+    },
     onWeatherTemplate: async ({ templateId, startDay }) => {
       const template = WEATHER_TEMPLATES.find(item => item.id === templateId);
       if (!template) throw new Error('Такой заготовки погоды нет.');
@@ -1809,7 +2557,6 @@ ${replyText}` });
       characters: Object.values(state.entities ?? {}).filter(entity => entity.id !== personaId).length,
       libraryCards: (locationLibrary.get().characters ?? []).length,
       cardsOn: cardsByEntity(state, locationLibrary.get()).size,
-      lorebooks: (state.ui?.linkedLorebooks ?? []).length,
       hasPlace: Boolean(currentLocation(state)),
       hasWeather: Boolean(state.world?.weather) || Object.keys(state.ui?.weatherPlan ?? {}).length > 0,
       hasOutfits: Object.values(state.world?.wardrobe ?? {}).some(entry => entry?.outfit),
@@ -1880,15 +2627,12 @@ ${replyText}` });
   // The tab «Плеер» of the scene drawer: the list to pick from (the page «Медиа → Плеер» adds and edits).
   let mediaQuery = '';
   mediaSection.now = () => mediaDock.current()?.id ?? '';
-  // What suits the scene now (core/media-suggest.js): the mood of the heroes on stage, the weather and the time against the words of the links.
+  // What suits the scene now (core/media-suggest.js): the weather and the time against the words of the links.
   let mediaDismissed = new Set();
   let mediaMoodKey = '';
   function mediaSuggestion(view) {
     try {
-      const live = SillyTavern.getContext();
-      const list = moodList(live.extensionSettings?.pudrenitsa?.moods);
-      const present = (view?.cast ?? []).filter(hero => hero.present && !hero.persona).map(hero => hero.name);
-      const scene = sceneMoods({ moods: normalizeMoods(live.chatMetadata?.zakulisie_pud?.moods, list), present, list, weather: view?.weather?.kind ?? '', time: view?.time ?? '' });
+      const scene = sceneMoods({ weather: view?.weather?.kind ?? '', time: view?.time ?? '' });
       // a new mood of the scene: what was waved away before may be right now
       const key = scene.map(item => item.id).sort().join(',');
       if (key !== mediaMoodKey) { mediaMoodKey = key; mediaDismissed = new Set(); }
@@ -2001,94 +2745,6 @@ ${replyText}` });
     return entity ? { name: entity.name, gender: state.ui?.genders?.[id] ?? '' } : {};
   }
 
-  /** The persona's own lorebook (Persona Management → lorebook), or ''. */
-  function personaBookName() {
-    const ctx = SillyTavern.getContext();
-    const name = ctx.powerUserSettings?.persona_description_lorebook;
-    return name && (ctx.getWorldInfoNames?.() ?? []).includes(name) ? name : '';
-  }
-
-  /** Books a secret may come from: the chat's books plus the persona's. */
-  function secretBooks() {
-    const ctx = SillyTavern.getContext();
-    const persona = personaBookName();
-    return [...new Set([...generationBooks(ctx, state, cardWorldNames()), ...(persona ? [persona] : [])])];
-  }
-
-  /** Secret entries of the chat's books: { fresh: not in the journal yet, changed: [{ event, entry }] }. */
-  async function loreSecrets(books = secretBooks()) {
-    const ctx = SillyTavern.getContext();
-    const fresh = [];
-    const changed = [];
-    for (const name of books) {
-      let book;
-      try { book = await ctx.loadWorldInfo(name); }
-      catch (error) { console.warn(`[Kulisy] Lorebook «${name}» could not be read.`, error); continue; }
-      for (const entry of secretEntriesOf(book, name)) {
-        const event = loreSecretEvent(state, entry.book, entry.uid);
-        if (!event) fresh.push(entry);
-        else if ((event.detail ?? '') !== cleanSecretText(entry.content)) changed.push({ event, entry });
-      }
-    }
-    return { fresh, changed };
-  }
-
-  /** New lorebook secrets → confirmed knowledge events; edited ones get their new text. */
-  async function importLoreSecrets({ books } = {}) {
-    if (isGenerationActive()) await waitForGenerationEnd();
-    const ctx = SillyTavern.getContext();
-    const { fresh, changed } = await loreSecrets(books);
-    let next = state;
-    const stamp = reason => ({ transactionId: uniqueId('manual'), reason, timestamp: new Date().toISOString() });
-    for (const { event, entry } of changed) {
-      next = applyOperation(next, createOperation('event.update', { eventId: event.id, changes: { detail: entry.content } }, stamp(`Секрет обновлён по лорбуку: ${event.text}`)));
-    }
-    let applied = 0;
-    if (fresh.length) {
-      const proposals = await scanLoreSecrets(routedContext(ctx, settings, 'discovery'), state, fresh, { personaBook: personaBookName() });
-      const nameOf = id => escapeHtml(state.entities[id]?.name ?? id);
-      const rows = proposals.map(item => `<li style="margin:6px 0"><b>${escapeHtml(item.label)}</b> <small>(«${escapeHtml(item.entry.title)}», ${escapeHtml(item.entry.book)})</small><br>Знают: ${item.knowIds.length ? item.knowIds.map(nameOf).join(', ') : 'никто'}${item.guessed ? ' <small>(по тексту записи)</small>' : ''}${item.missing.length ? `<br><small><b>Нет в списке персонажей:</b> ${item.missing.map(escapeHtml).join(', ')}</small>` : ''}${item.evidence ? `<br><small>«${escapeHtml(item.evidence)}»</small>` : ''}</li>`).join('');
-      const accepted = await ctx.Popup.show.confirm('Секреты из лорбука',
-        `<p>Найдено новых: ${proposals.length}. Записать? Пока секрет знает только тот, кто в списке, остальным модель его не покажет. Кто знает, потом можно поправить в «Знаниях».</p><ul style="text-align:left">${rows}</ul>`);
-      if (accepted === ctx.POPUP_RESULT.AFFIRMATIVE) {
-        for (const item of proposals) {
-          next = applyOperation(next, createOperation('event.add', {
-            item: {
-              id: uniqueId('event'), text: item.label, witnessIds: item.knowIds, secret: true,
-              lore: { book: item.entry.book, uid: item.entry.uid }, detail: item.entry.content, createdAt: new Date().toISOString(),
-            },
-          }, stamp(`Секрет из лорбука: ${item.label}`)));
-          applied += 1;
-        }
-      }
-    }
-    if (next !== state) { await commit(next, true); refreshPrompt(); }
-    return { applied, updated: changed.length, found: fresh.length };
-  }
-
-  /** On opening a chat: only tell about new secrets, never ask the model by itself. */
-  async function remindLoreSecrets() {
-    if (!settings.enabled || settings.trackKnowledge === false) return;
-    const { fresh, changed } = await loreSecrets();
-    if (changed.length) await importLoreSecrets().catch(error => logEvent('warn', 'Секреты из лорбука не обновились', error));
-    if (fresh.length) {
-      globalThis.toastr?.info?.(`Новых секретов в лорбуках: ${fresh.length}. Закулисье → Персонажи → «Секреты из лорбука».`, 'Закулисье', { timeOut: 10000 });
-    }
-  }
-
-  function cardWorldNames() {
-    const ctx = SillyTavern.getContext();
-    let cards = [];
-    if (ctx.groupId) {
-      const group = (ctx.groups ?? []).find(item => String(item.id) === String(ctx.groupId));
-      cards = (group?.members ?? []).map(avatar => (ctx.characters ?? []).find(character => character?.avatar === avatar)).filter(Boolean);
-    } else if (ctx.characterId !== undefined && ctx.characterId !== null && ctx.characters?.[ctx.characterId]) {
-      cards = [ctx.characters[ctx.characterId]];
-    }
-    const available = new Set(ctx.getWorldInfoNames?.() ?? []);
-    return [...new Set(cards.map(card => card?.data?.extensions?.world).filter(name => name && available.has(name)))];
-  }
-
   /** Character card(s) of the current chat (or every group member) plus the user persona. */
   function cardContext(ctx, maxCharacters = 9000) {
     const substitute = value => {
@@ -2117,79 +2773,6 @@ ${replyText}` });
     const personaDescription = substitute(ctx.powerUserSettings?.persona_description).slice(0, 1000);
     if (personaName) parts.push(`### Персона пользователя «${personaName}»\n${personaDescription || '(без описания)'}`);
     return parts.join('\n\n');
-  }
-
-  /** Find characters inside linked lorebooks, deduplicate against the registry, ask, add. */
-  async function analyzeLorebooksForCharacters({ names } = {}) {
-    if (isGenerationActive()) await waitForGenerationEnd();
-    const ctx = SillyTavern.getContext();
-    const books = names ?? (state.ui?.linkedLorebooks ?? []);
-    if (!books.length) throw new Error('Нет подключённых лорбуков. Сначала подключите книгу на вкладке «Лорбуки».');
-    const registryKeys = new Set();
-    for (const entity of Object.values(state.entities)) {
-      for (const value of [entity.name, ...(entity.aliases ?? [])]) {
-        for (const key of canonKeys(value)) registryKeys.add(key);
-      }
-    }
-    const found = [];
-    const aliasUpdates = [];
-    const seen = new Set();
-    const knownEntities = Object.values(state.entities).map(entity => ({ id: entity.id, name: entity.name, aliases: entity.aliases ?? [] }));
-    for (const bookName of books) {
-      const book = await ctx.loadWorldInfo(bookName);
-      if (!book?.entries) throw new Error(`Не удалось прочитать лорбук «${bookName}».`);
-      const { characters, knownAliases } = await analyzeLorebookCharacters(routedContext(ctx, settings, 'discovery'), book, bookName, knownEntities);
-      for (const update of knownAliases) {
-        const entity = state.entities[update.id];
-        if (!entity) continue;
-        const fresh = update.aliases.filter(alias => !namesMatch(alias, entity.name) && !(entity.aliases ?? []).some(existing => namesMatch(alias, existing)));
-        if (!fresh.length) continue;
-        const existingEntry = aliasUpdates.find(item => item.id === update.id);
-        if (existingEntry) existingEntry.aliases = [...new Set([...existingEntry.aliases, ...fresh])];
-        else aliasUpdates.push({ id: update.id, name: entity.name, aliases: [...fresh] });
-      }
-      for (const character of characters) {
-        const candidateKeys = [...canonKeys(character.name), ...character.aliases.flatMap(alias => [...canonKeys(alias)])];
-        if (candidateKeys.some(key => registryKeys.has(key))) continue;
-        if (candidateKeys.some(key => seen.has(key))) continue;
-        for (const key of candidateKeys) seen.add(key);
-        found.push({ ...character, book: bookName });
-      }
-    }
-    if (!found.length && !aliasUpdates.length) {
-      globalThis.toastr?.info?.('Новые персонажи в лорбуках не найдены.', 'Закулисье');
-      return { found: [], aliasUpdates: [] };
-    }
-    const newLines = found.map(character =>
-      `• ${character.name}${character.aliases.length ? ` (${character.aliases.join(', ')})` : ''}${character.note ? ` — ${character.note}` : ''}\n  из «${character.book}»`).join('\n');
-    const aliasLines = aliasUpdates.map(update =>
-      `• ${update.name} — распознан как уже существующий; будут добавлены псевдонимы: ${update.aliases.join(', ')}`).join('\n');
-    const accepted = await ctx.Popup.show.confirm(
-      'Персонажи в лорбуках',
-      `${found.length ? `Новые персонажи:\n${newLines}\n\n` : ''}${aliasUpdates.length ? `Уже известные (добавятся псевдонимы для сцепки с лором):\n${aliasLines}\n\n` : ''}Применить?`,
-    );
-    if (accepted !== ctx.POPUP_RESULT.AFFIRMATIVE) return { found: [], aliasUpdates: [] };
-    let next = state;
-    for (const character of found) {
-      const entity = createEntity(character.name, { aliases: character.aliases });
-      next = applyOperation(next, createOperation('entity.upsert', entity, {
-        id: uniqueId('lore-character'), reason: `Персонаж из лорбука «${character.book}»`, timestamp: new Date().toISOString(),
-      }));
-    }
-    for (const update of aliasUpdates) {
-      const entity = next.entities[update.id];
-      if (!entity) continue;
-      const merged = createEntity(entity.name, {
-        id: entity.id, aliases: [...new Set([...(entity.aliases ?? []), ...update.aliases])],
-        avatar: entity.avatar, sourceId: entity.sourceId,
-      });
-      next = applyOperation(next, createOperation('entity.upsert', merged, {
-        id: uniqueId('lore-alias'), reason: 'Псевдонимы из лорбука', timestamp: new Date().toISOString(),
-      }));
-    }
-    await commit(next, true);
-    globalThis.toastr?.success?.(`Добавлено персонажей: ${found.length}; обновлено псевдонимов: ${aliasUpdates.length}`, 'Закулисье');
-    return { found, aliasUpdates };
   }
 
   async function analyzeWholeHistory({ onProgress = () => {} } = {}) {    const ctx = SillyTavern.getContext();
@@ -2274,8 +2857,7 @@ ${replyText}` });
       next.ui ??= {};
       next.ui.personaId = personaMatch.id;
     }
-    onProgress('Читаю подходящие записи подключённых лорбуков…');
-    const loreContext = withCardSheets(await loadLinkedLore(ctx, next, undefined, { skipEntry: sheetSkip(next) }), next, presentIds(next), 5000);
+    const loreContext = cardLore(next, presentIds(next), 5000);
     assertCurrent();
 
     for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
@@ -2301,6 +2883,16 @@ ${replyText}` });
       message.extra[MESSAGE_EXTRA_KEY] = { fingerprint: fingerprint(message.mes), operationIds: [], historyImported: true };
     }
     await commit(next, true);
+    // The rebuild above drops what the chronicler had written (scene, time, place, who knows what) and the replies are marked as taken in:
+    // read the last reply again so the scene is not left empty.
+    const chatNow = SillyTavern.getContext().chat ?? [];
+    let lastReply = -1;
+    for (let index = chatNow.length - 1; index >= 0 && lastReply < 0; index -= 1) if (!chatNow[index]?.is_user && !chatNow[index]?.is_system && chatNow[index]?.mes?.trim()) lastReply = index;
+    if (lastReply >= 0 && (settings.trackKnowledge !== false || settings.trackWorld !== false)) {
+      onProgress('Записываю сцену, время и место по последнему ответу…');
+      try { await processMessage(lastReply, true, SillyTavern.getContext().getCurrentChatId(), chatEpoch); }
+      catch (error) { logEvent('warn', 'Сцена по последнему ответу после анализа истории не записана', error); }
+    }
     onProgress(`Готово: обработано ${batches.length} пакетов истории.`);
   }
 
@@ -2344,8 +2936,183 @@ ${replyText}` });
   /** The card of the persona of this chat: by her SillyTavern persona, else by her name. */
   function personaCardNow() {
     const entity = state.ui?.personaId ? state.entities[state.ui.personaId] : null;
-    return findPersonaCard(locationLibrary.get().characters, { id: state.ui?.personaCard, avatar: boundPersonaAvatar(), names: entity ? [entity.name, ...(entity.aliases ?? [])] : [] });
+    // the persona switched on in the world of this chat comes first; the cards of other worlds do not come by themselves
+    const worldId = chatBoundWorld();
+    const library = locationLibrary.get();
+    const active = activePersona(library, worldId);
+    const worn = personaApi.current();
+    // unless the tavern wears somebody else (the user kept the earlier persona of an old chat): then the card of the worn one
+    if (active && (!worn || active.avatar === worn)) return active;
+    const wornCard = worn ? (library.characters ?? []).find(card => card.persona && card.avatar === worn && cardFitsWorld(card, worldId)) ?? (library.characters ?? []).find(card => card.persona && card.avatar === worn) : null;
+    if (wornCard) return wornCard;
+    return findPersonaCard((library.characters ?? []).filter(card => cardFitsWorld(card, worldId)), { id: state.ui?.personaCard, avatar: boundPersonaAvatar(), names: entity ? [entity.name, ...(entity.aliases ?? [])] : [] });
   }
+
+  /** The personas of the world of the open chat, for the window shown when a chat opens (null: a chat of no world). */
+  async function worldPersonas() {
+    await encyclopedia.load();
+    const worldId = chatBoundWorld();
+    if (!worldId) return null;
+    return {
+      worldName: encyclopedia.data.worlds.find(world => world.id === worldId)?.name ?? '',
+      personas: cardsOfWorld(locationLibrary.get(), worldId, true).map(card => ({
+        name: card.name, on: Boolean(card.active),
+        image: card.image ? imageUrl(card.image) : card.avatar ? `User Avatars/${encodeURIComponent(card.avatar)}` : '',
+      })),
+    };
+  }
+
+  /** The personas of the tavern that have no card yet get one, in the Archive. */
+  function adoptTavernPersonas() {
+    try {
+      if (!settings.enabled) return;
+      const next = adoptPersonas(locationLibrary.get(), SillyTavern.getContext().powerUserSettings?.personas);
+      if (next) { locationLibrary.set(next); notify(); }
+    } catch (error) { logEvent('warn', 'Персоны таверны не получили карточки', error); }
+  }
+
+  const archiveDeps = {
+    library: locationLibrary,
+    get encyclopedia() { return encyclopedia; },
+    settings: () => settings,
+    save: () => context.saveSettingsDebounced(),
+    show: async (title, text) => { await SillyTavern.getContext().Popup.show.text(title, escapeHtml(text).replace(/\n/g, '<br>')); },
+    get wipe() { return cardWipe; },
+    removeCards: ids => libraryCallbacks.onWorldCardsRemove({ cardIds: ids, auto: true }),
+    currentPersona: () => personaApi.current(),
+    forgetImages: paths => encyclopediaCallbacks.onEncyclopediaForgetImages({ paths }),
+  };
+  let archiveBusy = false;
+  async function lookAtArchive() {
+    if (archiveBusy || !settings.enabled) return;
+    archiveBusy = true;
+    try {
+      await personaApi.ready();
+      const done = await runArchive(archiveDeps);
+      if (done.removed) notify();
+    } catch (error) { logEvent('warn', 'Чистка Архива не прошла', error); }
+    finally { archiveBusy = false; }
+  }
+
+  /** The world tied to the narrator of the open chat ('' = none, or the encyclopedia is not read yet). */
+  /** A chat that has only just begun and knows no date yet gets one drawn at random, once. */
+  async function startNewStory() {
+    try {
+      const ctx = SillyTavern.getContext();
+      const chatId = ctx.getCurrentChatId();
+      if (!settings.enabled || !settings.randomStart || settings.trackWorld === false || !chatId) return;
+      if (!ctx.chat?.length || ctx.chat.length > 1 || state.ui?.randomStartDone) return;
+      const clock = state.world?.clock ?? {};
+      if (clock.day || clock.time || calendarOf().anchor) return;
+      const start = randomStart(calendarOf(), { year: storyYear() });
+      await commit({ ...state, ui: { ...(state.ui ?? {}), randomStartDone: true } }, true);
+      if (SillyTavern.getContext().getCurrentChatId() !== chatId) return;
+      await calendarCallbacks.onCalendarSetToday(start);
+      refreshPrompt();
+      notify();
+    } catch (error) {
+      logEvent('warn', 'Новый чат не получил случайную дату', error);
+    }
+  }
+
+  /** The year to open the date picker on: of today in the story, else «Сейчас N год» of the world's passport, else the default. */
+  function storyYear() {
+    const calendar = calendarOf();
+    const clock = clockOf(calendar);
+    const today = dateOfDay(calendar, state.world?.clock?.day ?? 0);
+    if (today) return clock.yearOf(today);
+    try {
+      const id = chatBoundWorld();
+      const world = encyclopedia?.data?.worlds.find(item => (id ? item.id === id : item.name === calendar.system?.name));
+      const year = Number(/[Сс]ейчас (\d{1,4}) год/u.exec(JSON.stringify(world?.passport ?? ''))?.[1]);
+      if (year) return year;
+    } catch (error) { logEvent('warn', 'Год мира не прочитался', error); }
+    return clock.custom ? 1 : new Date().getFullYear();
+  }
+
+  /** What the drawer needs to pick or draw a date; it works before any date is set. */
+  function datePickView() {
+    try {
+      const calendar = calendarOf();
+      const clock = clockOf(calendar);
+      const todayIso = dateOfDay(calendar, state.world?.clock?.day ?? 0) || '';
+      return {
+        todayIso, year: storyYear(), months: clock.monthNames,
+        monthOf: iso => monthView(calendar, iso, { today: todayIso }),
+        random: year => randomStart(calendar, { year }),
+      };
+    } catch (error) {
+      logEvent('warn', 'Выбор даты не собрался', error);
+      return null;
+    }
+  }
+
+  function chatBoundWorld() {
+    try {
+      const narrator = currentNarrator().avatar;
+      return (narrator && encyclopedia?.data?.worlds.find(world => worldNarrator(world) === narrator)?.id) || '';
+    } catch { return ''; }
+  }
+
+  let asking = '';
+  const decided = new Map(); // chat|card → 'new' (the persona of the world) or 'old' (the user kept the earlier one)
+  /**
+   * Entering the chat of a world: its characters who are already in the chat get their cards, and SillyTavern is switched to the persona
+   * switched on in the world (a persona of the tavern is made for the card when it has none). A chat written under another persona is
+   * asked about first.
+   */
+  async function enterWorld() {
+    if (!settings.enabled) return;
+    const worldId = chatBoundWorld();
+    if (!worldId) return;
+    const linked = autoLinkWorldCards(state, locationLibrary.get(), worldId);
+    if (linked.state !== state) {
+      await commit(linked.state, true);
+      const names = linked.linked.map(item => locationLibrary.get().characters.find(found => found.id === item.cardId)?.name).filter(Boolean);
+      if (names.length) globalThis.toastr?.info?.(`Персонажи мира включены в чате: ${names.join(', ')}`, 'Закулисье');
+      for (const skip of linked.skipped) globalThis.toastr?.warning?.(`Карточка «${skip.name}» не включилась: ${skip.why}`, 'Закулисье');
+      refreshPrompt();
+      notify();
+    }
+    await useWorldCalendar(worldId);
+    await wearWorldPersona();
+  }
+
+  /** SillyTavern is switched to the persona switched on in the world of the open chat. Touches no data of the chat. */
+  async function wearWorldPersona() {
+    if (!settings.enabled) return;
+    const worldId = chatBoundWorld();
+    if (!worldId) return;
+    const card = activePersona(locationLibrary.get(), worldId);
+    const ctx = SillyTavern.getContext();
+    if (!card || ctx.groupId || !ctx.chatId) return;
+    await personaApi.ready();
+    const known = ctx.powerUserSettings?.personas ?? {};
+    let avatar = card.avatar && known[card.avatar] ? card.avatar : '';
+    if (!avatar) {
+      avatar = await personaApi.create({ name: card.name, image: card.image ? imageUrl(card.image) : '' });
+      locationLibrary.set(updateLibraryCharacter(locationLibrary.get(), card.id, { avatar }));
+    }
+    if (personaApi.current() === avatar) return;
+    const key = `${ctx.chatId}|${card.id}`;
+    if (asking === key || decided.get(key) === 'old') return;
+    const earlier = personaAvatarsInChat(ctx.chat).filter(item => item !== avatar && known[item]);
+    if (earlier.length && decided.get(key) !== 'new') {
+      asking = key;
+      const old = earlier.at(-1);
+      const take = await ctx.Popup.show.confirm('Другая персона', `Этот чат вёлся за «${escapeHtml(String(known[old]))}», а в мире включена «${escapeHtml(card.name)}». Продолжить за «${escapeHtml(card.name)}»? «Нет» вернёт прежнюю.`);
+      asking = '';
+      if (SillyTavern.getContext().chatId !== ctx.chatId) return;
+      decided.set(key, take === ctx.POPUP_RESULT.AFFIRMATIVE ? 'new' : 'old');
+      if (take !== ctx.POPUP_RESULT.AFFIRMATIVE) { await personaApi.wear(old); return; }
+    }
+    await personaApi.wear(avatar);
+    notify();
+  }
+  let entering = Promise.resolve(); // one at a time: two at once would make two personas for one card
+  const queued = task => (entering = entering.then(task).catch(error => logEvent('warn', 'Персона и карточки мира не включились', error)));
+  const enterWorldSafely = () => queued(enterWorld);
+  const wearWorldPersonaSafely = () => queued(wearWorldPersona);
 
   /**
    * The secret records of the persona's card become secrets of the scene (events «own», with the record's id), kept in step with the card:
@@ -2359,7 +3126,8 @@ ${replyText}` });
       if (!card || !personaId || !state.entities[personaId]) return;
       const wanted = (card.records ?? []).filter(record => record.secret && !record.off && String(record.text ?? '').trim());
       const entityOfCard = new Map([...cardOfEntity()].map(([entityId, cardId]) => [cardId, entityId]));
-      const knowersOf = record => [...new Set([personaId, ...(record.knows ?? []).map(name => resolveEntityId(state, name)), ...(record.knowsIds ?? []).map(id => entityOfCard.get(id))].filter(id => id && state.entities[id]))];
+      // known to her, to those the record names as knowing and to those it is about (the same people the persona's prompt names: «known only to about + knows»)
+      const knowersOf = record => [...new Set([personaId, ...(record.knows ?? []).map(name => resolveEntityId(state, name)), ...(record.knowsIds ?? []).map(id => entityOfCard.get(id)), ...(record.about ?? []).map(name => resolveEntityId(state, name)), ...(record.aboutIds ?? []).map(id => entityOfCard.get(id))].filter(id => id && state.entities[id]))];
       const key = JSON.stringify([personaId, wanted.map(record => [record.id, record.text, record.condition, knowersOf(record)]), (state.knowledge?.events ?? []).filter(event => event.personaRecord).map(event => event.id)]);
       if (key === personaSecretsKey) return;
       const events = state.knowledge?.events ?? [];
@@ -2423,7 +3191,8 @@ ${replyText}` });
     };
     let moved = 0;
     let skipped = 0;
-    for (const [kind, collection] of [['memory', 'memories'], ['tension', 'tensions']]) {
+    // a chat's memories are milestones among its events now (core/milestones.js): only tensions and headcanons move
+    for (const [kind, collection] of [['tension', 'tensions']]) {
       if (!types.includes(kind)) continue;
       for (const item of collectRecords(state, collection)) {
         const cardIds = item.participantIds.map(id => map.get(id));
@@ -2457,16 +3226,16 @@ ${replyText}` });
     return { moved, skipped };
   }
 
-  /** What this chat holds that can move to the library, by type: { headcanon, memory, tension }, each { ready, skipped }. */
+  /** What this chat holds that can move to the library, by type: { headcanon, tension }, each { ready, skipped }. */
   function bondsChatInfo() {
     const map = cardOfEntity();
-    const info = { headcanon: { ready: 0, skipped: 0 }, memory: { ready: 0, skipped: 0 }, tension: { ready: 0, skipped: 0 } };
+    const info = { headcanon: { ready: 0, skipped: 0 }, tension: { ready: 0, skipped: 0 } };
     for (const [key, entry] of Object.entries(state.ui?.headcanons ?? {})) {
       const count = (entry.items ?? []).length;
       if (!count) continue;
       if (headcanonPairIds(key).every(id => map.has(id))) info.headcanon.ready += count; else info.headcanon.skipped += count;
     }
-    for (const [type, kind] of [['memory', 'memories'], ['tension', 'tensions']]) {
+    for (const [type, kind] of [['tension', 'tensions']]) {
       for (const item of collectRecords(state, kind)) {
         if (item.participantIds.length && item.participantIds.every(id => map.has(id))) info[type].ready += 1; else info[type].skipped += 1;
       }
@@ -2510,13 +3279,6 @@ ${replyText}` });
     } catch (error) { logEvent('warn', 'Клички карточек не почищены', error); }
   }
 
-  function savePersonaCards(change) {
-    settings.personaCards = change(normalizePersonaCards(settings.personaCards));
-    context.saveSettingsDebounced();
-    refreshPrompt();
-    notify();
-  }
-
   /** The persona's hidden character: only for the factor analysis, never for the narrator or the analyzer. */
   function personaPrivateText() {
     const own = privateText(personaCardNow());
@@ -2536,7 +3298,7 @@ ${replyText}` });
         if (!privateText(card)) {
           const sections = card.sections.map(section => ({ ...section }));
           const hidden = sections.find(section => section.kind === 'private');
-          if (hidden) hidden.text = String(stored[card.avatar]).trim(); else sections.push({ kind: 'private', title: 'Hidden character', text: String(stored[card.avatar]).trim() });
+          if (hidden) hidden.text = String(stored[card.avatar]).trim(); else sections.push({ kind: 'private', title: 'Скрытый характер', text: String(stored[card.avatar]).trim() });
           lib = updateLibraryCharacter(lib, card.id, { sections });
         }
         delete stored[card.avatar];
@@ -2589,7 +3351,8 @@ ${replyText}` });
    * is switched. Her card follows by itself (found by her avatar); a card picked by hand before is let go.
    */
   async function syncPersonaFromTavern() {
-    if (personaSyncing || !settings.enabled) return;
+    // not before the new chat is loaded: CHAT_CHANGED calls this again
+    if (personaSyncing || !settings.enabled || !storage.current()) return;
     personaSyncing = true;
     const epoch = chatEpoch;
     try {
@@ -2608,8 +3371,20 @@ ${replyText}` });
         marked.ui.formerPersonas = [...marks];
         await commit(marked, true);
       }
-      if (boundPersonaAvatar() === avatar && !state.ui?.personaCard) return;
       if (epoch !== chatEpoch) return;
+      if (boundPersonaAvatar() === avatar && !state.ui?.personaCard) {
+        // a chat where the persona worn before was left standing on stage
+        const cleared = takeFormerOffStage(state);
+        if (cleared !== state) await commit(cleared, true);
+        return;
+      }
+      // A world says who the persona of its chat is: a persona switched off there never becomes one, even for a moment.
+      try { await encyclopedia.load(); } catch (error) { logEvent('warn', 'Энциклопедия не прочитана: персона мира не проверена', error); }
+      if (epoch !== chatEpoch) return;
+      const ctx = SillyTavern.getContext();
+      const worldId = ctx.groupId ? '' : chatBoundWorld();
+      const active = worldId ? activePersona(locationLibrary.get(), worldId) : null;
+      if (wornPersonaIsForeign(active, avatar, String(known[avatar]).trim(), ctx.chat)) return; // wearWorldPersona puts the right one on
       await setTavernPersona({ avatarId: avatar });
     } catch (error) {
       logEvent('warn', 'Персона чата не подхватилась из таверны', error);
@@ -2650,8 +3425,32 @@ ${replyText}` });
       next.ui ??= {};
       next.ui.personaId = '';
     }
-    next = retireFormerPersona(next, former);
+    next = takeFormerOffStage(retireFormerPersona(next, former));
     await commit(next, true);
+  }
+
+  /**
+   * The personas worn before: one that never took part leaves the chat, one with a history leaves the scene (see
+   * releaseFormerPersonas). → the same state when nothing changes.
+   */
+  function takeFormerOffStage(given) {
+    let source = given;
+    const chat = SillyTavern.getContext().chat;
+    const empty = (source.ui?.formerPersonas ?? []).filter(id => id !== source.ui?.personaId && source.entities?.[id] && !formerHasHistory(source, id, chat));
+    for (const id of empty) source = removeEmptyPersona(source, id);
+    if (empty.length) {
+      source = structuredClone(source);
+      for (const key of ['formerPersonas', 'formerOff']) {
+        const left = (source.ui?.[key] ?? []).filter(id => !empty.includes(id));
+        if (left.length) source.ui[key] = left; else delete source.ui?.[key];
+      }
+    }
+    const present = presentIds(source);
+    const released = releaseFormerPersonas(source.ui, present, (chat?.length ?? 0) - 1);
+    if (!released) return source;
+    const next = released.presentIds.length === present.length ? structuredClone(source)
+      : applyOperation(source, createOperation('scene.set', { presentIds: released.presentIds }, { transactionId: uniqueId('persona-off'), reason: 'Прежняя персона ушла из сцены', timestamp: new Date().toISOString() }));
+    return { ...next, ui: released.ui };
   }
 
   /**
@@ -2666,12 +3465,8 @@ ${replyText}` });
       if (marks.size !== (source.ui?.formerPersonas ?? []).length) { result = structuredClone(source); result.ui ??= {}; if (marks.size) result.ui.formerPersonas = [...marks]; else delete result.ui.formerPersonas; }
       return result;
     }
-    const used = Object.values(source.relationships ?? {}).some(relation => relation.from === formerId || relation.to === formerId)
-      || presentIds(source).includes(formerId)
-      || (source.knowledge?.events ?? []).some(event => (event.witnessIds ?? []).includes(formerId));
-    if (!used) {
-      const removed = applyOperation(source, createOperation('entity.remove', { entityId: formerId }, { transactionId: uniqueId('persona-swap'), reason: 'Прежняя персона без истории', timestamp: new Date().toISOString() }));
-      const clean = structuredClone(removed);
+    if (!formerHasHistory(source, formerId, SillyTavern.getContext().chat)) {
+      const clean = structuredClone(removeEmptyPersona(source, formerId));
       clean.ui ??= {};
       if (marks.size) clean.ui.formerPersonas = [...marks]; else delete clean.ui.formerPersonas;
       return clean;
@@ -2682,11 +3477,36 @@ ${replyText}` });
     return marked;
   }
 
+  /** A persona that never took part leaves the chat whole: herself and the secrets of her card. */
+  function removeEmptyPersona(source, id) {
+    const stamp = { transactionId: uniqueId('persona-swap'), reason: 'Прежняя персона без истории', timestamp: new Date().toISOString() };
+    const secrets = (source.knowledge?.events ?? []).filter(event => event.personaRecord && (event.witnessIds ?? []).includes(id));
+    return applyOperations(source, [
+      ...secrets.map(event => createOperation('event.remove', { eventId: event.id }, stamp)),
+      createOperation('entity.remove', { entityId: id }, stamp),
+    ]);
+  }
+
   /** A hand edit of knowledge: journaled without a message, so swipes and re-checks leave it alone. */
   async function manualKnowledge(type, payload, reason) {
     await commit(applyOperation(state, createOperation(type, payload, {
       transactionId: uniqueId('manual'), reason, timestamp: new Date().toISOString(),
     })), true);
+  }
+
+  /**
+   * The cast set by hand. The mark outweighs the reading of every post that is already in the chat, so a
+   * chronicler that answers late does not undo it. `touched`: [id, present] pressed even if nothing changed.
+   */
+  async function setSceneByHand(payload, reason, touched = null) {
+    const before = presentIds(state);
+    const next = applyOperation(state, createOperation('scene.set', payload, {
+      transactionId: uniqueId('manual'), reason, timestamp: new Date().toISOString(),
+    }));
+    const at = (SillyTavern.getContext().chat?.length ?? 0) - 1;
+    const ui = withHandMarks(next.ui, before, presentIds(next), at);
+    if (touched) ui.sceneHand = { ...ui.sceneHand, [touched[0]]: { present: touched[1], at } };
+    await commit({ ...next, ui }, true);
   }
 
   function requireCharacter(id) {
@@ -2743,10 +3563,67 @@ ${replyText}` });
     return deaths.reverse();
   }
 
+  /**
+   * The analyzer's new headcanons as proposals: an exact twin of a kept fact is dropped, a fact very close by meaning
+   * (embeddings, or shared words when they are off) too; a close one is proposed with «похоже на…», she decides.
+   */
+  async function headcanonHints(targetState, proposals) {
+    if (!proposals.length) return [];
+    const config = settings.embeddings ?? {};
+    let similarity = null;
+    let [twin, close] = [0.85, 0.6];
+    if (config.mode === 'local' || config.mode === 'api') {
+      const texts = [...new Set(proposals.flatMap(({ key, text }) => [text, ...(targetState.ui?.headcanons?.[key]?.items ?? []).map(item => item.text)]))];
+      try {
+        const vectors = await Promise.race([embedTexts(config, texts, 'passage'), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), EMBEDDING_WAIT_MS))]);
+        const byText = new Map(texts.map((text, index) => [text, vectors[index]]));
+        similarity = (left, right) => (byText.has(left) && byText.has(right) ? cosine(byText.get(left), byText.get(right)) : null);
+        [twin, close] = [0.95, 0.9];
+      } catch (error) {
+        logEvent('warn', 'Проверка хедканонов на повторы по смыслу не сработала, сравниваю по словам', error);
+      }
+    }
+    const hints = [];
+    for (const { key, text, knownBy } of proposals) {
+      const kept = [...(targetState.ui?.headcanons?.[key]?.items ?? []), ...hints.filter(hint => hint.key === key)];
+      const near = closestFact(text, kept, similarity);
+      if (near && (near.value >= twin || near.item.text.trim().toLocaleLowerCase('ru-RU') === text.trim().toLocaleLowerCase('ru-RU'))) {
+        logEvent('info', `Хедканон не предложен — повтор: «${text}» ≈ «${near.item.text}»`);
+        continue;
+      }
+      hints.push({ id: uniqueId('hint'), kind: 'headcanon', key, text, ...(knownBy?.length ? { knownBy } : {}), ...(near && near.value >= close ? { like: near.item.text } : {}) });
+    }
+    return hints;
+  }
+
+  /** The proposals about headcanons and tensions (marker.records), worded for the plaque; only those that still fit. */
+  function recordPlaques(marker, messageIndex) {
+    const names = key => headcanonPairIds(key).map(id => state.entities[id]?.name ?? id).join(' и ');
+    const hints = [];
+    for (const hint of marker?.records ?? []) {
+      if (hint.kind === 'headcanon') {
+        if (headcanonPairIds(hint.key).some(id => !state.entities[id])) continue;
+        if ((state.ui?.headcanons?.[hint.key]?.items ?? []).some(item => item.text.trim().toLocaleLowerCase('ru-RU') === hint.text.trim().toLocaleLowerCase('ru-RU'))) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-lightbulb', title: `Хедканон: ${names(hint.key)}.`, detail: `«${hint.text}»${hint.like ? ` Похоже на уже записанный: «${hint.like}».` : ''}`, confirm: 'Добавить', confirmTitle: 'Записать хедканон этой паре (свайп этого ответа уберёт его)' });
+      } else if (hint.kind === 'headcanon-update') {
+        const item = (state.ui?.headcanons?.[hint.key]?.items ?? []).find(entry => entry.id === hint.itemId);
+        if (!item || item.enabled === false || item.text !== hint.oldText) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-pen', title: `Хедканон изменился? ${names(hint.key)}.`, detail: `Было: «${hint.oldText}». ${hint.text ? `Стало: «${hint.text}».` : 'Больше не так.'}${hint.why ? ` ${hint.why}` : ''}`, confirm: hint.text ? 'Заменить' : 'Выключить', confirmTitle: hint.text ? 'Переписать хедканон на новый текст' : 'Выключить хедканон: он останется в списке, можно включить обратно' });
+      } else if (hint.kind === 'tension-close') {
+        const owner = hint.owner?.shared ? state.records : state.relationships?.[hint.owner?.relationshipId];
+        const item = (owner?.tensions ?? []).find(entry => entry.id === hint.owner?.itemId);
+        if (!item || item.disabled) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-handshake', title: 'Напряжение разрешилось?', detail: `«${item.text}»${hint.note ? `. ${hint.note}` : ''}`, confirm: 'Закрыть', confirmTitle: 'Выключить напряжение: оно останется в «Записях» выключенным, можно включить обратно; свайп этого ответа вернёт его' });
+      }
+    }
+    return hints;
+  }
+
   /** Quest proposals of the chronicler nobody answered yet, worded for the plaque; newest first. */
   function openQuestHints(chat = SillyTavern.getContext().chat ?? []) {
     const hints = [];
     chat.forEach((message, messageIndex) => {
+      hints.push(...recordPlaques(message?.extra?.[MESSAGE_EXTRA_KEY], messageIndex));
       for (const hint of message?.extra?.[MESSAGE_EXTRA_KEY]?.quests ?? []) {
         const quest = questsOf(state).find(item => item.id === hint.questId);
         if (hint.kind === 'new') {
@@ -2772,12 +3649,42 @@ ${replyText}` });
     return hints.reverse();
   }
 
+  /** «Добавить» / «Заменить» / «Закрыть» on a proposal about the records: written now, tied to that reply where it can be. */
+  async function acceptRecordHint(marker, messageIndex, hint) {
+    if (hint.kind === 'headcanon') {
+      // automatic and tied to the reply: a swipe or a re-check of it takes the fact away, like before
+      const added = addHeadcanons(state, hint.key, [{ text: hint.text, knownBy: hint.knownBy }], { source: 'auto', messageId: messageIndex });
+      marker.headcanonIds = [...(marker.headcanonIds ?? []), ...added.ids];
+      await forgetQuestHint(messageIndex, hint.id);
+      await commitHeadcanons(added.headcanons);
+    } else if (hint.kind === 'headcanon-update') {
+      const headcanons = updateHeadcanons(state, hint.key, entry => {
+        const item = entry.items.find(candidate => candidate.id === hint.itemId);
+        if (!item) throw new Error('Этого хедканона уже нет.');
+        if (hint.text) item.text = hint.text; else item.enabled = false;
+      });
+      await forgetQuestHint(messageIndex, hint.id);
+      await commitHeadcanons(headcanons);
+    } else if (hint.kind === 'tension-close') {
+      const operation = createOperation('record.toggle', { ...(hint.owner.shared ? { shared: true } : { relationshipId: hint.owner.relationshipId }), kind: 'tension', itemId: hint.owner.itemId, disabled: true },
+        { transactionId: marker.transactionId ?? uniqueId('tension'), messageId: String(messageIndex), messageIndex, id: uniqueId('analysis'), reason: `Напряжение разрешилось${hint.note ? `: ${hint.note}` : ''}`, timestamp: new Date().toISOString() });
+      marker.operationIds = [...(marker.operationIds ?? []), operation.id];
+      await forgetQuestHint(messageIndex, hint.id);
+      await commit(applyOperations(state, [operation]), true);
+      refreshPrompt();
+    }
+    notify();
+  }
+
   async function forgetQuestHint(messageIndex, hintId) {
     const ctx = SillyTavern.getContext();
     const marker = ctx.chat?.[messageIndex]?.extra?.[MESSAGE_EXTRA_KEY];
-    if (!marker?.quests) return;
-    marker.quests = marker.quests.filter(hint => hint.id !== hintId);
-    if (!marker.quests.length) delete marker.quests;
+    if (!marker?.quests && !marker?.records) return;
+    for (const key of ['quests', 'records']) {
+      if (!marker[key]) continue;
+      marker[key] = marker[key].filter(hint => hint.id !== hintId);
+      if (!marker[key].length) delete marker[key];
+    }
     await ctx.saveChat();
   }
 
@@ -2970,6 +3877,259 @@ ${replyText}` });
     await ctx.saveChat();
   }
 
+  /**
+   * «Сцена» plaques of the last replies: who came and went by the chronicler's word. A line stays only
+   * while there is something to undo (a hero already returned is not offered again).
+   */
+  function openSceneMoves(chat = SillyTavern.getContext().chat ?? []) {
+    const plaques = [];
+    const here = new Set(presentIds(state));
+    const named = id => state.entities[id]?.name;
+    for (let messageIndex = chat.length - 1; messageIndex >= Math.max(0, chat.length - 2); messageIndex -= 1) {
+      const moves = chat[messageIndex]?.extra?.[MESSAGE_EXTRA_KEY]?.sceneMoves;
+      if (!moves) continue;
+      const rows = [
+        ...(moves.came ?? []).filter(id => named(id) && here.has(id)).map(id => ({ kind: 'came', entityId: id, name: named(id), quote: '' })),
+        ...(moves.left ?? []).filter(item => named(item.entityId) && !here.has(item.entityId)).map(item => ({ kind: 'left', entityId: item.entityId, name: named(item.entityId), quote: item.quote ?? '' })),
+        ...(moves.doubts ?? []).filter(id => named(id) && here.has(id)).map(id => ({ kind: 'doubt', entityId: id, name: named(id), quote: '' })),
+      ];
+      if (rows.length) plaques.push({ messageIndex, rows });
+    }
+    return plaques;
+  }
+
+  /** One line of the plaque answered (entityId) or the whole plaque closed (no entityId). */
+  async function forgetSceneMove(messageIndex, entityId = '') {
+    const ctx = SillyTavern.getContext();
+    const marker = ctx.chat?.[messageIndex]?.extra?.[MESSAGE_EXTRA_KEY];
+    const moves = marker?.sceneMoves;
+    if (!moves) return;
+    const rest = {
+      came: (moves.came ?? []).filter(id => id !== entityId),
+      left: (moves.left ?? []).filter(item => item.entityId !== entityId),
+      doubts: (moves.doubts ?? []).filter(id => id !== entityId),
+    };
+    if (entityId && (rest.came.length || rest.left.length || rest.doubts.length)) marker.sceneMoves = rest;
+    else delete marker.sceneMoves;
+    await ctx.saveChat();
+  }
+
+  /** One journal line in words: whose scale moved, or the reason as written. */
+  function changeLabel(operation) {
+    if (operation.type === 'scale.delta') {
+      const relation = state.relationships[operation.payload.relationshipId];
+      const scale = state.config.scales.find(item => item.id === operation.payload.scaleId)?.label ?? operation.payload.scaleId;
+      const value = operation.payload.value;
+      if (relation) return `${state.entities[relation.from]?.name ?? '?'} → ${state.entities[relation.to]?.name ?? '?'}: ${scale} ${value > 0 ? '+' : ''}${value}. ${operation.reason ?? ''}`;
+    }
+    return operation.reason || operation.type;
+  }
+
+  function ideasNow(chat = SillyTavern.getContext().chat ?? []) {
+    return initiativeIdeas(state, {
+      present: presentIds(state), offstage: offstageNow(chat, MESSAGE_EXTRA_KEY, presentIds(state)),
+      personaId: state.ui?.personaId || '', seen: state.ui?.ideasSeen ?? [], dead: id => isDead(state, id),
+    });
+  }
+
+  /** Once in a while a plaque under the reply: «this hero has something on their mind». Costs no request. */
+  function offerIdea(messageIndex) {
+    const chat = SillyTavern.getContext().chat ?? [];
+    const message = chat[messageIndex];
+    if (!message || messageIndex !== chat.length - 1 || chat.length < 4) return;
+    if (!cooledDown(chat, messageIndex, IDEA_EXTRA, Number(settings.initiativeEvery ?? 5))) return;
+    const ideas = ideasNow(chat);
+    if (!ideas.length) return;
+    message.extra ??= {};
+    message.extra[IDEA_EXTRA] = ideas[Math.floor(Math.random() * Math.min(4, ideas.length))];
+  }
+
+  async function onIdeaAction(action, messageIndex) {
+    const ctx = SillyTavern.getContext();
+    const message = ctx.chat?.[messageIndex];
+    const idea = message?.extra?.[IDEA_EXTRA];
+    if (!idea || !state.entities[idea.entityId]) return;
+    const seen = [...(state.ui?.ideasSeen ?? []), idea.key].slice(-60);
+    await commit({ ...state, ui: { ...state.ui, ideasSeen: seen } }, true);
+    if (action === 'take') {
+      // the one who is away is called in as well
+      if (idea.away) await saveDirection(armCue(directionState(), { id: uniqueId('cue'), kind: 'call', entityId: idea.entityId }, Object.keys(state.entities)));
+      await saveDirection(armCue(directionState(), { id: uniqueId('cue'), kind: 'custom', entityId: idea.entityId, text: idea.cue }, Object.keys(state.entities)));
+      globalThis.toastr?.info?.('Войдёт в следующий ответ', 'Закулисье');
+    }
+    const other = action === 'other' ? ideasNow(ctx.chat)[0] : null;
+    // an empty note stays: the cooldown counts from this reply
+    message.extra[IDEA_EXTRA] = other ?? { done: true };
+    await ctx.saveChat?.();
+    notify();
+  }
+
+  /**
+   * Someone away from the scene texts the persona by themselves: not more often than once in `phone.every` replies, and
+   * only one the persona has already written to by phone in this chat.
+   */
+  function reachOut(messageIndex) {
+    const chat = SillyTavern.getContext().chat ?? [];
+    const message = chat[messageIndex];
+    if (!settings.enabled || !phoneWindow || !message || messageIndex !== chat.length - 1 || chat.length < 4) return;
+    if (!cooledDown(chat, messageIndex, REACH_EXTRA, Number(settings.phone?.every ?? 6))) return;
+    const present = new Set(presentIds(state));
+    const people = phonePeople();
+    const phone = readPhone(chat, { people, personaName: SillyTavern.getContext().name1 || 'Я' });
+    const contacts = people.filter(person => !person.persona && personaTexted(phone, [person.name, ...(person.names ?? [])]));
+    if (!contacts.length) return;
+    // only those the chronicler gave something to do just now: they have a reason to write
+    const away = offstageNow(chat, MESSAGE_EXTRA_KEY, [...present], undefined, 1)
+      .filter(line => state.entities[line.entityId] && line.entityId !== state.ui?.personaId && !isDead(state, line.entityId))
+      .map(line => findPhonePerson(contacts, state.entities[line.entityId].name)).filter(Boolean);
+    if (!away.length) return;
+    const chosen = away[Math.floor(Math.random() * away.length)];
+    message.extra ??= {};
+    message.extra[REACH_EXTRA] = chosen.name;
+    // after the reading of this reply is saved; a failure is told by the phone itself
+    setTimeout(() => { phoneWindow?.reachOut?.(chosen.name)?.catch(error => logEvent('warn', 'Телефон: сообщение из-за кадра не пришло', error)); }, 500);
+  }
+
+  /** «Свайп с пожеланием». */
+  async function swipeWithWish({ messageIndex, wish }) {
+    if (isGenerationActive()) return;
+    swipeWish = wish;
+    refreshPrompt();
+    try { await knowledgeCallbacks.onLeakSwipe({ messageIndex }); }
+    catch (error) { swipeWish = ''; refreshPrompt(); throw error; }
+  }
+
+  /** «Дневник» of the drawer: for each one, their thoughts post by post, newest first; those of the last reply come first. */
+  function diaryView() {
+    const pages = thoughtPages(SillyTavern.getContext().chat ?? [], MESSAGE_EXTRA_KEY);
+    const people = new Map();
+    for (const page of pages) {
+      for (const line of page.lines) {
+        const name = state.entities[line.entityId]?.name;
+        if (!name || line.entityId === state.ui?.personaId) continue;
+        if (!people.has(line.entityId)) people.set(line.entityId, { entityId: line.entityId, name, pages: [] });
+        people.get(line.entityId).pages.push({ index: page.index, text: line.text, latest: page === pages[0] });
+      }
+    }
+    return [...people.values()];
+  }
+
+  /** Under the last reply: how long it took and what was written down from it. */
+  function turnView(chat = SillyTavern.getContext().chat ?? []) {
+    const messageIndex = chat.length - 1;
+    const message = chat[messageIndex];
+    if (!message || message.is_user || message.is_system) return null;
+    const speed = settings.showSpeed !== false ? replySpeed(chat, messageIndex) : null;
+    const changes = settings.showTurnChanges !== false
+      ? state.operations.filter(operation => operation.messageId === String(messageIndex)).map(operation => ({ id: operation.id, text: changeLabel(operation) })) : [];
+    const found = message.extra?.[IDEA_EXTRA];
+    const idea = found?.about && state.entities[found.entityId] ? { ...found, name: state.entities[found.entityId].name } : null;
+    // a swipe is offered for a reply that answers a post (not for the greeting)
+    const canSwipe = messageIndex > 0 && typeof SillyTavern.getContext().swipe?.right === 'function';
+    return speed || changes.length || idea || canSwipe ? { messageIndex, speed, changes, idea, canSwipe } : null;
+  }
+
+  /** «Отменить» of one line: that operation leaves the journal, everything else is replayed without it. */
+  async function undoChange({ messageIndex, operationId }) {
+    const operation = state.operations.find(item => item.id === operationId);
+    if (!operation) throw new Error('Этого изменения уже нет.');
+    let next;
+    try {
+      next = applyOperations(replayBase(state, { ui: structuredClone(state.ui ?? { activeRelationshipId: '' }) }), state.operations.filter(item => item.id !== operationId));
+    } catch (error) {
+      logEvent('warn', 'Изменение не отменилось', error);
+      throw new Error('Это изменение не отменить отдельно: на нём держатся следующие. Отмените сначала их.');
+    }
+    const ctx = SillyTavern.getContext();
+    const marker = messageMarker(ctx.chat?.[messageIndex]);
+    if (marker?.operationIds) marker.operationIds = marker.operationIds.filter(id => id !== operationId);
+    await commit(next, true);
+    await ctx.saveChat?.();
+    refreshPrompt();
+    notify();
+  }
+
+  /** The open chat as the album marks it: { chatId (its file), chat (the character or the group) }. */
+  function albumChat() {
+    const ctx = SillyTavern.getContext();
+    const chatId = String(ctx.getCurrentChatId?.() ?? ctx.chatId ?? '');
+    const group = ctx.groupId ? (ctx.groups ?? []).find(item => String(item.id) === String(ctx.groupId)) : null;
+    const chat = group?.name ?? ctx.characters?.[ctx.characterId]?.name ?? ctx.name2 ?? '';
+    return { chatId, chat: String(chat || chatId) };
+  }
+  function saveAlbum(change) {
+    settings.album = change(normalizeAlbumBook(settings.album));
+    context.saveSettingsDebounced();
+    notify();
+  }
+  const albumDay = () => new Date().toISOString().slice(0, 10);
+
+  /** The heart in the «…» menu: the selected words go into the album (one for all chats, the «Альбом» window of the top bar). */
+  async function keepMoment(messageIndex, selection) {
+    const message = SillyTavern.getContext().chat?.[messageIndex];
+    if (!message) return;
+    const clock = state.world?.clock ?? {};
+    saveAlbum(book => addToAlbum(book, {
+      id: uniqueId('moment'), text: selection, speaker: message.name ?? '', ...albumChat(), added: albumDay(),
+      when: [clock.day ? `день ${clock.day}` : '', state.knowledge?.scene?.location ?? ''].filter(Boolean).join(', '),
+      cast: presentIds(state).map(id => state.entities[id]?.name).filter(Boolean),
+    }));
+    globalThis.toastr?.success?.('Момент в альбоме (кнопка «Альбом» на верхней панели)', 'Закулисье');
+  }
+
+  /** Moments this chat kept in its own album before (state.ui.album) move into the shared one, once. */
+  async function moveChatAlbum() {
+    try {
+      const old = state.ui?.album;
+      if (!Array.isArray(old) || !old.length) return;
+      const { book, moved } = mergeChatAlbum(settings.album, old, albumChat());
+      settings.album = book;
+      context.saveSettingsDebounced();
+      const next = structuredClone(state);
+      delete next.ui.album;
+      await commit(next, true);
+      if (moved) globalThis.toastr?.info?.(`Моменты этого чата (${moved}) переехали в общий альбом: кнопка «Альбом» на верхней панели`, 'Закулисье');
+    } catch (error) { console.error('[Kulisy] The chat album did not move.', error); }
+  }
+
+  /** The «Альбом» window: pictures, captions, removing, «Вспомнить» in the chat the moment came from. */
+  const albumCallbacks = {
+    onAlbumPhoto: async ({ imageDataUrl, caption = '' }) => {
+      const image = await uploadWardrobeImage(SillyTavern.getContext(), imageDataUrl, uniqueId('album'), 'kulisy-album');
+      saveAlbum(book => addToAlbum(book, { id: uniqueId('moment'), image, caption, added: albumDay(), ...(SillyTavern.getContext().getCurrentChatId?.() ? albumChat() : {}) }));
+    },
+    onAlbumNote: ({ text, caption = '' }) => {
+      saveAlbum(book => addToAlbum(book, { id: uniqueId('moment'), text, caption, added: albumDay(), ...(SillyTavern.getContext().getCurrentChatId?.() ? albumChat() : {}) }));
+    },
+    onAlbumEdit: ({ id, patch }) => saveAlbum(book => updateAlbumItem(book, id, patch ?? {})),
+    onAlbumRemove: ({ id }) => {
+      const image = normalizeAlbumBook(settings.album).find(item => item.id === id)?.image;
+      saveAlbum(book => removeFromAlbum(book, id));
+      if (image) deleteWardrobeImage(SillyTavern.getContext(), image).catch(() => {});
+    },
+    onAlbumRecall: async ({ id }) => {
+      const moment = normalizeAlbumBook(settings.album).find(item => item.id === id);
+      if (!moment?.text) throw new Error('Вспомнить можно только момент со словами.');
+      if (!settings.enabled) throw new Error('Закулисье выключено.');
+      if (moment.chatId && moment.chatId !== albumChat().chatId) throw new Error(`Этот момент из другого чата (${moment.chat || moment.chatId}).`);
+      await saveDirection(armCue(directionState(), { id: uniqueId('cue'), kind: 'recall', text: moment.text }, Object.keys(state.entities)));
+      globalThis.toastr?.info?.('Вспомнят в следующем ответе', 'Закулисье');
+      notify();
+    },
+  };
+
+  /** «Три варианта»: one request, three ways the story could go. */
+  async function suggestForks(wishes) {
+    if (!settings.enabled) throw new Error('Закулисье выключено.');
+    const ctx = SillyTavern.getContext();
+    const posts = (ctx.chat ?? []).filter(message => !message.is_system).slice(-6).map(message => `${message.name || ''}: ${String(message.mes ?? '').slice(-2500)}`).join('\n\n');
+    const prompt = forkRequest({
+      scene: buildSceneText(state).slice(0, 4000), posts, wishes,
+      cast: presentIds(state).map(id => state.entities[id]?.name).filter(Boolean),
+    });
+    return requestStructured(routedContext(ctx, settings, 'generation'), { prompt, trimNames: false, busyLabel: 'придумываю варианты…' }, raw => parseForks(parseModelObject(raw)));
+  }
+
   /** Continuity slips the scene chronicler flagged, newest first (dismissed ones are gone from the marker). */
   function openSlips(chat = SillyTavern.getContext().chat ?? []) {
     const slips = [];
@@ -3001,36 +4161,83 @@ ${replyText}` });
       const fresh = proposals.filter(item => state.entities[item.firstId] && state.entities[item.secondId]
         && !state.knowledge?.acquaintances?.[pairKey(item.firstId, item.secondId)]);
       if (!fresh.length) {
-        globalThis.toastr?.info?.('Новых знакомств в лоре не найдено.', 'Закулисье');
+        globalThis.toastr?.info?.('Новых знакомств по карточкам не найдено.', 'Закулисье');
         return { applied: 0 };
       }
       const rows = fresh.map(item => `<li style="margin:4px 0"><b>${escapeHtml(state.entities[item.firstId].name)} и ${escapeHtml(state.entities[item.secondId].name)}</b> — ${item.status === 'known' ? 'знакомы' : 'встречались, имён не знают'}${item.evidence ? `<br><small>«${escapeHtml(item.evidence)}»</small>` : ''}</li>`).join('');
-      const accepted = await ctx.Popup.show.confirm('Знакомства из лорбука',
+      const accepted = await ctx.Popup.show.confirm('Знакомства по карточкам',
         `<p>Найдено: ${fresh.length}. Записать? Любое можно потом поправить в досье персонажа.</p><ul style="text-align:left">${rows}</ul>`);
       if (accepted !== ctx.POPUP_RESULT.AFFIRMATIVE) return { applied: 0 };
       let next = state;
       for (const item of fresh) {
         next = applyOperation(next, createOperation('acquaintance.set', { firstId: item.firstId, secondId: item.secondId, status: item.status }, {
-          transactionId: uniqueId('manual'), reason: `Знакомство по лорбуку${item.evidence ? `: «${item.evidence}»` : ''}`, timestamp: new Date().toISOString(),
+          transactionId: uniqueId('manual'), reason: `Знакомство по карточкам${item.evidence ? `: «${item.evidence}»` : ''}`, timestamp: new Date().toISOString(),
         }));
       }
       await commit(next, true);
       return { applied: fresh.length };
     },
-    onScanSecrets: () => importLoreSecrets(),
     onCreateSecret: payload => createSecretFlow(payload ?? {}),
+    /**
+     * The button «Взять из карточек»: the model reads the «Отношения» sections and signed links of the heroes' cards and proposes
+     * starting feelings; each line is ticked off before it is written. Without the model, the words of the signed links alone.
+     */
+    onSeedFromCards: async () => {
+      const cards = locationLibrary.get().characters ?? [];
+      const ctx = SillyTavern.getContext();
+      let proposals;
+      try {
+        if (isGenerationActive()) await waitForGenerationEnd();
+        proposals = await scanRelationSeeds(routedContext(ctx, settings, 'discovery'), state, cards);
+      } catch (error) {
+        logEvent('warn', 'Модель не прочитала отношения в карточках, беру только подписи «Связанных карточек»', error);
+        globalThis.toastr?.warning?.(`${error?.message ?? error}. Беру только подписи «Связанных карточек».`, 'Закулисье');
+        proposals = null;
+      }
+      // Lines that would change nothing (already as strong, set by hand) are not offered.
+      const useful = proposals ? proposals.filter(line => applySeeds(state, [line]).applied.length) : null;
+      if (useful && useful.length) {
+        const nameOf = id => state.entities[id]?.name ?? id;
+        const labels = new Map((state.config?.scales ?? []).map(scale => [scale.id, scale.label.toLowerCase()]));
+        const inputs = useful.map((line, index) => ({
+          id: `kulisy-seed-line-${index}`,
+          label: `${nameOf(line.from)} → ${nameOf(line.to)}${line.note ? ` (${line.note})` : ''}: ${Object.entries(line.scales).map(([id, value]) => `${labels.get(id) ?? id} ${value}`).join(', ')}`,
+          defaultState: true,
+        }));
+        const popup = new ctx.Popup(
+          '<h3>Отношения из карточек</h3><p>Отметьте линии, которые записать. Шкалы, выставленные вручную, не тронутся; любую потом можно поправить.</p>',
+          ctx.POPUP_TYPE.CONFIRM, null, { okButton: 'Записать отмеченные', cancelButton: 'Отмена', customInputs: inputs, wide: true, allowVerticalScrolling: true, leftAlign: true },
+        );
+        const answer = await scrollableInputs(popup).show();
+        if (answer !== ctx.POPUP_RESULT.AFFIRMATIVE) return { applied: 0 };
+        const chosen = useful.filter((line, index) => popup.inputResults?.get(inputs[index].id));
+        const result = applySeeds(state, chosen, { reason: 'Из отношений в карточках' });
+        if (!result.applied.length) return { applied: 0 };
+        await commit(result.state, true);
+        globalThis.toastr?.success?.(`Из карточек взяты отношения: ${result.applied.length} линий.`, 'Закулисье');
+        return { applied: result.applied.length };
+      }
+      const result = seedFromCards(state, cards);
+      if (!result.applied.length) {
+        globalThis.toastr?.info?.('Добавить нечего: пары уже не ниже того, что в карточках, или в карточках нет отношений к героям этого чата.', 'Закулисье');
+        return { applied: 0 };
+      }
+      await commit(result.state, true);
+      globalThis.toastr?.success?.(`Из карточек взяты отношения: ${result.applied.length} линий.`, 'Закулисье');
+      return { applied: result.applied.length };
+    },
     onStripAutoSecrets: () => stripAutoSecrets(),
     onFoldEvents: () => foldDuplicateEvents(),
     onSetScene: async ({ presentIds: ids, location }) => {
       const payload = { presentIds: ids ?? presentIds(state) };
       if (location != null) payload.location = String(location);
-      await manualKnowledge('scene.set', payload, 'Сцена поправлена вручную');
+      await setSceneByHand(payload, 'Сцена поправлена вручную');
     },
     onTogglePresent: async ({ characterId: id, present }) => {
       requireCharacter(id);
       const ids = new Set(presentIds(state));
       if (present) ids.add(id); else ids.delete(id);
-      await manualKnowledge('scene.set', { presentIds: [...ids] }, `${state.entities[id].name} ${present ? 'в сцене' : 'уходит со сцены'}`);
+      await setSceneByHand({ presentIds: [...ids] }, `${state.entities[id].name} ${present ? 'в сцене' : 'уходит со сцены'}`, [id, present]);
     },
     onAddEvent: async ({ text, witnessIds = [], secret = false, location }) => {
       const clean = String(text ?? '').trim();
@@ -3141,6 +4348,13 @@ ${replyText}` });
       refreshPrompt();
       notify();
     },
+    /** From the «Сцена» plaque: action 'back' returns a hero, 'away' takes one off, 'ok' closes the plaque. */
+    onSceneMove: async ({ action, messageIndex, entityId }) => {
+      if (action !== 'ok') await knowledgeCallbacks.onTogglePresent({ characterId: entityId, present: action === 'back' });
+      await forgetSceneMove(messageIndex, action === 'ok' ? '' : entityId);
+      refreshPrompt();
+      notify();
+    },
     onRevealDismiss: async ({ messageIndex, entityId, eventId }) => {
       await forgetReveal(messageIndex, entityId, eventId);
       notify();
@@ -3149,6 +4363,8 @@ ${replyText}` });
     onQuestHintConfirm: async ({ messageIndex, hintId }) => {
       const ctx = SillyTavern.getContext();
       const marker = ctx.chat?.[messageIndex]?.extra?.[MESSAGE_EXTRA_KEY];
+      const record = marker?.records?.find(item => item.id === hintId);
+      if (record) { await acceptRecordHint(marker, messageIndex, record); return; }
       const hint = marker?.quests?.find(item => item.id === hintId);
       if (!marker || !hint) throw new Error('Отметка уже снята.');
       const meta = reason => ({ transactionId: marker.transactionId ?? uniqueId('quest'), messageId: String(messageIndex), messageIndex, id: uniqueId('analysis'), reason, timestamp: new Date().toISOString() });
@@ -3218,20 +4434,31 @@ ${replyText}` });
     }));
   }
 
+  // what hangs on a removed card outside the library: the tavern persona, its chats, names, clans
+  const cardWipe = createCardWipe({
+    library: locationLibrary,
+    context: () => SillyTavern.getContext(),
+    personas: personaApi,
+    get encyclopedia() { return encyclopedia; },
+    settings: () => settings,
+    save: () => context.saveSettingsDebounced(),
+    changeNames: change => saveNames(change),
+    getState: () => state,
+    replaceState: next => commit(next, true),
+  });
   const libraryCallbacks = createLibraryCallbacks({
     library: locationLibrary,
+    cardTraces: cards => cardWipe.traces(cards),
+    forgetTraces: (cards, found, options) => cardWipe.forget(cards, found, options),
+    chatList,
+    // a card changed its world, or another persona of a world was switched on: the open chat of that world follows
+    worldsChanged: async () => { asking = ''; decided.clear(); await enterWorldSafely(); refreshPrompt(); notify(); },
     getState: () => state,
     commitOperations: operations => commit(applyOperations(state, operations), true),
     replaceState: next => commit(next, true),
     confirm: async (title, text) => {
       const ctx = SillyTavern.getContext();
-      return (await ctx.Popup.show.confirm(title, escapeHtml(text))) === ctx.POPUP_RESULT.AFFIRMATIVE;
-    },
-    listBooks: () => SillyTavern.getContext().getWorldInfoNames?.() ?? [],
-    loadBook: async name => {
-      const ctx = SillyTavern.getContext();
-      if (!(ctx.getWorldInfoNames?.() ?? []).includes(name)) throw new Error('Лорбук не найден. Обновите список.');
-      return ctx.loadWorldInfo(name);
+      return (await ctx.Popup.show.confirm(title, escapeHtml(text).replace(/\n/g, '<br>'))) === ctx.POPUP_RESULT.AFFIRMATIVE;
     },
     notify: text => globalThis.toastr?.success?.(text, 'Закулисье'),
     // Pictures of places and things: the same server folder rules and the same picture model as the wardrobe.
@@ -3259,12 +4486,187 @@ ${replyText}` });
     log: (level, text, error) => logEvent(level, text, error),
   });
 
+  // The encyclopedia of worlds (own file in user/files, see worlds-store.js); pictures of its cards go the same way as the library's.
+  // The corrections the user made in the help window (a small file of their own in the user files of the tavern).
+  const helpStore = createHelpStore({
+    context: () => SillyTavern.getContext(),
+    // pictures of the cards: shrunk to a readable size and kept with the other pictures of the encyclopedia
+    // a GIF goes as it is: drawing it through a canvas would stop the animation
+    upload: async dataUrl => uploadFullImage(SillyTavern.getContext(), /^data:image\/gif/i.test(dataUrl) ? dataUrl : await shrinkDataUrl(dataUrl, 1600), uniqueId('help'), LIBRARY_IMAGE_FOLDER, settings.imageStorage),
+    drop: path => deleteWardrobeImage(SillyTavern.getContext(), path),
+  });
+  /** Card id → the name of its race: a record of the card's own world. Empty until the encyclopedia is read. */
+  function cardRaces() {
+    const out = new Map();
+    try {
+      if (encyclopedia.status !== 'ready') return out;
+      const races = new Map(liveData(encyclopedia.data).entries.map(entry => [entry.id, entry]));
+      for (const card of locationLibrary.get().characters ?? []) {
+        const race = card.raceId ? races.get(card.raceId) : null;
+        if (race && race.worldId === card.worldId) out.set(card.id, race.name);
+      }
+    } catch (error) { logEvent('warn', 'Расы героев не прочитаны', error); }
+    return out;
+  }
+  /** Who narrates the open chat: the character, or the members of the group. */
+  function currentNarratorIds() {
+    const ctx = SillyTavern.getContext();
+    const group = ctx.groupId ? (ctx.groups ?? []).find(item => String(item.id) === String(ctx.groupId)) : null;
+    return group ? [...(group.members ?? [])] : [ctx.characters?.[ctx.characterId]?.avatar].filter(Boolean);
+  }
+
+  /** The places of the encyclopedia the chronicler may put the scene in. */
+  function chroniclePlaces() {
+    try {
+      if (encyclopedia.status !== 'ready') return [];
+      return placesForChronicle(liveData(encyclopedia.data), encyclopedia.selection(), currentNarratorIds());
+    } catch (error) { logEvent('warn', 'Места энциклопедии не переданы летописцу', error); return []; }
+  }
+  /** What cannot be in the worlds of this chat: the chronicler holds the reply against it (a slip «правила мира»). */
+  function chronicleRules() {
+    try {
+      if (encyclopedia.status !== 'ready') return '';
+      return rulesForChronicle(liveData(encyclopedia.data), encyclopedia.selection(), currentNarratorIds());
+    } catch (error) { logEvent('warn', 'Правила мира не переданы летописцу', error); return ''; }
+  }
+  /** A mark of «Локации»: remembered in the chat; «Мы здесь» also moves the scene of the chat to that place. */
+  async function markPlaceFromDrawer(entryId, mode, on) {
+    await encyclopedia.markPlace(entryId, mode, on);
+    const record = on && mode === 'here' ? chroniclePlaces().find(item => item.id === entryId) : null;
+    if (record) {
+      let next = state;
+      const operations = [];
+      const metadata = { transactionId: uniqueId('place'), reason: `Мы здесь: ${record.name}`, timestamp: new Date().toISOString() };
+      const api = {
+        state: () => next, library: locationLibrary.get(), places: chroniclePlaces(),
+        add: (type, payload) => { const operation = createOperation(type, payload, metadata); operations.push(operation); next = applyOperations(next, [operation]); },
+      };
+      materializeSceneLocation(api, materializePlace({ place: { new: { name: record.name, traits: [] } } }, api));
+      if (operations.length) await commit(next, true);
+    }
+    refreshPrompt();
+    notify();
+  }
+  const encyclopedia = createEncyclopedia({
+    store: createWorldsStore({ context: () => SillyTavern.getContext() }),
+    context: () => SillyTavern.getContext(),
+    onChange: () => { storeChanged(); refreshPromptSoon(); },
+    onPinsChange: () => syncPins(),
+    library: locationLibrary,
+    settings: () => settings,
+    saveSettings: () => context.saveSettingsDebounced(),
+    promptSettings: () => settings.encyclopedia,
+    // many small pieces: the symbols per token learnt for this model, without a request for each
+    count: text => tokenCounter.estimate(text),
+    // new facts about places from the last posts: one request to the auxiliary model, only on a press of the button
+    findFacts: async payload => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return findPlaceFacts(routedContext(SillyTavern.getContext(), settings, 'generation'), payload);
+    },
+    // the last post of the chat (a user's or a reply): the trip is guessed from it
+    lastReply: () => {
+      const chat = SillyTavern.getContext().chat ?? [];
+      for (let index = chat.length - 1; index >= 0; index -= 1) if (chat[index] && !chat[index].is_system) return { index, text: String(chat[index].mes ?? '') };
+      return null;
+    },
+    // the story's clock, the season and the weather now: a trip starts from them and is measured by them
+    travelContext: () => {
+      const clock = state.world?.clock ?? {};
+      const calendar = calendarOf(state);
+      const cal = clockOf(calendar);
+      const date = dateOfDay(calendar, clock.day);
+      const season = cal.custom && date ? cal.seasonOf(cal.monthOf(date))?.name ?? '' : '';
+      return {
+        day: clock.day || 0, time: clock.time ?? '', part: clock.part ?? '', season, weather: currentWeather(state)?.kind ?? '',
+        seasons: (cal.seasons ?? []).map(item => item.name),
+      };
+    },
+    // the last posts, the place of the scene and who narrates: what the planner looks at
+    sceneContext: () => {
+      const ctx = SillyTavern.getContext();
+      const messages = (ctx.chat ?? []).filter(message => message && !message.is_system).slice(-40).map(message => String(message.mes ?? ''));
+      const group = ctx.groupId ? (ctx.groups ?? []).find(item => String(item.id) === String(ctx.groupId)) : null;
+      const narratorIds = group ? [...(group.members ?? [])] : [ctx.characters?.[ctx.characterId]?.avatar].filter(Boolean);
+      // everyone on stage, the persona too: a secret goes to the ones who know it when one of them is here
+      const present = presentIds(state).flatMap(id => [state.entities?.[id]?.name, ...(state.entities?.[id]?.aliases ?? [])]).filter(Boolean);
+      const card = (state.world?.locations ?? []).find(item => item.id === state.knowledge?.scene?.locationId);
+      const place = [...new Set([card?.name, state.knowledge?.scene?.location].filter(Boolean))].join('; ');
+      return { messages, place, narratorIds, present };
+    },
+    narrators: () => (SillyTavern.getContext().characters ?? []).filter(item => item?.avatar).map(item => ({ id: item.avatar, name: item.name })),
+    // «Спросить у энциклопедии»: the switch stands in the encyclopedia
+    ask: {
+      isOn: () => Boolean(settings.askWorld?.on),
+      set(on) {
+        settings.askWorld = { ...settings.askWorld, on: Boolean(on) };
+        context.saveSettingsDebounced();
+        askWindow?.refresh();
+      },
+    },
+  });
+  // A change of the encyclopedia re-plans the block once, after the current step.
+  let promptLater = false;
+  function refreshPromptSoon() {
+    if (promptLater) return;
+    promptLater = true;
+    queueMicrotask(() => { promptLater = false; try { refreshPrompt(); } catch (error) { console.error('[Kulisy] Prompt refresh after an encyclopedia change failed.', error); } });
+  }
+  const encyclopediaCallbacks = createEncyclopediaCallbacks({
+    encyclopedia,
+    library: locationLibrary,
+    upload: (dataUrl, name) => uploadWardrobeImage(SillyTavern.getContext(), dataUrl, name, LIBRARY_IMAGE_FOLDER, settings.imageStorage),
+    uploadFull: (dataUrl, name) => uploadFullImage(SillyTavern.getContext(), dataUrl, name, LIBRARY_IMAGE_FOLDER, settings.imageStorage),
+    uploadIcon: async (dataUrl, name) => uploadFullImage(SillyTavern.getContext(), await shrinkDataUrl(dataUrl, 96, { force: true }), name, LIBRARY_IMAGE_FOLDER, settings.imageStorage),
+    removeImage: path => deleteWardrobeImage(SillyTavern.getContext(), path),
+    log: (level, text, error) => logEvent(level, text, error),
+    translateSections: (sections, onProgress) => translateSections(routedContext(SillyTavern.getContext(), settings, 'translation'), sections, onProgress),
+    // several cards at once only with a translation model of its own: the chat's model takes one request at a time
+    translateParallel: () => (ownModelFor(settings, 'translation') ? 4 : 1),
+    ask: (dataUrl, prompt, options) => askPicture(dataUrl, prompt, options),
+    imageForModel: path => storedImageForModel(path),
+    fillNames: async entries => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return fillNameForms(routedContext(SillyTavern.getContext(), settings, 'generation'), entries);
+    },
+  });
+  // The file of a whole world, and the inbox an AI writes into (tools/zk.mjs): the windows reach both through the encyclopedia.
+  encyclopedia.exchange = createExchange({
+    encyclopedia,
+    library: locationLibrary,
+    context: () => SillyTavern.getContext(),
+    upload: (dataUrl, name) => uploadFullImage(SillyTavern.getContext(), dataUrl, name, LIBRARY_IMAGE_FOLDER, settings.imageStorage),
+    imageUrl,
+    onNews: text => { globalThis.toastr?.info(text, 'Закулисье: входящие от ИИ', { timeOut: 12000 }); notify(); },
+    // a calendar of a world sent by the AI goes into the library of calendars; the open chat of that world takes it
+    calendars: {
+      get: () => normalizeSystems(settings.calendarSystems),
+      set: list => { settings.calendarSystems = normalizeSystems(list); context.saveSettingsDebounced(); enterWorldSafely(); notify(); },
+    },
+  });
+  // looked into at the start and each time the person comes back to the tavern (from the window where the AI works)
+  let inboxSeen = 0;
+  const lookIntoInbox = () => {
+    if (!settings.enabled || document.visibilityState === 'hidden' || Date.now() - inboxSeen < 4000) return;
+    inboxSeen = Date.now();
+    encyclopedia.exchange.check().catch(error => logEvent('warn', 'Входящие энциклопедии не разобраны', error));
+  };
+  window.addEventListener('focus', lookIntoInbox);
+  document.addEventListener('visibilitychange', lookIntoInbox);
+  setTimeout(lookIntoInbox, 3000);
+
+  // Whatever waits to be saved goes to the file when the page is left.
+  const flushEncyclopedia = () => { encyclopedia.flush().catch(() => {}); };
+  window.addEventListener('pagehide', flushEncyclopedia);
+  encyclopedia.load(); // read the file now, so the first reply already has the encyclopedia
+  journeySection.suggest = () => (settings.enabled ? encyclopedia.journeyHint() : null);
+
   const worldCallbacks = createWorldCallbacks({
     getState: () => state,
     commitOperations: operations => commit(applyOperations(state, operations), true),
     replaceState: next => commit(next, true),
     chat: () => SillyTavern.getContext().chat,
     saveChat: () => SillyTavern.getContext().saveChat(),
+    lastingCards: cardIds => lastingCards(wardrobeStore.get(), cardIds),
     markerKey: MESSAGE_EXTRA_KEY,
     input: (title, text, value) => SillyTavern.getContext().Popup.show.input(escapeHtml(title), escapeHtml(text), value),
     swipe: messageIndex => knowledgeCallbacks.onLeakSwipe({ messageIndex }),
@@ -3331,6 +4733,7 @@ ${replyText}` });
   const wardrobeCallbacks = createWardrobeCallbacks({
     store: wardrobeStore,
     getState: () => state,
+    fixedOf: entityId => fixedNow()[entityId] ?? [],
     commitOperations: operations => commit(applyOperations(state, operations), true),
     confirm: async (title, text) => {
       const ctx = SillyTavern.getContext();
@@ -3380,6 +4783,12 @@ ${replyText}` });
     saveChat: () => SillyTavern.getContext().saveChat(),
     context: () => routedContext(SillyTavern.getContext(), settings, 'analysis'),
     persona: () => state.entities[state.ui?.personaId]?.name ?? '',
+    // the names the chronicle uses for the list of a scene, and the other names of each (to check the summary names them)
+    cast: () => Object.values(state.entities ?? {}).map(entity => entity.name).filter(Boolean),
+    onScene: payload => applySceneEvents(payload),
+    onSceneGone: sceneId => dropSceneEvents(sceneId),
+    dropReplyEvents: () => dropReplyEvents(),
+    aliases: name => { const id = resolveEntityId(state, name); return id ? [state.entities[id]?.name, ...(state.entities[id]?.aliases ?? [])].filter(Boolean) : []; },
     isGenerating: () => isGenerationActive(),
     waitForGeneration: () => waitForGenerationEnd(),
     chatKey: () => `${SillyTavern.getContext().getCurrentChatId()}:${chatEpoch}`,
@@ -3389,63 +4798,44 @@ ${replyText}` });
     },
     refresh: () => refreshPrompt(),
     notify: text => globalThis.toastr?.info?.(text, 'Закулисье'),
+    warn: text => globalThis.toastr?.warning?.(text, 'Закулисье', { timeOut: 12000 }),
     log: (level, text, error) => logEvent(level, text, error),
   });
 
-  /** Other names from the chat's lorebooks (name-sources.js): the entries about a character list their spellings. */
-  let aliasRun = null;
-  function enrichAliases() {
-    if (aliasRun) return aliasRun;
-    const epoch = chatEpoch;
-    aliasRun = (async () => {
-      try {
-        const ctx = SillyTavern.getContext();
-        const books = [];
-        for (const name of generationBooks(ctx, state, cardWorldNames())) {
-          try { books.push(await ctx.loadWorldInfo(name)); } catch (error) { logEvent('warn', `Лорбук «${name}» не прочитан для других имён`, error); }
-        }
-        if (epoch !== chatEpoch) return 0;
-        await fillGenders(books).catch(error => logEvent('warn', 'Пол по лорбуку не определился', error));
-        if (epoch !== chatEpoch) return 0;
-        const operations = aliasOperations(state, aliasesFromBooks(state, books));
-        if (!operations.length) return 0;
-        await commit(applyOperations(state, operations), true);
-        logEvent('info', `Другие имена из лорбука: ${operations.map(operation => operation.payload.name).join(', ')}`);
-        notify();
-        return operations.length;
-      } catch (error) {
-        logEvent('warn', 'Другие имена из лорбука не добавились', error);
-        return 0;
-      } finally { aliasRun = null; }
-    })();
-    return aliasRun;
-  }
-
   /**
-   * Empty genders from the characters' own lore (profile entries, the card, the persona
+   * Empty genders from the characters' own words (the cards, the card of the tavern, the persona
    * description), by pronouns, no model request. A gender chosen in the dossier stays.
    */
-  async function fillGenders(books) {
-    const ctx = SillyTavern.getContext();
-    const extra = {};
-    const cards = ctx.groupId
-      ? ((ctx.groups ?? []).find(item => String(item.id) === String(ctx.groupId))?.members ?? []).map(avatar => (ctx.characters ?? []).find(character => character?.avatar === avatar)).filter(Boolean)
-      : (ctx.characters?.[ctx.characterId] ? [ctx.characters[ctx.characterId]] : []);
-    for (const card of cards) {
-      const entity = Object.values(state.entities).find(item => namesMatch(item.name, card.name));
-      if (entity) extra[entity.id] = `${card.description ?? card.data?.description ?? ''}
-${card.personality ?? card.data?.personality ?? ''}`;
-    }
-    const personaId = state.ui?.personaId;
-    if (personaId) extra[personaId] = String(ctx.powerUserSettings?.persona_description ?? '');
-    for (const entityId of cardsByEntity(state, locationLibrary.get()).keys()) extra[entityId] = `${extra[entityId] ?? ''}\n${digestFor(state, locationLibrary.get(), [entityId], 6000)}`;
-    const guesses = guessGenders(state, books, extra);
-    if (!Object.keys(guesses).length) return;
-    const next = structuredClone(state);
-    next.ui ??= {};
-    next.ui.genders = { ...(next.ui.genders ?? {}), ...guesses };
-    await commit(next, true);
-    logEvent('info', `Пол по лорбуку: ${Object.entries(guesses).map(([id, gender]) => `${state.entities[id]?.name ?? id} — ${gender === 'female' ? 'ж' : 'м'}`).join(', ')}`);
+  let genderRun = null;
+  function fillGenders() {
+    if (genderRun) return genderRun;
+    const epoch = chatEpoch;
+    genderRun = (async () => {
+      try {
+        const ctx = SillyTavern.getContext();
+        const extra = {};
+        const cards = ctx.groupId
+          ? ((ctx.groups ?? []).find(item => String(item.id) === String(ctx.groupId))?.members ?? []).map(avatar => (ctx.characters ?? []).find(character => character?.avatar === avatar)).filter(Boolean)
+          : (ctx.characters?.[ctx.characterId] ? [ctx.characters[ctx.characterId]] : []);
+        for (const card of cards) {
+          const entity = Object.values(state.entities).find(item => namesMatch(item.name, card.name));
+          if (entity) extra[entity.id] = `${card.description ?? card.data?.description ?? ''}\n${card.personality ?? card.data?.personality ?? ''}`;
+        }
+        const personaId = state.ui?.personaId;
+        if (personaId) extra[personaId] = String(ctx.powerUserSettings?.persona_description ?? '');
+        for (const entityId of cardsByEntity(state, locationLibrary.get()).keys()) extra[entityId] = `${extra[entityId] ?? ''}\n${digestFor(state, locationLibrary.get(), [entityId], 6000)}`;
+        const guesses = guessGenders(state, [], extra);
+        if (epoch !== chatEpoch || !Object.keys(guesses).length) return;
+        const next = structuredClone(state);
+        next.ui ??= {};
+        next.ui.genders = { ...(next.ui.genders ?? {}), ...guesses };
+        await commit(next, true);
+        logEvent('info', `Пол по описаниям: ${Object.entries(guesses).map(([id, gender]) => `${state.entities[id]?.name ?? id} — ${gender === 'female' ? 'ж' : 'м'}`).join(', ')}`);
+      } catch (error) {
+        logEvent('warn', 'Пол по описаниям не определился', error);
+      } finally { genderRun = null; }
+    })();
+    return genderRun;
   }
 
   /** The user said these two are different people: never offered as twins again. */
@@ -3496,17 +4886,74 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     onMergeCharacters: ({ pairs }) => mergeCharacters(pairs),
     onDistinctCharacters: ({ firstId, secondId }) => markDistinct(firstId, secondId),
     onSetMainName: ({ entityId, name }) => setMainName(entityId, name),
-    onAliasesFromLore: () => enrichAliases(),
     ...knowledgeCallbacks,
     ...calendarCallbacks,
     ...namesCallbacks,
     ...songsCallbacks,
     ...mediaCallbacks,
+    ...albumCallbacks,
     ...setupCallbacks,
     ...weatherCallbacks,
+    /**
+     * «Подобрать слова»: the helper model offers key words for these sections, they are counted over the chats, the person ticks
+     * the ones to keep. → { [targetId]: keys } or null (cancelled). Nothing is saved here.
+     */
+    /** The model reads the cards of the rooms: floors, order, neighbours. Nothing is saved here. */
+    onPlanRead: async ({ house, rooms }) => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return readLayout(routedContext(SillyTavern.getContext(), settings, 'generation'), { house, rooms });
+    },
+    onTownRead: async payload => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return readTown(routedContext(SillyTavern.getContext(), settings, 'generation'), payload);
+    },
+    onTownWish: async payload => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return readWish(routedContext(SillyTavern.getContext(), settings, 'generation'), payload);
+    },
+    onPlanIdea: async payload => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return proposeRooms(routedContext(SillyTavern.getContext(), settings, 'generation'), payload);
+    },
+    onPlanWrite: async payload => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return writeRooms(routedContext(SillyTavern.getContext(), settings, 'generation'), payload);
+    },
+    onPlanCheck: async payload => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return checkRooms(routedContext(SillyTavern.getContext(), settings, 'generation'), payload);
+    },
+    onSuggestKeys: async ({ targets, kind = 'world' }) => {
+      const list = (targets ?? []).filter(item => String(item.text ?? '').trim()).slice(0, KEY_TARGETS_MAX);
+      if (!list.length) throw new Error('У выбранных разделов нет текста: словам не из чего взяться.');
+      if (isGenerationActive()) await waitForGenerationEnd();
+      const ctx = SillyTavern.getContext();
+      const offered = await proposeKeyWords(routedContext(ctx, settings, 'generation'), list);
+      const { texts, chats } = await collectChatTexts({ context: ctx });
+      return openKeyWordsDialog(ctx, { rows: rankWords(list, offered, texts, kind), total: texts.length, chats });
+    },
     ...diceCallbacks,
     ...questCallbacks,
     ...libraryCallbacks,
+    ...encyclopediaCallbacks,
+    // the Archive: the term of its own cleaning, the reminder's hour, «не удалять», hiding it
+    onArchiveSettings: patch => {
+      settings.archive = changeArchive(settings.archive, patch);
+      context.saveSettingsDebounced();
+      notify();
+      lookAtArchive();
+    },
+    onArchiveKeep: ({ ids, keep }) => {
+      settings.archive = setKept(settings.archive, ids, keep);
+      context.saveSettingsDebounced();
+      notify();
+    },
+    onEncyclopediaSettings: payload => {
+      settings.encyclopedia = normalizeEncyclopediaSettings({ ...settings.encyclopedia, ...payload });
+      context.saveSettingsDebounced();
+      refreshPrompt();
+      notify();
+    },
     ...chronicleRunner.callbacks,
     ...worldCallbacks,
     ...wardrobeCallbacks,
@@ -3622,7 +5069,7 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     onTropeLabel: ({ origin }) => tropeLabel(origin),
     /**
      * The description of the persona in SillyTavern goes to the model by itself, so it would repeat the card. `move`: first copy it into the
-     * «Public Info» of her card. Then it is cleared in SillyTavern (the persona stays there as a name and a picture, which the chat needs).
+     * «Публичная информация» of her card. Then it is cleared in SillyTavern (the persona stays there as a name and a picture, which the chat needs).
      */
     onPersonaTavernDescription: async ({ move = false } = {}) => {
       const text = tavernPersonaDescription();
@@ -3631,8 +5078,8 @@ ${card.personality ?? card.data?.personality ?? ''}`;
         const card = personaCardNow();
         if (!card) throw new Error('Сначала создайте карточку персоны.');
         const sections = card.sections.map(section => ({ ...section }));
-        const info = sections.find(section => section.kind === 'other' && /^public info$/i.test(section.title));
-        if (info) { if (!info.text.includes(text)) info.text = [info.text, text].filter(Boolean).join('\n\n'); } else sections.push({ kind: 'other', title: 'Public Info', text });
+        const info = sections.find(section => section.kind === 'other' && /^публичная информация$/i.test(section.title));
+        if (info) { if (!info.text.includes(text)) info.text = [info.text, text].filter(Boolean).join('\n\n'); } else sections.push({ kind: 'other', title: 'Публичная информация', text });
         locationLibrary.set(updateLibraryCharacter(locationLibrary.get(), card.id, { sections }));
       }
       const ctx = SillyTavern.getContext();
@@ -3651,7 +5098,7 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     },
     /**
      * The personas of SillyTavern become cards of the library: the name, the picture and what is written in the description (into
-     * «Public Info»). A persona that already has a card (by name or picture) is left alone. The description in SillyTavern stays as it was.
+     * «Публичная информация»). A persona that already has a card (by name or picture) is left alone. The description in SillyTavern stays as it was.
      */
     /** Which model describes the persona by her picture: '' = the one of the wardrobe pictures. */
     onPersonaLookModel: async ({ value = '' } = {}) => {
@@ -3677,7 +5124,7 @@ ${card.personality ?? card.data?.personality ?? ''}`;
      * cards of the characters they are about. What moved is taken out of the chat, so it does not go to the model twice.
      * Whoever has no card yet stays in the chat.
      */
-    onBondsMigrate: async ({ type = '' } = {}) => moveChatToBonds({ types: type ? [type] : ['headcanon', 'memory', 'tension'] }),
+    onBondsMigrate: async ({ type = '' } = {}) => moveChatToBonds({ types: type ? [type] : ['headcanon', 'tension'] }),
     onPersonaTavernImport: async () => {
       const ps = SillyTavern.getContext().powerUserSettings;
       let lib = locationLibrary.get();
@@ -3694,8 +5141,8 @@ ${card.personality ?? card.data?.personality ?? ''}`;
           lib = made.library;
           if (text) {
             const sections = made.character.sections.map(section => ({ ...section }));
-            const info = sections.find(section => section.kind === 'other' && /^public info$/i.test(section.title));
-            if (info) info.text = text; else sections.push({ kind: 'other', title: 'Public Info', text });
+            const info = sections.find(section => section.kind === 'other' && /^публичная информация$/i.test(section.title));
+            if (info) info.text = text; else sections.push({ kind: 'other', title: 'Публичная информация', text });
             lib = updateLibraryCharacter(lib, made.character.id, { sections });
           }
           added += 1;
@@ -3726,7 +5173,6 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       if (cardId) next.ui.personaCard = cardId; else delete next.ui.personaCard;
       await commit(next, true);
     },
-    onPersonaCardsEnabled: ({ enabled }) => savePersonaCards(library => ({ ...library, enabled: Boolean(enabled) })),
     /** The author writes to the assistant; it answers outside the game chat. A conclusion it proposes waits for «да». */
     onGmSend: async ({ text }) => {
       const clean = String(text ?? '').trim();
@@ -3752,19 +5198,14 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       await writeGm(op === 'toggle' ? toggleConclusion(gm, id) : op === 'remove' ? removeConclusion(gm, id) : editConclusion(gm, id, text));
     },
     onGmClear: async () => { await writeGm(clearTalk(readGm())); },
-    /** A patch of the assistant's settings: { assistant, addCustom, removeCustom: id, editCustom: { id, … }, avatars: { id: dataUrl | null }, profileId, prompt }. Returns the id of an added assistant. */
+    /** A patch of Siesta's settings: { addresses, userGender, authorCard, seeConsole, profileId, prompt }. */
     onGmSettings: (patch = {}) => {
       const now = normalizeGmSettings(settings.gm);
-      const avatars = { ...now.avatars };
-      for (const [id, value] of Object.entries(patch.avatars ?? {})) { if (value) avatars[id] = value; else delete avatars[id]; }
-      const { customs, added } = patchCustoms(now.customs, patch);
       settings.gm = normalizeGmSettings({
-        ...now, ...Object.fromEntries(['assistant', 'profileId', 'prompt', 'userGender', 'seeConsole'].filter(key => key in patch).map(key => [key, patch[key]])),
-        customs, avatars,
+        ...now, ...Object.fromEntries(['addresses', 'profileId', 'prompt', 'userGender', 'authorCard', 'seeConsole'].filter(key => key in patch).map(key => [key, patch[key]])),
       });
       context.saveSettingsDebounced();
       notify();
-      return added;
     },
     /** The case forms of the words of a card's names, asked of the model. Nothing is saved: the editor puts them into its draft. → [{ word, same, gen… }] */
     onCardNamesFill: async ({ name, aliases, words }) => {
@@ -3782,7 +5223,7 @@ ${card.personality ?? card.data?.personality ?? ''}`;
         const value = String(text ?? '').trim();
         const sections = card.sections.map(section => ({ ...section }));
         const hidden = sections.find(section => section.kind === 'private');
-        if (hidden) hidden.text = value; else sections.push({ kind: 'private', title: 'Hidden character', text: value });
+        if (hidden) hidden.text = value; else sections.push({ kind: 'private', title: 'Скрытый характер', text: value });
         locationLibrary.set(updateLibraryCharacter(locationLibrary.get(), card.id, { sections }));
         notify();
         return;
@@ -3853,27 +5294,6 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       next.ui ??= {};
       next.ui.genders = { ...(next.ui.genders ?? {}) };
       if (gender === 'male' || gender === 'female') next.ui.genders[entityId] = gender; else delete next.ui.genders[entityId];
-      await commit(next, true);
-    },
-    onRefreshLorebooks: () => notify(),
-    onLinkLorebook: async ({ name }) => {
-      if (!(SillyTavern.getContext().getWorldInfoNames?.() ?? []).includes(name)) throw new Error('Лорбук не найден. Обновите список.');
-      const next = structuredClone(state);
-      next.ui ??= {};
-      next.ui.linkedLorebooks = [...new Set([...(next.ui.linkedLorebooks ?? []), name])];
-      await commit(next, true);
-      // Characters are no longer searched for by themselves (the heroes live in the cards): «Найти персонажей в лорбуках» does it on call.
-      // The secrets of the book are still picked up.
-      (async () => {
-        const { fresh } = await loreSecrets([name]);
-        if (fresh.length) await importLoreSecrets({ books: [name] });
-      })().catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье'));
-      globalThis.toastr?.info?.('Книга подключена. Персонажей из неё ищите кнопкой «Найти персонажей в лорбуках».', 'Закулисье');
-    },
-    onUnlinkLorebook: async ({ name }) => {
-      const next = structuredClone(state);
-      next.ui ??= {};
-      next.ui.linkedLorebooks = (next.ui.linkedLorebooks ?? []).filter(book => book !== name);
       await commit(next, true);
     },
     onAddCharacter: addCharacter,
@@ -3952,13 +5372,15 @@ ${card.personality ?? card.data?.personality ?? ''}`;
         kind, shared: Boolean(shared), relationshipId, itemId, disabled: Boolean(disabled),
       }, { transactionId: uniqueId('manual'), reason: disabled ? 'Запись отключена' : 'Запись включена', timestamp: new Date().toISOString() })), true);
     },
-    onToggleWidgetPair: async ({ relationshipId }) => {
+    /** A line hidden from the drawer's pair overview (the eye in «Обзор пар», the 🙈 in the drawer): `hidden` true/false sets it, absent toggles. Per chat. */
+    onToggleLineHidden: async ({ relationshipId, hidden: want }) => {
       const next = structuredClone(state);
       next.ui ??= {};
       const hidden = [...new Set([...(next.ui.hiddenRelationshipIds ?? [])])];
       const index = hidden.indexOf(relationshipId);
-      if (index >= 0) hidden.splice(index, 1);
-      else hidden.push(relationshipId);
+      const hide = want === undefined ? index < 0 : Boolean(want);
+      if (hide && index < 0) hidden.push(relationshipId);
+      if (!hide && index >= 0) hidden.splice(index, 1);
       next.ui.hiddenRelationshipIds = hidden;
       await commit(next, true);
     },
@@ -4117,7 +5539,7 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       const raw = await withBusy('разбираю АУ…', () => routedContext(SillyTavern.getContext(), settings, 'cardgen').generateRaw({ prompt: auParsePrompt(text, folderName), trimNames: false }));
       return parseAuAnswer(raw);
     },
-    onCardGenerate: ({ onProgress, onSection, ...request }) => generateCardSections(routedContext(SillyTavern.getContext(), settings, 'cardgen'), request, onProgress, onSection),
+    onCardGenerate: ({ onProgress, onSection, ...request }) => generateCardSections(routedContext(SillyTavern.getContext(), settings, 'cardgen'), request, onProgress, onSection, text => mentionsFor(text, request.card)),
     /** Переезд со старых Кулис и Пудреницы: что стоит рядом и есть ли данные (у Закулисья те же ключи настроек и чата, так что данные подхватываются сами). */
     onMoveStatus: async () => {
       const root = SillyTavern.getContext().extensionSettings;
@@ -4193,6 +5615,13 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     onWhoDoes: ({ purpose }) => whoDoesPurpose(purpose),
     onLocalEmbeddingModels: () => Object.entries(LOCAL_MODELS).map(([id, model]) => ({ id, label: model.label })),
     /** Embeds two short texts with the settings being edited; the first local run downloads the model. */
+    onSenseSearch: async ({ query, texts }) => {
+      const config = settings.embeddings ?? {};
+      if (!config.mode || config.mode === 'off') throw new Error('Поиск по смыслу выключен: включите «Смысловой поиск» в «Настройки → Модели и API».');
+      const [asked] = await embedTexts(config, [query], 'query');
+      const vectors = await embedTexts(config, texts.map(text => text || ' '), 'passage');
+      return vectors.map(vector => cosine(asked, vector));
+    },
     onTestEmbeddings: async ({ embeddings }) => {
       const config = normalizeEmbeddings({ ...settings.embeddings, ...embeddings });
       if (config.mode === 'off') throw new Error('Смысловой поиск выключен.');
@@ -4204,7 +5633,8 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       const near = cosine(scene, fact);
       const away = cosine(scene, far);
       logEvent('info', `Проверка эмбеддингов: ${scene.length} измерений за ${seconds} с, близкое ${near.toFixed(2)}, далёкое ${away.toFixed(2)}`);
-      return `Работает: вектор из ${scene.length} чисел за ${seconds} с. Сходство близкого по смыслу ${near.toFixed(2)}, далёкого ${away.toFixed(2)}. Порог, если нужен, ставьте между ними.`;
+      const suggested = Math.min(0.95, Math.max(0, Math.round(((near + away) / 2) / 0.05) * 0.05));
+      return { text: `Работает: вектор из ${scene.length} чисел за ${seconds} с.`, dims: scene.length, seconds: Number(seconds), near, away, suggested: Number(suggested.toFixed(2)) };
     },
     onAuxPurposes: () => ({ ...AUX_PURPOSES }),
     /** Where pictures go and what the folder plugin says; never throws (a missing plugin is a normal answer). */
@@ -4270,6 +5700,14 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       logEvent('info', `Проверка модели для перевода: ответ за ${Date.now() - started} мс`);
       return `Ответ получен за ${((Date.now() - started) / 1000).toFixed(1)} с: «${String(reply).trim().slice(0, 60)}»`;
     },
+    onTestAskModel: async ({ askModel }) => {
+      const candidate = normalizeAskModel({ ...settings.askModel, ...askModel });
+      if (candidate.mode !== 'profile' && candidate.mode !== 'custom') throw new Error('Своя модель не выбрана: проверять здесь нечего.');
+      const started = Date.now();
+      const reply = await auxGenerate(SillyTavern.getContext(), { ...settings.aux, ...candidate }, [{ role: 'user', content: 'Reply with the single word OK.' }]);
+      logEvent('info', `Проверка модели Йормуга: ответ за ${Date.now() - started} мс`);
+      return `Ответ получен за ${((Date.now() - started) / 1000).toFixed(1)} с: «${String(reply).trim().slice(0, 60)}»`;
+    },
     onTestAux: async ({ aux }) => {
       const candidate = normalizeAux({ ...settings.aux, ...aux });
       if (candidate.mode === 'off') throw new Error('Вспомогательный API выключен.');
@@ -4280,42 +5718,25 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     },
     onAnalyzeCurrent: () => runManualCheck(lastBotMessageIndex()),
     onAnalyzeHistory: enqueueHistory,
-    onAnalyzeLorebooks: analyzeLorebooksForCharacters,
   };
 
   studio = createRelationshipStudio({
-    store, callbacks, open: false,
+    store, callbacks, open: false, encyclopedia, help: helpStore,
     layout: settings.studio,
-    // Window/dock and the last tab are a preference, not chat data: extension settings.
+    // The place of the window and the last tab are a preference, not chat data: extension settings.
     onLayoutChange(value) {
       settings.studio = normalizeLayout(value);
       context.saveSettingsDebounced();
     },
+    // A link from one page to another window (a pin on the map → the card): the other window opens, this one stays.
+    onOpenTab: tab => openStudioTab(tab),
     directionPresets,
     // The pages that moved into the settings window of the tavern (settings, history, checks, dice, names): a link to one opens it there.
     onMoved: (page, extra) => (controller?.personaBridge?.openSettingsPage ? controller.personaBridge.openSettingsPage(page, extra) : false),
     // The persona window is the former Pudrenitsa's: Kulisy only embeds the card editor into it.
-    onOpenPersonas: avatar => controller?.personaBridge?.personaWindow?.open?.(avatar),
+    onOpenPersonas: avatar => controller?.personaBridge?.openPersona?.(avatar),
+    onNativePersonas: () => controller?.personaBridge?.personaWindow?.native?.(),
   });
-  widget = createRelationshipWidget({
-    store,
-    expanded: settings.widget.expanded,
-    position: { x: settings.widget.x ?? Math.max(8, window.innerWidth - 350), y: settings.widget.y ?? 96 },
-    callbacks: {
-      onOpenStudio: () => studio.open(),
-      onAnalyzeLatest: () => runManualCheck(lastBotMessageIndex()),
-      onPositionChange: ({ position }) => {
-        settings.widget.x = position.x;
-        settings.widget.y = position.y;
-        context.saveSettingsDebounced();
-      },
-      onWidgetToggle: ({ expanded }) => {
-        settings.widget.expanded = expanded;
-        context.saveSettingsDebounced();
-      },
-    },
-  });
-  widget.element.hidden = !settings.widget.visible;
 
   function mountShell() {
     unmountShell();
@@ -4329,8 +5750,6 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       onOpenStudio: () => studio.open(),
       onSettingsChanged: () => {
         context.saveSettingsDebounced();
-        widget.element.hidden = !settings.widget.visible;
-        if (settings.widget.visible) widget.update();
         refreshPrompt();
       },
     });
@@ -4387,17 +5806,17 @@ ${card.personality ?? card.data?.personality ?? ''}`;
   }
 
   /** One retry when the request died because the tab was hidden mid-flight. */
-  async function analyzeWithResume(ctx, sourceState, message, loreContext, options = {}) {
+  async function analyzeWithResume(ctx, sourceState, message, loreContext, options = {}, reading = settings) {
     let hiddenDuringRequest = false;
     const markHidden = () => { if (isPageHidden()) hiddenDuringRequest = true; };
     document.addEventListener('visibilitychange', markHidden);
     try {
-      return await analyzeMessage(routedContext(ctx, settings, 'analysis'), sourceState, message, settings, loreContext, options);
+      return await analyzeMessage(routedContext(ctx, settings, 'analysis'), sourceState, message, reading, loreContext, options);
     } catch (error) {
       if (!hiddenDuringRequest) throw error;
       logEvent('warn', 'Запрос анализа прервался, пока вкладка была скрыта — повторяю', error);
       await waitUntilVisible();
-      return analyzeMessage(routedContext(ctx, settings, 'analysis'), sourceState, message, settings, loreContext, options);
+      return analyzeMessage(routedContext(ctx, settings, 'analysis'), sourceState, message, reading, loreContext, options);
     } finally {
       document.removeEventListener('visibilitychange', markHidden);
     }
@@ -4444,7 +5863,53 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     return characters;
   }
 
+  /** The story of the reply being written ({ length, continued, have }), what a button asked for, and whether «стоп» was pressed. */
+  let storyTurn = null;
+  let storyAsked = null;
+  let storyStopped = false;
+  /** «Продолжить»: the end of the old text ({ tail }), so the seam can be found and told to the model. */
+  let continueSeam = null;
+  /** What stood in the input field while a reply without a post was being started. */
+  let heldDraft = '';
+
+  function giveDraftBack() {
+    const field = typeof document === 'undefined' ? null : document.getElementById('send_textarea');
+    if (!heldDraft || !field) return;
+    field.value = field.value ? `${heldDraft}\n${field.value}` : heldDraft;
+    heldDraft = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  /**
+   * The narrator writes and nothing goes into the chat under her name: the typed text is put aside, and
+   * `automatic_trigger` keeps the tavern from adding its «send if empty» message.
+   */
+  function generateWithoutPost(type = 'normal') {
+    const field = typeof document === 'undefined' ? null : document.getElementById('send_textarea');
+    if (field) { heldDraft = field.value; field.value = ''; }
+    return Promise.resolve(SillyTavern.getContext().generate?.(type, { automatic_trigger: true }))
+      .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье'))
+      .finally(giveDraftBack);
+  }
+
+  /** How many replies are being read right now: the drawer says the scene is about to change. */
+  let sceneReading = 0;
+
   async function processMessage(messageIndex, force = false, expectedChatId, expectedEpoch = chatEpoch) {
+    const message = SillyTavern.getContext().chat?.[messageIndex];
+    const reads = settings.enabled && settings.trackKnowledge !== false && message && !message.is_user && message.mes
+      && (force || messageMarker(message)?.fingerprint !== fingerprint(message.mes));
+    if (!reads) return readReply(messageIndex, force, expectedChatId, expectedEpoch);
+    sceneReading += 1;
+    notify();
+    try { return await readReply(messageIndex, force, expectedChatId, expectedEpoch); }
+    finally {
+      sceneReading -= 1;
+      notify();
+    }
+  }
+
+  async function readReply(messageIndex, force, expectedChatId, expectedEpoch) {
     const ctx = SillyTavern.getContext();
     const sourceChatId = ctx.getCurrentChatId();
     const label = `Сообщение #${messageIndex}`;
@@ -4455,10 +5920,12 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     const message = ctx.chat?.[messageIndex];
     if (!settings.enabled) return skip('расширение выключено');
     if (!message || message.is_user || !message.mes?.trim()) return skip('нет ответа бота с текстом');
-    if (messageMarker(message)?.historyImported) {
-      if (force) throw new Error('Это сообщение уже учтено в общем анализе истории. Для пересчёта используйте «Проанализировать историю».');
-      return skip('уже учтено в анализе истории');
-    }
+    if (awaitsNewSwipe(message)) return skip('пишется новый вариант ответа: прочитаю, когда он придёт');
+    // A reply the history analysis took in has its relations already; by hand it is read again only by the chronicler (scene, time, place, who knows what).
+    const byHistory = Boolean(messageMarker(message)?.historyImported);
+    if (byHistory && !force) return skip('уже учтено в анализе истории');
+    const chronicleOnly = byHistory && force;
+    if (chronicleOnly && settings.trackKnowledge === false && settings.trackWorld === false) throw new Error('Летописец выключен в настройках (знания и сцена), читать нечего.');
     const textHash = fingerprint(message.mes);
     if (!force && messageMarker(message)?.fingerprint === textHash) return skip('этот текст уже проанализирован');
     if (!force) await waitUntilVisible();
@@ -4467,29 +5934,47 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     // events it is about to roll back would leave them out, and they would be lost.
     const sourceState = state.operations.some(operation => operation.messageId === String(messageIndex))
       ? rollbackMessage(state, String(messageIndex)) : state;
-    const loreContext = withCardSheets(await loadLinkedLore(ctx, sourceState, undefined, { skipEntry: sheetSkip(sourceState) }), sourceState, presentIds(sourceState), 5000);
+    const loreContext = cardLore(sourceState, presentIds(sourceState), 5000);
     if (expectedEpoch !== chatEpoch) return skip('чат сменился');
     logEvent('info', `${label}: анализ начат${force ? ' (вручную)' : ''}`);
-    const headcanonKeys = autoHeadcanonKeys(sourceState, message.mes);
+    // the reply together with what was written in the phone window since the chronicler last looked
+    const phoneRead = replyWithPhone(ctx.chat, messageIndex);
+    // …and with the player's posts since the previous reply: the chroniclers and the relationships read them too.
+    const scene = withPlayerPosts(ctx.chat, messageIndex, phoneRead.ids.length ? phoneRead.text : message.mes);
+    const read = scene.posts || phoneRead.ids.length ? { ...message, mes: scene.text, playerPosts: scene.posts } : message;
+    const notePhone = () => {
+      if (!phoneRead.ids.length) return false;
+      message.extra ??= {};
+      message.extra[PHONE_READ] = phoneRead.ids;
+      return true;
+    };
+    // A story asked for by her is read whole, however long.
+    const reading = message.extra?.[STORY_EXTRA] ? { ...settings, analysisMaxCharacters: Math.max(settings.analysisMaxCharacters, read.mes.length) } : settings;
+    const headcanonKeys = autoHeadcanonKeys(sourceState, read.mes);
     const knowledge = settings.trackKnowledge !== false
-      ? { candidates: await knowledgeCandidates(sourceState, message.mes), loreList: gateLoreList() } : null;
+      ? { candidates: await knowledgeCandidates(sourceState, read.mes) } : null;
     // The scene chronicler (time, place, clothes, things) travels with the knowledge one.
     const trackWorld = settings.trackWorld !== false;
-    const separateChronicle = Boolean((knowledge || trackWorld) && settings.knowledgeSeparateRequest);
-    const result = await analyzeWithResume(ctx, sourceState, message, loreContext,
-      { headcanonPairs: headcanonKeys, knowledge: separateChronicle ? null : knowledge, world: !separateChronicle && trackWorld && { library: locationLibrary.get(), wardrobe: wardrobeFor(sourceState), skipItemIds: shadeItems(sourceState), weather: currentWeather(sourceState) } });
+    const separateChronicle = chronicleOnly || Boolean((knowledge || trackWorld) && settings.knowledgeSeparateRequest);
+    const ledgerAsked = trackWorld ? ledgerAsk(messageIndex) : '';
+    const mindsAsked = trackWorld ? chroniclerMinds(sourceState) : '';
+    const result = chronicleOnly
+      ? { operations: [], participants: [], memories: [], tensions: [], newCharacters: [], headcanons: [], knowledge: null, world: null }
+      : await analyzeWithResume(ctx, sourceState, read, loreContext,
+        { headcanonPairs: headcanonKeys, knowledge: separateChronicle ? null : knowledge, world: !separateChronicle && trackWorld && { places: chroniclePlaces(), library: locationLibrary.get(), wardrobe: wardrobeFor(sourceState), skipItemIds: shadeItems(sourceState), weather: currentWeather(sourceState), rules: chronicleRules(), ledger: ledgerAsked, minds: mindsAsked } }, reading);
     if (!knowledge) result.knowledge = null;
     if (!trackWorld) result.world = null;
     const chroniclerExpected = Boolean(knowledge || trackWorld);
     if (separateChronicle) {
       try {
-        const chronicle = await analyzeKnowledge(routedContext(ctx, settings, 'analysis'), sourceState, message, settings,
-          knowledge?.candidates ?? [], { knowledge: Boolean(knowledge), loreList: knowledge?.loreList ?? [], world: trackWorld && { library: locationLibrary.get(), wardrobe: wardrobeFor(sourceState), skipItemIds: shadeItems(sourceState), weather: currentWeather(sourceState) } });
+        const chronicle = await analyzeKnowledge(routedContext(ctx, settings, 'analysis'), sourceState, read, reading,
+          knowledge?.candidates ?? [], { knowledge: Boolean(knowledge), world: trackWorld && { places: chroniclePlaces(), library: locationLibrary.get(), wardrobe: wardrobeFor(sourceState), skipItemIds: shadeItems(sourceState), weather: currentWeather(sourceState), rules: chronicleRules(), ledger: ledgerAsked, minds: mindsAsked } });
         result.knowledge = chronicle?.knowledge ?? null;
         result.world = chronicle?.world ?? null;
       } catch (error) {
-        // Relationships of this reply still apply; only its chronicle is missing.
+        // Relationships of this reply still apply; only its chronicle is missing. Asked for the chronicle alone, there is nothing else to apply: say so.
         logEvent('warn', `${label}: летописец не ответил — знания и сцена этого ответа не записаны`, error);
+        if (chronicleOnly) throw new Error(`Летописец не ответил: ${error?.message ?? error}`);
         result.knowledge = null;
         result.world = null;
       }
@@ -4541,15 +6026,27 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     const allowNewPair = await confirmNewPairs(next, result, acceptedNewCharacters);
     if (!allowNewPair) return skip('анализ отменён');
     if (isStale()) return skip('чат или текст сообщения изменились');
+    const hadPairs = new Set(Object.keys(next.relationships));
     const applied = applyAnalysisResult(next, result, { transactionId, messageId: String(messageIndex), messageIndex }, acceptedNewCharacters,
-      { linkedScales: settings.linkedScales !== false, tempo: state.ui?.tempo ?? 'normal', pairTempo: state.ui?.pairTempo ?? {}, allowNewPair, headcanonKeys, trackKnowledge: Boolean(knowledge), trackWorld, loreTitles: knowledge?.loreList?.length ? new Set(knowledge.loreList) : null, library: locationLibrary.get(), wardrobe: wardrobeFor(next) });
+      { linkedScales: settings.linkedScales !== false, tempo: state.ui?.tempo ?? 'normal', pairTempo: state.ui?.pairTempo ?? {}, allowNewPair, headcanonKeys, storyWhen: source => storyStamp(source)?.when ?? '', text: read.mes, reply: message.mes, trackKnowledge: Boolean(knowledge), trackWorld, eventsFromChronicle: settings.enabled && chronicleConfig(settings.chronicle).enabled, places: chroniclePlaces(), lockPlace: Boolean(encyclopedia.placeMark().here), library: locationLibrary.get(), wardrobe: wardrobeFor(next) });
     next = applied.state;
+    // A pair that has just appeared starts with what the cards say about it: the model reads them after this analysis is saved (seedFreshPairs).
+    const freshPairs = new Set(Object.keys(next.relationships).filter(id => !hadPairs.has(id)));
     const operations = applied.operations;
     const leaks = applied.leaks ?? [];
     const deaths = applied.deaths ?? [];
     const questHints = applied.quests ?? [];
     const reveals = applied.reveals ?? [];
     const secretHints = applied.secrets ?? [];
+    const sceneMoves = applied.sceneMoves ?? null;
+    const positions = applied.positions ?? [];
+    const offstage = applied.offstage ?? [];
+    const thoughts = applied.thoughts ?? [];
+    const ledgerRules = ledgerConfig(settings.ledger);
+    const ledger = ledgerNote(applied.ledger, {
+      config: ledgerRules, allowRumor: rumorAllowed(ctx.chat, MESSAGE_EXTRA_KEY, messageIndex, ledgerRules.rumorEvery),
+      date: next.world?.clock?.day ? dateOfDay(calendarOf(next), next.world.clock.day) : '',
+    });
     const slips = applied.slips ?? [];
     for (const death of deaths) {
       logEvent('warn', `${label}: похоже, ${next.entities[death.entityId]?.name ?? death.entityId} умирает${death.note ? ` (${death.note})` : ''}${death.quote ? `: «${death.quote}»` : ''}`);
@@ -4560,40 +6057,172 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     for (const leak of leaks) {
       logEvent('warn', `${label}: возможная утечка — ${next.entities[leak.entityId]?.name ?? leak.entityId} знает о «${next.knowledge?.events?.find(event => event.id === leak.eventId)?.text ?? leak.eventId}»${leak.quote ? `: «${leak.quote}»` : ''}`);
     }
-    const headcanonIds = [];
-    for (const { key, text, knownBy } of applied.headcanons ?? []) {
-      const added = addHeadcanons(next, key, [{ text, knownBy }], { source: 'auto', messageId: messageIndex });
-      next = { ...next, ui: { ...next.ui, headcanons: added.headcanons } };
-      headcanonIds.push(...added.ids);
+    // New headcanons, changed ones and resolved tensions are only proposed: the plaque under the reply asks, she decides.
+    const recordHints = [
+      ...(await headcanonHints(next, applied.headcanons ?? [])),
+      ...(applied.records ?? []).map(hint => ({ id: uniqueId('hint'), ...hint })),
+    ];
+    if (!operations.length && !recordHints.length && !leaks.length && !deaths.length && !reveals.length && !secretHints.length && !slips.length && !questHints.length && !sceneMoves && !positions.length && !offstage.length && !thoughts.length && !ledger
+      // what another variant of this reply left behind has to go even when this one changes nothing
+      && !readOfAnotherText(state, messageIndex, transactionId)) {
+      // nothing changed, and the story stands where it stood: the chronicle still learns where this reply was
+      markWhere(message, next);
+      if (notePhone()) await SillyTavern.getContext().saveChat();
+      return skip('модель не нашла изменений');
     }
-    if (!operations.length && !headcanonIds.length && !leaks.length && !deaths.length && !reveals.length && !secretHints.length && !slips.length && !questHints.length) return skip('модель не нашла изменений');
     message.extra ??= {};
     message.extra[MESSAGE_EXTRA_KEY] = {
       fingerprint: textHash,
       transactionId,
       operationIds: operations.map(operation => operation.id),
-      ...(headcanonIds.length ? { headcanonIds } : {}),
+      // Still taken in by the history analysis: only its chronicle was read again.
+      ...(chronicleOnly ? { historyImported: true } : {}),
+      // Proposals about headcanons and tensions, for the plaque (records-hints): nothing is written until she says so.
+      ...(recordHints.length ? { records: recordHints } : {}),
       // Leaks are not journaled: they describe this text, and the badge reads them here.
       ...(leaks.length ? { leaks } : {}),
       // A death is only proposed: the plaque under the reply asks, the answer is journaled with this message.
       ...(deaths.length ? { deaths } : {}),
       // Quests the reply shows (a new one, a step done, an end): proposals only, the plaque asks.
       ...(questHints.length ? { quests: questHints } : {}),
-      // A lorebook secret reaching someone is asked too: «Отметить» journals it with this message.
+      // A secret reaching someone is asked too: «Отметить» journals it with this message.
       ...(reveals.length ? { reveals } : {}),
       // A guess at a real secret: only offered under the reply, nothing is written until the person confirms.
       ...(secretHints.length ? { secrets: secretHints } : {}),
       // Continuity slips (clothes, things, time, place) of this text, for the plaque under it.
       ...(slips.length ? { slips } : {}),
+      // Who the chronicler brought on or took off the stage (or wanted off without proof): the plaque lets her undo it.
+      ...(sceneMoves ? { sceneMoves } : {}),
+      ...(positions.length ? { positions } : {}),
+      ...(offstage.length ? { offstage } : {}),
+      ...(thoughts.length ? { thoughts } : {}),
+      ...(ledger ? { ledger } : {}),
       analyzedAt: new Date().toISOString(),
     };
+    markWhere(message, next);
+    // the diary keeps the last few replies only; the chronicle carries the meaning
+    try { pruneThoughts(SillyTavern.getContext().chat ?? [], MESSAGE_EXTRA_KEY); } catch { /* the diary is not worth a failed reading */ }
+    // the earlier readings of the phone under this reply were rolled back with it
+    delete message.extra[PHONE_PASSES];
+    notePhone();
     await commit(next, true);
-    if (acceptedNewCharacters.length) enrichAliases();
-    if (headcanonIds.length) { await prepareHeadcanons(); refreshPrompt(); }
-    logEvent('info', `${label}: применено изменений — ${operations.length}${headcanonIds.length ? `, новых хедканонов — ${headcanonIds.length}` : ''}, состояние сохранено`);
+    if (freshPairs.size) seedFreshPairs(freshPairs, label);
+    // A fresh reply (not a re-reading): a hero may bring something up, someone away may text.
+    if (!force) { offerIdea(messageIndex); reachOut(messageIndex); }
+    if (acceptedNewCharacters.length) fillGenders();
+    logEvent('info', `${label}: применено изменений — ${operations.length}${recordHints.length ? `, предложений по записям — ${recordHints.length}` : ''}, состояние сохранено`);
     if (isGenerationActive()) await waitForGenerationEnd();
     await SillyTavern.getContext().saveChat();
-    return { applied: operations.length + headcanonIds.length };
+    return { applied: operations.length };
+  }
+
+  /** The chronicler reads the phone on its own once the talk goes quiet: one request for the whole exchange, not one per message. */
+  let phoneReadTimer = 0;
+  function schedulePhoneRead() {
+    clearTimeout(phoneReadTimer);
+    if (!settings.enabled || !settings.autoAnalyze) return;
+    const chatId = SillyTavern.getContext().getCurrentChatId();
+    const epoch = chatEpoch;
+    phoneReadTimer = setTimeout(() => {
+      analysisQueue = analysisQueue.then(() => processPhone(chatId, epoch)).catch(error => {
+        logEvent('error', 'Переписка в телефоне: анализ не удался', error);
+        globalThis.toastr?.error?.(error.message, 'Закулисье');
+      });
+    }, PHONE_QUIET_MS);
+    phoneReadTimer?.unref?.();
+  }
+
+  /** Removed messages of the window take along what was written down from them; the rest is read again. */
+  async function forgetPhone(ids, expectedChatId, expectedEpoch) {
+    const stale = () => expectedEpoch !== chatEpoch || SillyTavern.getContext().getCurrentChatId() !== expectedChatId;
+    if (stale()) return;
+    const chat = SillyTavern.getContext().chat ?? [];
+    const { operationIds, replies } = dropPhoneReadings(chat, ids, MESSAGE_EXTRA_KEY);
+    let next = operationIds.size ? applyOperations(replayBase(state, { ui: structuredClone(state.ui ?? { activeRelationshipId: '' }) }), state.operations.filter(operation => !operationIds.has(operation.id))) : state;
+    // a reply that read a removed message is taken back and read anew, like an edited one
+    const again = settings.autoAnalyze ? replies.filter(at => !messageMarker(chat[at])?.historyImported) : [];
+    for (const at of again) {
+      next = withoutAutoHeadcanons(next.operations.some(operation => operation.messageId === String(at)) ? rollbackMessage(next, String(at)) : next, String(at));
+      for (const key of [MESSAGE_EXTRA_KEY, PHONE_READ, PHONE_PASSES]) delete chat[at].extra[key];
+    }
+    if (next !== state) await commit(next, true);
+    if (isGenerationActive()) await waitForGenerationEnd();
+    await SillyTavern.getContext().saveChat();
+    for (const at of again) await processMessage(at, true, expectedChatId, expectedEpoch);
+    if (replies.length && !settings.autoAnalyze) globalThis.toastr?.info?.('Удалённое уже было разобрано вместе с ответом: нажми у того поста «проверить этот ответ».', 'Закулисье');
+    schedulePhoneRead();
+  }
+
+  /**
+   * Reads the messages of the phone window that nobody has read yet: feelings, memories, who learned what. Where everyone is, what they
+   * wear and what time it is stay as they were. The results belong to the post of the newest message and leave with it.
+   */
+  async function processPhone(expectedChatId, expectedEpoch) {
+    const stale = () => expectedEpoch !== chatEpoch || SillyTavern.getContext().getCurrentChatId() !== expectedChatId;
+    if (stale() || !settings.enabled || !settings.autoAnalyze) return;
+    if (isGenerationActive()) await waitForGenerationEnd();
+    await waitUntilVisible();
+    if (stale()) return;
+    const ctx = SillyTavern.getContext();
+    // a reply written meanwhile may have taken the messages in already
+    const { text, ids, at } = pendingPhone(ctx.chat);
+    if (!ids.length) return;
+    const message = ctx.chat[at];
+    const swipe = message.swipe_id;
+    const gone = () => {
+      if (stale() || ctx.chat[at] !== message || message.swipe_id !== swipe) return true;
+      const left = new Set(pendingPhone(ctx.chat).ids);
+      return ids.some(id => !left.has(id));
+    };
+    const read = { mes: text };
+    const knowledge = settings.trackKnowledge !== false ? { candidates: await knowledgeCandidates(state, text) } : null;
+    const separate = Boolean(knowledge && settings.knowledgeSeparateRequest);
+    logEvent('info', `Переписка в телефоне: анализ начат (сообщений: ${ids.length})`);
+    const headcanonKeys = autoHeadcanonKeys(state, text);
+    const result = await analyzeWithResume(ctx, state, read, cardLore(state, [...mentionedEntities(state, text)], 5000), { headcanonPairs: headcanonKeys, knowledge: separate ? null : knowledge });
+    if (separate) {
+      try {
+        result.knowledge = (await analyzeKnowledge(routedContext(ctx, settings, 'analysis'), state, read, settings, knowledge.candidates, { knowledge: true, world: false }))?.knowledge ?? null;
+      } catch (error) {
+        logEvent('warn', 'Переписка в телефоне: летописец не ответил, знания не записаны', error);
+        result.knowledge = null;
+      }
+    }
+    // texting brings nobody into the scene, moves nobody and brings no new heroes
+    if (!knowledge) result.knowledge = null;
+    if (result.knowledge) result.knowledge.scene = null;
+    result.world = null;
+    result.newCharacters = [];
+    if (gone()) return;
+    const confirmed = await confirmLargeChanges(result.operations);
+    if (!confirmed || gone()) return;
+    result.operations = confirmed;
+    const allowNewPair = await confirmNewPairs(state, result, []);
+    if (!allowNewPair || gone()) return;
+    const transactionId = `phone:${at}:${fingerprint(ids.join('|'))}`;
+    const applied = applyAnalysisResult(state, result, { transactionId, messageId: String(at), messageIndex: at }, [],
+      { linkedScales: settings.linkedScales !== false, tempo: state.ui?.tempo ?? 'normal', pairTempo: state.ui?.pairTempo ?? {}, allowNewPair, headcanonKeys, trackKnowledge: Boolean(knowledge), trackWorld: false, eventsFromChronicle: settings.enabled && chronicleConfig(settings.chronicle).enabled, library: locationLibrary.get(), storyWhen: source => storyStamp(source)?.when ?? '' });
+    // headcanons and closed tensions are only proposed, as under a reply; she answers on the plaque of this post
+    applied.records = [
+      ...(await headcanonHints(applied.state, applied.headcanons ?? [])),
+      ...(applied.records ?? []).map(hint => ({ id: uniqueId('hint'), ...hint })),
+    ];
+    if (gone()) return;
+    message.extra ??= {};
+    message.extra[PHONE_READ] = [...new Set([...(message.extra[PHONE_READ] ?? []), ...ids])];
+    const marker = { ...(messageMarker(message) ?? { transactionId }) };
+    marker.operationIds = [...(marker.operationIds ?? []), ...applied.operations.map(operation => operation.id)];
+    // what the plaque under a post asks about
+    const asks = ['leaks', 'quests', 'reveals', 'secrets', 'records'];
+    for (const kind of asks) if (applied[kind]?.length) marker[kind] = [...(marker[kind] ?? []), ...applied[kind]];
+    message.extra[MESSAGE_EXTRA_KEY] = marker;
+    const plaques = Object.fromEntries(asks.filter(kind => applied[kind]?.length).map(kind => [kind, applied[kind]]));
+    message.extra[PHONE_PASSES] = [...(message.extra[PHONE_PASSES] ?? []), { id: transactionId, ids, operationIds: applied.operations.map(operation => operation.id), ...plaques }];
+    await commit(applied.state, true);
+    logEvent('info', `Переписка в телефоне: применено изменений — ${applied.operations.length}`);
+    globalThis.toastr?.info?.(applied.operations.length ? `Летописец прочитал переписку, изменений: ${applied.operations.length}` : 'Летописец прочитал переписку: изменений нет', 'Закулисье', { timeOut: 3000 });
+    if (isGenerationActive()) await waitForGenerationEnd();
+    await SillyTavern.getContext().saveChat();
   }
 
   /** Pairs whose automatic headcanons the analyzer may extend: auto on, both members in the reply. */
@@ -4626,6 +6255,42 @@ ${card.personality ?? card.data?.personality ?? ''}`;
    * the persona are confirmed. A dry run (applyAnalysisResult is pure) tells which
    * lines the result would create. Returns a predicate, or null when cancelled.
    */
+  /**
+   * Pairs the analysis has just created get their starting feelings from the cards, without a question: the model reads
+   * the «Отношения» sections; without it, the words of the signed links. Runs after the analysis is saved, so it never holds the reply up.
+   */
+  async function seedFreshPairs(fresh, label) {
+    const cards = locationLibrary.get().characters ?? [];
+    const chatId = SillyTavern.getContext().getCurrentChatId?.();
+    let result;
+    try {
+      const proposals = await scanRelationSeeds(routedContext(SillyTavern.getContext(), settings, 'discovery'), state, cards, { only: fresh });
+      if (SillyTavern.getContext().getCurrentChatId?.() !== chatId) return;
+      result = applySeeds(state, proposals, { reason: 'Из отношений в карточках' });
+    } catch (error) {
+      logEvent('warn', `${label}: модель не прочитала отношения в карточках, беру подписи связей`, error);
+      if (SillyTavern.getContext().getCurrentChatId?.() !== chatId) return;
+      result = seedFromCards(state, cards, { only: fresh });
+    }
+    try {
+      if (!result.applied.length) return;
+      await commit(result.state, true);
+      logEvent('info', `${label}: стартовые отношения из карточек — ${result.applied.length} линий`);
+    } catch (error) { logEvent('warn', `${label}: стартовые отношения из карточек не записаны`, error); }
+  }
+
+  /** Old «воспоминания» of this chat become milestones among the events, once (core/milestones.js). */
+  function moveMemoriesToMilestones() {
+    try {
+      const operations = memoryMigration(state);
+      if (!operations.length) return;
+      const count = operations.filter(operation => operation.type === 'event.add').length;
+      commit(applyOperations(state, operations), true)
+        .then(() => logEvent('info', `Воспоминания перенесены в события как вехи пар: ${count}`))
+        .catch(error => logEvent('warn', 'Воспоминания не перенеслись в события', error));
+    } catch (error) { logEvent('warn', 'Воспоминания не перенеслись в события', error); }
+  }
+
   async function confirmNewPairs(baseState, result, acceptedNewCharacters) {
     const personaId = baseState.ui?.personaId || '';
     const allowCharacterLines = settings.autoCharacterLines !== false;
@@ -4646,9 +6311,9 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       const popup = new ctx.Popup(
         '<h3>Новые линии с персоной</h3><p>Анализ хочет начать отслеживать чувства к персоне. Отметьте линии, которые нужно создать; анализ применится и без остальных.</p>',
         ctx.POPUP_TYPE.CONFIRM, null,
-        { okButton: 'Создать отмеченные', cancelButton: 'Без них', customInputs: inputs },
+        { okButton: 'Создать отмеченные', cancelButton: 'Без них', customInputs: inputs, allowVerticalScrolling: true, leftAlign: true },
       );
-      const answer = await popup.show();
+      const answer = await scrollableInputs(popup).show();
       rejected = new Set(personaLines
         .filter((relation, index) => answer !== ctx.POPUP_RESULT.AFFIRMATIVE || !popup.inputResults?.get(inputs[index].id))
         .map(relation => relation.id));
@@ -4665,7 +6330,7 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     return -1;
   }
 
-  /** Manual check from a message button, the widget or the Studio, with a visible outcome. */
+  /** Manual check from a message button or the Studio, with a visible outcome. */
   async function runManualCheck(index) {
     const toast = globalThis.toastr;
     if (!Number.isInteger(index) || index < 0) {
@@ -4680,11 +6345,16 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     return result;
   }
 
-  function enqueueAnalysis(messageIndex, force = false) {
+  /** `unlessRead`: skip a text whose results are already in place (several swipes there and back queue one reading). */
+  function enqueueAnalysis(messageIndex, force = false, { unlessRead = false } = {}) {
     const queuedContext = SillyTavern.getContext();
     const expectedChatId = queuedContext.getCurrentChatId();
     const expectedEpoch = chatEpoch;
-    analysisQueue = analysisQueue.then(() => processMessage(Number(messageIndex), force, expectedChatId, expectedEpoch)).catch(error => {
+    analysisQueue = analysisQueue.then(() => {
+      const text = SillyTavern.getContext().chat?.[messageIndex]?.mes;
+      if (unlessRead && expectedEpoch === chatEpoch && text && alreadyRead(state, `message:${Number(messageIndex)}:${fingerprint(text)}`)) return null;
+      return processMessage(Number(messageIndex), force, expectedChatId, expectedEpoch);
+    }).catch(error => {
       logEvent('error', `Сообщение #${messageIndex}: анализ не удался`, error);
       globalThis.toastr?.error?.(error.message, 'Закулисье');
       noteChronicler(false, error?.message);
@@ -4750,96 +6420,74 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     chatEpoch += 1;
     state = storage.load();
     resetDice();
-    autoBindPersona(state).catch(error => console.error('[Kulisy] Persona auto-bind failed.', error)).then(() => syncPersonaFromTavern());
+    phoneWindow?.reset();
+    askWindow?.refresh();
+    clearTimeout(phoneReadTimer);
+    autoBindPersona(state).catch(error => console.error('[Kulisy] Persona auto-bind failed.', error)).then(() => syncPersonaFromTavern()).then(() => encyclopedia.load()).then(adoptTavernPersonas).then(enterWorldSafely).then(startNewStory);
+    // the chronicle against the chat as it is: edits and deletions made while the chat was closed (or Закулисье was off) count too
+    const auditEpoch = chatEpoch;
+    setTimeout(() => { if (auditEpoch === chatEpoch) chronicleRunner.audit().catch(error => console.error('[Kulisy] Chronicle audit failed.', error)); }, 1500);
     // Library places edited while this chat was closed: bring its cards up to date.
     // Cards that left the library meanwhile are let go of their characters, in the same save.
     try {
       const libraryOperations = syncChat(state, locationLibrary);
-      let synced = syncChatCards(libraryOperations.length ? applyOperations(state, libraryOperations) : state, locationLibrary);
-      // The cards tied to this chat's narrator switch on by themselves (once per card: one switched off by hand stays off).
-      const auto = autoLinkNarratorCards(synced, locationLibrary.get(), currentNarrator().avatar);
-      if (auto.linked.length || auto.skipped.length) {
-        synced = auto.state;
-        const names = auto.linked.map(item => locationLibrary.get().characters.find(card => card.id === item.cardId)?.name).filter(Boolean);
-        if (names.length) globalThis.toastr?.info?.(`Карточки нарратора включены в чате: ${names.join(', ')}`, 'Закулисье');
-        for (const skip of auto.skipped) globalThis.toastr?.warning?.(`Карточка «${skip.name}» не включилась: ${skip.why}`, 'Закулисье');
-      } else if (auto.state !== synced) synced = auto.state;
+      const synced = syncChatCards(libraryOperations.length ? applyOperations(state, libraryOperations) : state, locationLibrary);
       if (synced !== state) commit(synced, true).catch(error => logEvent('warn', 'Локации и карточки чата не обновились по библиотеке', error));
     } catch (error) {
       logEvent('warn', 'Локации и карточки чата не обновились по библиотеке', error);
     }
+    moveMemoriesToMilestones();
+    moveChatAlbum();
     sceneHeadcanons = [];
-    gateTracker.clear();
     cardTracker.clear();
     cardsReport = null;
-    gateReport = null;
-    gateCatalog = [];
-    tavernBooks = null;
     refreshPrompt();
     notify();
     const epoch = chatEpoch;
     prepareHeadcanons().then(() => { if (epoch === chatEpoch) refreshPrompt(); });
-    enrichAliases();
-    remindLoreSecrets().catch(error => logEvent('warn', 'Секреты из лорбука не проверены', error));
+    fillGenders();
   });
-  // Lorebook secrets never reach SillyTavern's own world info: Kulisy sends them to who knows.
-  listen(events.WORLDINFO_ENTRIES_LOADED, lists => {
-    try {
-      const loaded = [...new Set(Object.values(lists ?? {}).flatMap(list => (Array.isArray(list) ? list.map(entry => entry?.world) : [])).filter(Boolean))].sort();
-      const changed = JSON.stringify(loaded) !== JSON.stringify(tavernBooks);
-      tavernBooks = loaded;
-      if (changed) notify();
-    } catch (error) {
-      console.error('[Kulisy] Could not read which lorebooks SillyTavern loaded.', error);
+  // in the chat of a world the persona is the one switched on in the encyclopedia, whoever else put another on
+  listen(events.PERSONA_CHANGED, () => { syncPersonaFromTavern().then(() => encyclopedia.load()).then(wearWorldPersonaSafely).catch(error => logEvent('warn', 'Персона мира не вернулась', error)); });
+  // a reply without a post: Gemini refuses a request that ends with its own turn
+  listen(events.CHAT_COMPLETION_SETTINGS_READY, request => {
+    if (settings.enabled && storyTurn && request?.type !== 'quiet' && applyLength(request, storyTurn.length, { have: storyTurn.have })) {
+      consoleLog.add('event', `Рассказ: объём ${storyTurn.length.min}–${storyTurn.length.max} знаков вместо объёма пресета`);
     }
-    if (!settings.enabled) return;
-    if (settings.trackKnowledge !== false) {
-      try {
-        const removed = stripSecretEntries(lists);
-        if (removed) console.debug(`[Kulisy] Lorebook secrets kept out of world info: ${removed}`);
-      } catch (error) {
-        console.error('[Kulisy] Lorebook secrets could not be filtered.', error);
-      }
+    if (settings.enabled && continueSeam && request?.type === 'continue' && Array.isArray(request.messages)) {
+      try { request.messages.push({ role: 'system', content: continueInstruction(continueSeam.tail) }); }
+      catch (error) { console.error('[Kulisy] The continuation note was not added.', error); }
     }
-    // A character with a library card does not get their lorebook sheet as well: the card says it, once.
-    if (settings.sendCards !== false && settings.cardsReplaceLore !== false) {
-      try {
-        const drops = planSheetDrops({ lists, state, library: locationLibrary.get() });
-        if (drops.size) { applyGate(lists, drops); console.debug(`[Kulisy] Карточки заменили записи лорбука: ${drops.size}`); }
-      } catch (error) {
-        console.error('[Kulisy] Lorebook sheets of carded characters could not be set aside.', error);
-      }
-    }
-    // «Суфлёр лорбуков»: sections of a character's sheet by who is on stage. Any error leaves the lists as they were.
-    if (settings.loreGate?.enabled !== true) { gateReport = null; return; }
-    try {
-      const titles = [...new Set(worldEntries(lists).map(item => item.title))];
-      if (titles.length) gateCatalog = titles;
-      const chat = SillyTavern.getContext().chat ?? [];
-      const posts = chat.filter(message => message?.is_user && !message.is_system);
-      // Whoever a stage cue is bringing in counts as on stage for this reply.
-      const { decisions, report } = planGate({
-        lists, state, config: settings.loreGate,
-        presentIds: [...presentIds(state), ...calledIds()],
-        mode: state.world?.clock?.mode ?? 'calm',
-        turn: posts.length,
-        tracker: gateTracker,
-        ...gateTexts(chat),
-      });
-      applyGate(lists, decisions);
-      gateReport = report;
-      if (report.forced || report.dropped) console.debug(`[Kulisy] Суфлёр: отправлено по правилам ${report.forced}, придержано ${report.dropped} (${report.savedCharacters} зн.)`);
-    } catch (error) {
-      gateReport = null;
-      console.error('[Kulisy] Суфлёр лорбуков не сработал, записи оставлены как есть.', error);
-    }
+    if (settings.enabled && closeModelTurn(request)) consoleLog.add('event', 'Ответ без твоего поста: конец запроса отдан Gemini как реплика игрока');
   });
-  listen(events.PERSONA_CHANGED, () => { syncPersonaFromTavern(); });
+  // a post that has just been written gets its phone window when the writing is over
+  listen(events.GENERATION_ENDED, () => { redoingLast = false; refreshPrompt(); setTimeout(() => phoneWindow?.refresh(), 100); });
+  listen(events.GENERATION_STOPPED, () => { if (redoingLast) { redoingLast = false; refreshPrompt(); } setTimeout(() => phoneWindow?.refresh(), 100); });
+  // pressed «стоп»: the story is not carried on by itself
+  listen(events.GENERATION_STOPPED, () => { storyStopped = true; storyTurn = null; if (swipeWish) { swipeWish = ''; refreshPrompt(); } });
+  // A field holding only spaces is no post: nothing blank goes into the chat under her name.
+  listen(events.GENERATION_STARTED, (type, _options, dryRun) => {
+    if (!settings.enabled || dryRun || (type && type !== 'normal')) return;
+    const field = typeof document === 'undefined' ? null : document.getElementById('send_textarea');
+    if (field?.value && !field.value.trim()) field.value = '';
+  });
   listen(events.GENERATION_STOPPED, () => consoleLog.add('event', 'Генерацию остановили: кнопкой «стоп», сменой чата или обрывом связи'));
-  listen(events.MESSAGE_RECEIVED, messageIndex => {
+  listen(events.MESSAGE_RECEIVED, (messageIndex, type) => {
+    // «Продолжить»: no ellipsis and no repeat at the joint of the old text and the new
+    if (type === 'continue' && continueSeam) {
+      try {
+        const message = SillyTavern.getContext().chat?.[Number(messageIndex)];
+        const joined = message && !message.is_user ? joinContinuation(message.mes, continueSeam.tail) : null;
+        if (joined != null) writeReply(Number(messageIndex), joined);
+      } catch (error) { console.error('[Kulisy] The continuation seam was not cleaned.', error); }
+      continueSeam = null;
+    }
+    if (swipeWish) { swipeWish = ''; refreshPrompt(); }
     // The corrections were for this reply: they are done.
     if (reminders.list().length) { reminders.clear(); refreshPrompt(); }
-    if (settings.autoAnalyze) enqueueAnalysis(messageIndex);
+    // A story is measured first: what gets cut is not read, and what is about to be carried on is read once it is whole.
+    const unfinished = frameStory(Number(messageIndex));
+    if (settings.autoAnalyze && !unfinished) enqueueAnalysis(messageIndex);
     // «Позвать» / «Увести»: the reply brought someone on or sent them off. After the analysis,
     // bound to this reply, so a swipe or a deletion takes it back.
     const moves = presenceAfterReply(directionState());
@@ -4858,22 +6506,125 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       if (expectedEpoch !== chatEpoch || SillyTavern.getContext().getCurrentChatId() !== expectedChatId) return;
       const hasOperations = state.operations.some(operation => operation.messageId === String(messageIndex));
       const withoutHeads = withoutAutoHeadcanons(hasOperations ? rollbackMessage(state, String(messageIndex)) : state, String(messageIndex));
+      const edited = SillyTavern.getContext().chat?.[messageIndex];
+      if (edited?.is_user && edited.extra?.[PHONE_READ]) { delete edited.extra[PHONE_READ]; schedulePhoneRead(); }
       if (hasOperations || withoutHeads !== state) await commit(withoutHeads, true);
       if (settings.autoAnalyze) await processMessage(Number(messageIndex), true, expectedChatId, expectedEpoch);
+      // The player's post is read together with the reply to it: that reply is read anew.
+      if (settings.autoAnalyze && edited?.is_user) {
+        const chat = SillyTavern.getContext().chat ?? [];
+        const at = replyAfter(chat, Number(messageIndex));
+        if (at >= 0 && messageMarker(chat[at]) && !messageMarker(chat[at]).historyImported) await processMessage(at, true, expectedChatId, expectedEpoch);
+      }
     }).catch(error => console.error('[Kulisy] Edited message processing failed.', error));
   });
   listen(events.MESSAGE_SWIPED, messageIndex => {
-    // A swipe often starts a new generation right after this event; wait for MESSAGE_RECEIVED
-    // instead of racing the main generation with a background analysis.
-    if (isGenerationActive()) return;
-    if (settings.autoAnalyze) enqueueAnalysis(messageIndex, true);
+    // A swipe to a new variant is read when it arrives (MESSAGE_RECEIVED): until then the message holds the old text,
+    // and reading it would send the same reply to the analysis a second time.
+    chronicleRunner.audit().catch(error => console.error('[Kulisy] Chronicle audit failed.', error));
+    if (isGenerationActive() || awaitsNewSwipe(SillyTavern.getContext().chat?.[messageIndex])) return;
+    if (settings.autoAnalyze) enqueueAnalysis(messageIndex, true, { unlessRead: true });
   });
   listen(events.MESSAGE_DELETED, () => {
+    chronicleRunner.audit().catch(error => console.error('[Kulisy] Chronicle audit failed.', error));
     const expectedChatId = SillyTavern.getContext().getCurrentChatId();
     const expectedEpoch = chatEpoch;
     analysisQueue = analysisQueue.then(() => reconcileMessageTransactions(expectedChatId, expectedEpoch))
+      .then(async () => {
+        if (expectedEpoch !== chatEpoch) return;
+        const ui = trimHandMarks(state.ui, (SillyTavern.getContext().chat?.length ?? 0) - 1);
+        if (ui !== state.ui) await commit({ ...state, ui }, true);
+      })
       .catch(error => console.error('[Kulisy] Message reconciliation failed.', error));
   });
+
+  /**
+   * Holds a story to its frame: longer is cut at a paragraph (the whole text is kept for «Вернуть целиком»),
+   * shorter is carried on by itself, at most STORY_LIMITS.continues times. → true while a continuation is coming.
+   */
+  function frameStory(messageIndex) {
+    const turn = storyTurn;
+    storyTurn = null;
+    const ctx = SillyTavern.getContext();
+    const message = ctx.chat?.[messageIndex];
+    if (!settings.enabled || !turn || !message || message.is_user || !message.mes) return false;
+    const { min, max } = turn.length;
+    message.extra ??= {};
+    const before = turn.continued ? message.extra[STORY_EXTRA] : null;
+    const note = { min, max, continues: before?.continues ?? 0 };
+    const cut = trimStory(message.mes, turn.length);
+    if (cut != null) {
+      note.full = message.mes;
+      writeReply(messageIndex, cut);
+    }
+    note.chars = storyChars(message.mes);
+    const more = note.chars < min && note.continues < STORY_LIMITS.continues && !storyStopped;
+    if (more) note.continues += 1;
+    message.extra[STORY_EXTRA] = note;
+    if (more) carryStoryOn(messageIndex);
+    else Promise.resolve(ctx.saveChat?.()).catch(error => logEvent('warn', 'Рассказ: чат не сохранён', error));
+    notify();
+    return more;
+  }
+
+  /** The text of a reply replaced: in the chat, in its swipe and on screen. */
+  function writeReply(messageIndex, text) {
+    const ctx = SillyTavern.getContext();
+    const message = ctx.chat[messageIndex];
+    message.mes = text;
+    if (Array.isArray(message.swipes) && message.swipes[message.swipe_id ?? 0] != null) message.swipes[message.swipe_id ?? 0] = text;
+    ctx.updateMessageBlock?.(messageIndex, message);
+  }
+
+  /** One more request that continues the last reply, once the present one is over. */
+  function carryStoryOn(messageIndex) {
+    const chatId = SillyTavern.getContext().getCurrentChatId();
+    const stillThere = () => SillyTavern.getContext().getCurrentChatId() === chatId && (SillyTavern.getContext().chat?.length ?? 0) - 1 === messageIndex;
+    const go = async () => {
+      await waitForGenerationEnd();
+      if (!stillThere() || storyStopped) { if (stillThere() && settings.autoAnalyze) enqueueAnalysis(messageIndex); return; }
+      globalThis.toastr?.info?.('Рассказ короче рамок — дописываю', 'Закулисье');
+      // a continuation must not take what she is typing into the chat either
+      await generateWithoutPost('continue');
+    };
+    // after the events of the present generation have run their course
+    setTimeout(() => go().catch(error => {
+      logEvent('error', 'Рассказ не дописался', error);
+      globalThis.toastr?.error?.(error.message, 'Закулисье');
+      if (stillThere() && settings.autoAnalyze) enqueueAnalysis(messageIndex);
+    }), 300);
+  }
+
+  /** The note under the last reply of a story. */
+  function openStories(chat = SillyTavern.getContext().chat ?? []) {
+    const messageIndex = chat.length - 1;
+    const note = chat[messageIndex]?.extra?.[STORY_EXTRA];
+    if (!note || note.hidden) return [];
+    const frame = `рамки ${charsLabel(note.min)}–${charsLabel(note.max)}`;
+    const chars = storyChars(chat[messageIndex].mes);
+    const cut = note.full ? `, обрезано с ${charsLabel(storyChars(note.full))}` : '';
+    const out = chars < note.min ? '. Короче нижней границы' : chars > note.max ? '. Длиннее верхней границы' : '';
+    return [{ messageIndex, text: `${charsLabel(chars)} знаков (${frame}${cut})${out}`, canRestore: Boolean(note.full) && chars <= note.max, canContinue: chars < note.min && !isGenerationActive() }];
+  }
+
+  async function onStoryAction(action, messageIndex) {
+    const ctx = SillyTavern.getContext();
+    const message = ctx.chat?.[messageIndex];
+    const note = message?.extra?.[STORY_EXTRA];
+    if (!note) return;
+    if (action === 'restore' && note.full) { writeReply(messageIndex, note.full); delete note.full; if (settings.autoAnalyze) enqueueAnalysis(messageIndex, true); }
+    if (action === 'ok') note.hidden = true;
+    if (action === 'more') {
+      if (isGenerationActive()) return;
+      // by hand: the same frame, even though the cue may have burnt
+      storyStopped = false;
+      storyAsked = { length: { min: note.min, max: note.max }, index: messageIndex };
+      await generateWithoutPost('continue');
+      return;
+    }
+    await ctx.saveChat?.();
+    notify();
+  }
 
   async function applyCuePresence(messageIndex, { add, remove, cast = null, place = null }) {
     const ctx = SillyTavern.getContext();
@@ -4883,6 +6634,8 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     // A new scene with its people chosen: exactly them; otherwise who came and who left.
     const ids = new Set(cast ?? before);
     for (const id of add) if (state.entities[id] && !isDead(state, id)) ids.add(id);
+    // The people of a new frame are chosen among the others: the persona stays with them unless she is sent off.
+    if (cast && state.entities[state.ui?.personaId]) ids.add(state.ui.personaId);
     for (const id of remove) ids.delete(id);
     const payload = { presentIds: [...ids].filter(id => state.entities[id] && !isDead(state, id)) };
     if (place) {
@@ -4948,6 +6701,48 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     };
   }
 
+  const sameName = value => String(value ?? '').trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
+
+  /** The secrets as the drawer shows them: those of the chat, then the secret sections of the encyclopedia; who knows each. */
+  function drawerSecrets() {
+    try {
+      const present = new Set(presentIds(state));
+      const heroes = Object.values(state.entities ?? {}).filter(entity => !isDead(state, entity.id))
+        .sort((left, right) => Number(present.has(right.id)) - Number(present.has(left.id)));
+      const status = on => (on ? 'в сцене есть знающий' : 'в сцене никто не знает');
+      const own = (state.knowledge?.events ?? []).filter(event => event.secret).reverse().map(event => {
+        const people = heroes.map(entity => ({ id: entity.id, name: entity.name, on: Boolean(howKnows(state, entity.id, event)) }));
+        return { kind: 'chat', eventId: event.id, title: String(event.text ?? ''), text: String(event.detail ?? ''), off: Boolean(event.disabled),
+          status: event.disabled ? 'выключен: модель его не получает' : status(people.some(person => person.on && present.has(person.id))), people };
+      });
+      const fromWorld = encyclopedia.status === 'ready' && encyclopedia.data ? secretSectionsOf(encyclopedia.data, encyclopedia.selection(), currentNarratorIds()) : [];
+      return [...own, ...fromWorld.map(({ entry, section }) => {
+        const known = (section.knows ?? []).map(sameName);
+        const people = heroes.map(entity => ({ name: entity.name, on: known.includes(sameName(entity.name)) }));
+        return { kind: 'enc', entryId: entry.id, sectionId: section.id, title: `${entry.name} · ${section.kind === 'essence' ? 'Базовая информация' : section.title || 'Раздел'}`, text: String(section.text ?? ''),
+          status: `энциклопедия · ${known.length ? status(people.some((person, index) => person.on && present.has(heroes[index].id))) : 'никто не отмечен'}`, people };
+      })];
+    } catch (error) { logEvent('warn', 'Секреты для шторки не собраны', error); return []; }
+  }
+
+  /** A tap in «Секреты» of the drawer: who knows, or the secret switched on and off. */
+  async function changeSecretFromDrawer({ op, kind, eventId, entityId, entryId, sectionId, name, on }) {
+    if (kind === 'enc') {
+      await encyclopedia.apply(current => {
+        const entry = current.entries.find(item => item.id === entryId);
+        if (!entry) return current;
+        return updateEntry(current, entryId, { sections: entry.sections.map(section => {
+          if (section.id !== sectionId) return section;
+          const others = (section.knows ?? []).filter(item => sameName(item) !== sameName(name));
+          return { ...section, knows: on ? [...others, name] : others };
+        }) });
+      });
+      refreshPrompt();
+    } else if (op === 'switch') await knowledgeCallbacks.onToggleKnowledge({ kind: 'event', itemId: eventId, disabled: !on });
+    else await knowledgeCallbacks.onSetSecretKnower({ eventId, entityId, knows: on });
+    notify();
+  }
+
   /** Today's calendar events, offered as ready scene events. */
   function eventIdeasForDirector() {
     const calendar = calendarView();
@@ -4957,11 +6752,160 @@ ${card.personality ?? card.data?.personality ?? ''}`;
   }
 
   const reportSecretError = error => globalThis.toastr?.error?.(error?.message ?? String(error), 'Закулисье');
-  const selectionChip = mountSelectionChip({ onCreate: selection => createSecretFlow(selection).catch(reportSecretError) });
+  /** A selected passage → a headcanon, a memory or a tension, checked in a small window first. */
+  async function createRecordFlow(kind, { text }) {
+    if (!settings.enabled) throw new Error('Закулисье выключено.');
+    const chatId = SillyTavern.getContext().getCurrentChatId();
+    const result = await openRecordDialog(SillyTavern.getContext(), {
+      kind, text, presentIds: presentIds(state),
+      roster: Object.values(state.entities).filter(entity => entity.name !== 'Narrator').map(entity => ({ id: entity.id, name: entity.name })),
+    });
+    if (!result || SillyTavern.getContext().getCurrentChatId() !== chatId) return;
+    if (kind === 'headcanon') {
+      const { headcanons, added } = addHeadcanons(state, headcanonKey(result.ids), [result.text], { source: 'manual' });
+      if (!added) { globalThis.toastr?.info?.('Такой хедканон уже записан.', 'Закулисье'); return; }
+      await commitHeadcanons(headcanons);
+    } else {
+      await addCollection(kind, { participantIds: result.ids, text: result.text, intensity: 2 });
+      refreshPrompt();
+    }
+    notify();
+    globalThis.toastr?.success?.({ headcanon: 'Хедканон записан', memory: 'Веха записана в события', tension: 'Напряжение записано' }[kind], 'Закулисье');
+  }
+  const selectionChip = mountSelectionChip({
+    onCreate: selection => createSecretFlow(selection).catch(reportSecretError),
+    onRecord: (kind, selection) => (kind === 'moment'
+      ? keepMoment(selection.messageIndex, selection.text).catch(error => globalThis.toastr?.warning?.(error.message, 'Закулисье'))
+      : createRecordFlow(kind, selection).catch(reportSecretError)),
+  });
+  phoneWindow = mountPhone({
+    getContext: () => SillyTavern.getContext(),
+    enabled: () => settings.enabled,
+    people: phonePeople,
+    contacts: () => phonePeople().filter(person => !person.persona),
+    config: () => ({ format: settings.phone?.format !== false, profileId: settings.phone?.profileId ?? '', every: settings.phone?.every ?? 6 }),
+    setConfig(patch) {
+      settings.phone = { ...settings.phone, ...patch };
+      context.saveSettingsDebounced();
+      refreshPrompt();
+    },
+    profiles: () => listAuxProfiles(SillyTavern.getContext()),
+    time: () => state.world?.clock?.time ?? '',
+    alerts: () => (settings.sendWeather === false ? [] : alertsNow()),
+    request: phoneRequest,
+    generate(request) {
+      const ctx = SillyTavern.getContext();
+      const profileId = settings.phone?.profileId ?? '';
+      // no responseLength: see generateForAssistant
+      if (profileId === 'main') return ctx.generateRaw({ prompt: request, trimNames: false });
+      if (profileId) return auxGenerate(ctx, { mode: 'profile', profileId, maxTokens: 4000 }, request);
+      return routedContext(ctx, settings, 'generation').generateRaw({ prompt: request, trimNames: false });
+    },
+    changed: () => { refreshPrompt(); notify(); },
+    talked: schedulePhoneRead,
+    removed(ids) {
+      const chatId = SillyTavern.getContext().getCurrentChatId();
+      const epoch = chatEpoch;
+      analysisQueue = analysisQueue.then(() => forgetPhone(ids, chatId, epoch)).catch(error => logEvent('error', 'Переписка в телефоне: записанное по удалённому не убралось', error));
+    },
+    isGenerating: () => isGenerationActive(),
+    log: (text, error) => logEvent('warn', text, error),
+    warn: text => globalThis.toastr?.warning?.(text, 'Закулисье'),
+  });
+  askWindow = mountAskWorld({
+    isOn: () => settings.enabled && Boolean(settings.askWorld?.on),
+    secrets: () => Boolean(settings.askWorld?.secrets),
+    setSecrets(on) {
+      settings.askWorld = { ...settings.askWorld, secrets: on };
+      context.saveSettingsDebounced();
+    },
+    perched: () => Boolean(settings.askWorld?.perched),
+    setPerched(on) {
+      settings.askWorld = { ...settings.askWorld, perched: on };
+      context.saveSettingsDebounced();
+    },
+    size: () => settings.askWorld?.size ?? null,
+    setSize(size) {
+      settings.askWorld = { ...settings.askWorld, size };
+      context.saveSettingsDebounced();
+    },
+    home: () => settings.askWorld?.home ?? null,
+    setHome(home) {
+      settings.askWorld = { ...settings.askWorld, home };
+      context.saveSettingsDebounced();
+    },
+    chatBox() {
+      const box = document.getElementById('sheld')?.getBoundingClientRect();
+      return box?.width ? { left: box.left, right: box.right, top: box.top } : null;
+    },
+    chatId: () => SillyTavern.getContext().getCurrentChatId?.() ?? '',
+    lastPost: () => (SillyTavern.getContext().chat?.length ?? 0) - 1,
+    script: () => settings.askWorld?.script !== false,
+    setScript(on) {
+      settings.askWorld = { ...settings.askWorld, script: Boolean(on) };
+      context.saveSettingsDebounced();
+    },
+    openCard(id) { encyclopedia.requestFocus(id); openStudioTab('encyclopedia'); },
+    /** The search by the script alone: no model, no embeddings. */
+    async search({ query, secrets }) {
+      await encyclopedia.load();
+      if (encyclopedia.status !== 'ready') throw new Error('Энциклопедия не открылась: загляни в неё.');
+      if (!SillyTavern.getContext().getCurrentChatId?.()) throw new Error('Сначала открой чат: ищу в мире, включённом в нём.');
+      const sources = askSources(encyclopedia.data, encyclopedia.selection(), { library: locationLibrary.get(), narratorIds: currentNarratorIds(), secrets, typeLabel: type => ENTRY_TYPE_LABELS[type] });
+      if (!sources.worlds.length) throw new Error('В этом чате не включён ни один мир: включи его в энциклопедии.');
+      return searchWorld(sources, query);
+    },
+    async ask({ question, from, to, secrets, history, progress, mode, task, script }) {
+      await encyclopedia.load();
+      if (encyclopedia.status !== 'ready') throw new Error('Энциклопедия не открылась: загляни в неё.');
+      const ctx = SillyTavern.getContext();
+      if (!ctx.getCurrentChatId?.()) throw new Error('Сначала открой чат: отвечаю о мире, включённом в нём.');
+      const posts = postsRange(ctx.chat, from, to);
+      const sources = askSources(encyclopedia.data, encyclopedia.selection(), {
+        library: locationLibrary.get(), narratorIds: currentNarratorIds(), secrets, typeLabel: type => ENTRY_TYPE_LABELS[type],
+      });
+      const sense = normalizeAskSense(settings.askWorld);
+      const embeddings = sense.sense === 'local' ? { ...settings.embeddings, mode: 'local', localModel: sense.senseModel } : settings.embeddings;
+      const bySense = sense.sense !== 'off' && (embeddings?.mode === 'local' || embeddings?.mode === 'api');
+      const persona = personaCardNow()?.name || ctx.name1 || '';
+      const partner = ctx.groupId ? '' : String(ctx.name2 ?? '');
+      const who = [persona ? `Спрашивающий играет за персонажа «${persona}».` : '', partner ? `Чат идёт с «${partner}».` : ''].filter(Boolean).join(' ');
+      // no responseLength: see generateForAssistant
+      const generate = messages => routedContext(SillyTavern.getContext(), settings, 'ask').generateRaw({ prompt: messages, trimNames: false });
+      if (mode === 'help') {
+        const types = Object.entries(ENTRY_GROUPS).flatMap(([group, list]) => list.map(type => ({
+          label: ENTRY_TYPE_LABELS[type], group: ENTRY_GROUP_LABELS[group], when: TYPE_GUIDE[type]?.[0] ?? '', notHere: TYPE_GUIDE[type]?.[1] ?? '',
+          sections: entryTemplateSections(type).map(section => section.title).filter(Boolean),
+        })));
+        const helped = await askHelper({ task, sources, types, question, history, progress, posts: posts?.text ?? '', generate });
+        return { ...helped, posts };
+      }
+      const result = await askWorld({
+        sources, question, history, who, progress, posts: posts?.text ?? '',
+        similar: bySense ? embeddingSimilarity(embeddings, progress) : null,
+        generate, script: Boolean(script),
+      });
+      return { ...result, posts };
+    },
+    assets: new URL('./assets/ask/', import.meta.url).href,
+    log: (text, error) => logEvent('warn', text, error),
+  });
+  const quoteChip = mountQuoteChip();
+  /** The chronicle pane's own hooks (✂ under a message sets its range). */
+  const chronicleHooks = {};
   const messageButtons = mountMessageButtons(index => { runManualCheck(index); }, index => {
     // The «…» menu steals the selection on phones: use the one remembered a moment ago, else start from this post.
     const recent = selectionChip.recent();
     createSecretFlow(recent ? recent : { text: '', messageIndex: index }).catch(reportSecretError);
+  }, index => {
+    const recent = selectionChip.recent();
+    const text = recent?.messageIndex === index ? recent.text : String(globalThis.getSelection?.() ?? '');
+    keepMoment(index, text).catch(error => globalThis.toastr?.warning?.(error.message, 'Закулисье'));
+  }, index => {
+    // ✂ «конец сцены здесь»: the chronicle in the drawer, «по #» on this message
+    if (chronicleState().mode !== 'manual') globalThis.toastr?.info?.('✂ работает, когда хроника в режиме «Вручную» (переключатель в шторке «Хроника»).', 'Закулисье');
+    chronicleHooks.cutAt?.(index);
+    try { extraPaneHooks.show?.('chronicle'); } catch (error) { console.error('[Kulisy] The chronicle pane could not be opened.', error); }
   });
 
   /** The drawer's «Песни»: what plays or is sung in this chat, what the posts bring up, and the library to pick from. */
@@ -4987,8 +6931,9 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       if (!today) return null;
       const clock = clockOf(calendar);
       const quests = questsOf(state);
+      const todayIso = today;
       const next = comingEvents(calendar, today, quests).slice(0, 8).map(({ event, date, inDays }) => ({ when: inDays === 0 ? 'сегодня' : inDays === 1 ? 'завтра' : clock.shortDate(date), title: event.title, kind: event.kind ? EVENT_KINDS[event.kind] ?? '' : '' }));
-      return { today: clock.shortDate(today), month: monthView(calendar, today, { today, quests }), next };
+      return { today: clock.shortDate(today), todayIso, monthOf: iso => monthView(calendar, iso || todayIso, { today: todayIso, quests }), month: monthView(calendar, today, { today, quests }), next };
     } catch (error) {
       logEvent('warn', 'Календарь для шторки не собрался', error);
       return null;
@@ -5032,6 +6977,17 @@ ${card.personality ?? card.data?.personality ?? ''}`;
   }
 
   /** Chips: everyone on stage, plus whoever the last messages mention (likely to come on). */
+  /** Companions of those on stage (core/companions-stage.js), with the addresses of their pictures. */
+  function companionsView(here) {
+    try {
+      if (encyclopedia.status === 'idle') encyclopedia.load().then(() => refreshChatOverlay());
+      if (encyclopedia.status !== 'ready' || !here.size) return [];
+      const present = [...here].flatMap(id => state.entities?.[id] ? [state.entities[id].name, ...(state.entities[id].aliases ?? [])] : []);
+      return companionsOnStage(encyclopedia.data, encyclopedia.selection(), { cards: locationLibrary.get().characters ?? [], present })
+        .map(pet => ({ ...pet, image: pet.image ? imageUrl(pet.image) : '' }));
+    } catch (error) { logEvent('warn', 'Компаньоны для шторки не прочитаны', error); return []; }
+  }
+
   function overlayView() {
     const portraits = (() => { try { return portraitsOf(state); } catch { return {}; } })();
     const enabled = settings.enabled && settings.trackKnowledge !== false;
@@ -5053,13 +7009,19 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     return {
       chatId: String(SillyTavern.getContext().chatId ?? ''),
       setup: (() => { const setup = setupSnapshot(); return { due: setupReminderDue({ enabled: setup.enabled, remind: setup.remind, off: setup.off }, setup.progress), done: setup.progress.done, total: setup.progress.total, steps: setup.steps.map(step => ({ id: step.id, title: step.title, tab: step.tab, required: step.required, done: step.done })), chat: String(SillyTavern.getContext().chatId ?? '') }; })(),
-      chips: settings.enabled && settings.sceneChips !== false,
-      railSide: settings.railSide === 'right' ? 'right' : 'left',
+      chips: settings.enabled,
       castLook: settings.castLook === 'icons' ? 'icons' : 'list',
+      sendHeights: settings.sendHeights !== false,
+      cycle: cycleView(),
+      heights: settings.enabled ? Object.entries(heightsOf(state)).filter(([id]) => state.entities[id] && !isDead(state, id)).map(([id, height]) => ({ id, name: state.entities[id].name, ...height, present: here.has(id), persona: id === personaId, portrait: portraits[id] ?? state.entities[id].avatar ?? '' })) : [],
       drawerHidden: drawerHiddenNow(),
+      companions: settings.enabled ? companionsView(here) : [],
       cast: ids.map(id => ({ id, name: state.entities[id].name, present: here.has(id), persona: id === personaId, silent: silent.get(id) ?? 0, portrait: portraits[id] ?? state.entities[id].avatar ?? '' })),
       director: {
         open: director.open === true,
+        techOpen: director.techOpen === true,
+        hidden: director.hidden === true,
+        techHidden: director.techHidden === true,
         silenceAfter: Math.max(0, Math.round(Number(director.silenceAfter ?? 4)) || 0),
         hotkeys: director.hotkeys !== false,
         canKick: !isGenerationActive(),
@@ -5079,7 +7041,9 @@ ${card.personality ?? card.data?.personality ?? ''}`;
             ],
           };
         })(),
-        cues: direction.cues.map(cue => ({ id: cue.id, kind: cue.kind, entityId: cue.entityId ?? '', label: cueLabel(cue, nameOf), badge: cueBadge(cue), used: cue.used, wait: cue.wait })),
+        cues: direction.cues.map(cue => ({ id: cue.id, kind: cue.kind, entityId: cue.entityId ?? '', label: cueLabel(cue, nameOf), badge: cueBadge(cue), used: cue.used, wait: cue.wait,
+          // what a waiting «Новый кадр» holds: it can go back into the form to be edited
+          ...(['event', 'scene', 'story'].includes(cue.kind) && !cue.used ? { frame: { text: cue.text ?? '', steps: cue.steps ?? [], skip: cue.skip ?? 'none', castIds: cue.castIds ?? [], place: cue.place ?? '', placeId: cue.placeId ?? '', length: cue.length ?? null } } : {}) })),
         // For «🎬 Сцена»: the chat's places and everyone who can be in a scene.
         places: (state.world?.locations ?? []).filter(location => !location.off).map(location => ({ id: location.id, name: location.name })),
         people: Object.values(state.entities).filter(entity => !isDead(state, entity.id))
@@ -5094,15 +7058,19 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       dice: diceView(),
       songs: songsView(),
       calendar: enabled ? calendarGlance() : null,
+      calendarCustom: enabled ? clockOf(calendarOf()).custom : false,
+      datePick: enabled ? datePickView() : null,
       quests: enabled ? questsOf(state).filter(quest => quest.status === 'active').slice(0, 6).map(quest => {
         const step = currentStep(quest);
         const progress = progressOf(quest);
         const pushed = directionState().cues.some(cue => cue.kind === 'quest' && cue.text.startsWith(quest.name));
-        return { id: quest.id, name: quest.name, secret: Boolean(quest.secret), stepId: step?.id ?? '', step: step?.text ?? '', progress: progress.total ? `${progress.done}/${progress.total}` : '', due: dueText(quest, state.world?.clock?.day ?? 0), pushed };
+        return { id: quest.id, name: quest.name, secret: Boolean(quest.secret), stepId: step?.id ?? '', steps: quest.steps.map(item => ({ id: item.id, text: item.text, done: item.done })), progress: progress.total ? `${progress.done}/${progress.total}` : '', due: [startText(quest, state.world?.clock?.day ?? 0), dueText(quest, state.world?.clock?.day ?? 0)].filter(Boolean).join(' · '), pushed };
       }) : [],
       heat: (() => { const found = state.world?.heat; return { value: found?.value ?? 0, label: heatLevel(found?.value ?? 0).label, lock: Boolean(found?.lock), why: found?.why ?? '' }; })(),
       sceneMode: state.world?.clock?.mode ?? 'calm',
-      weather: (() => { const found = currentWeather(); return found ? { kind: found.kind, temp: found.temp, source: found.source, badge: weatherBadge(found), scenario: found.scenario ?? '', manual: Boolean(found.manual), text: found.text ?? '' } : null; })(),
+      dayPart: state.world?.clock?.part ?? '',
+      weather: (() => { const found = currentWeather(); return found ? { kind: found.kind, temp: found.temp, source: found.source, badge: weatherBadge(found), scenario: found.scenario ?? '', manual: Boolean(found.manual), text: found.text ?? '', later: found.later ?? [], ...drawerWeatherDay(), climate: weatherPlace() } : null; })(),
+      weatherAlerts: settings.weatherAlerts !== false,
       // The week ahead for the drawer: [{ day, label, kind, temp, source }], and the story day today (0 = unknown).
       weatherDay: state.world?.clock?.day ?? 0,
       weatherWeek: (() => {
@@ -5131,21 +7099,60 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       secretHints: enabled ? openSecretHints() : [],
       secrets: enabled ? (state.knowledge?.events ?? []).filter(event => event.secret && !event.disabled).length : 0,
       waitingReveals: enabled ? openReveals().length : 0,
+      secretList: enabled ? drawerSecrets() : [],
       slips: settings.enabled && settings.trackWorld !== false ? openSlips() : [],
+      sceneMoves: settings.enabled && settings.trackKnowledge !== false ? openSceneMoves() : [],
+      sceneBusy: sceneReading > 0,
+      ...(settings.enabled ? (() => {
+        const named = line => ({ ...line, name: state.entities[line.entityId]?.name ?? '' });
+        const found = whereabouts();
+        return { positions: found.positions.map(named), offstage: found.offstage.map(named) };
+      })() : {}),
+      diary: settings.enabled ? diaryView() : [],
+      turn: settings.enabled ? turnView() : null,
+      stories: settings.enabled ? openStories() : [],
     };
   }
 
   /** Open a page of the Studio: its own window when windows are separate, else the one panel. */
   function openStudioTab(tab) {
-    return tab && settings.studioMulti === true && tab !== 'personas' ? pressWindowButton(windowOf(tab).id, tab, { toggle: false }) : tab ? studio.show(tab) : studio.open();
+    if (tab === 'help' && controller?.personaBridge?.helpWindow) { controller.personaBridge.helpWindow.open(); return; }
+    return tab && floatMode() && tab !== 'personas' ? pressWindowButton(windowOf(tab).id, tab, { toggle: false }) : tab ? studio.show(tab) : studio.open();
   }
 
   const LEAK_ACTIONS = { swipe: 'onLeakSwipe', knows: 'onLeakKnows', dismiss: 'onLeakDismiss' };
   const chatOverlay = mountChatOverlay({
     onStage: payload => Promise.resolve(worldCallbacks.onSetStage(payload)).then(() => diceResend()).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onDiceRelease: ({ group, option }) => diceRelease(group, option),
+    onCycle: async op => {
+      try {
+        if (!cyclePersona(state)) return;
+        const result = applyCycle(state.ui?.cycle, op, { today: state.world?.clock?.day ?? 0 });
+        const next = structuredClone(state);
+        next.ui ??= {};
+        next.ui.cycle = result.cycle;
+        await commit(next, true);
+        refreshPrompt();
+        if (result.message) globalThis.toastr?.info?.(result.message, 'Женский календарь');
+      } catch (error) { globalThis.toastr?.error?.(error?.message || String(error), 'Закулисье'); }
+    },
+    onHeight: async ({ entityId, cm, send } = {}) => {
+      try {
+        if (send !== undefined) { settings.sendHeights = send; context.saveSettingsDebounced(); refreshPrompt(); return; }
+        if (!state.entities[entityId]) return;
+        const value = cleanHeight(cm);
+        if (String(cm ?? '').trim() && !value) { globalThis.toastr?.warning?.('Рост пишется числом в сантиметрах, от 20 до 1000.', 'Закулисье'); return; }
+        const next = structuredClone(state);
+        next.ui ??= {};
+        next.ui.heights = { ...(next.ui.heights ?? {}) };
+        if (value) next.ui.heights[entityId] = value; else delete next.ui.heights[entityId];
+        await commit(next, true);
+        refreshPrompt();
+      } catch (error) { globalThis.toastr?.error?.(error?.message || String(error), 'Закулисье'); }
+    },
     onHeat: payload => Promise.resolve(worldCallbacks.onSetHeat(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onCalendarSave: event => calendarCallbacks.onCalendarSaveEvent({ event }),
+    onCalendarToday: ({ date }) => Promise.resolve(calendarCallbacks.onCalendarSetToday({ date })).then(() => { refreshPrompt(); refreshChatOverlay(); }),
     onCalendarRemove: ({ id }) => calendarCallbacks.onCalendarRemoveEvent({ id }),
     onQuestStep: payload => Promise.resolve(worldCallbacks.onQuestStep(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onSong: payload => Promise.resolve(songsCallbacks.onSongChat(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
@@ -5163,10 +7170,18 @@ ${card.personality ?? card.data?.personality ?? ''}`;
      * The drawer's weather. `from` (0 = today) and `days` say for which days; one day from today is the plain «set the weather now» (and may be held),
      * more is painted on the plan like in the calendar window. { clear: true } hands the days back to the forecast.
      */
-    onWeather: ({ kind, temp, text = '', lock, clear, from = 0, days = 1 }) => {
+    onWeather: ({ kind, temp, text = '', lock, clear, from = 0, days = 1, random, alerts }) => {
+      if (alerts !== undefined) {
+        settings.weatherAlerts = Boolean(alerts);
+        context.saveSettingsDebounced();
+        refreshPrompt();
+        refreshChatOverlay();
+        return Promise.resolve();
+      }
       const today = state.world?.clock?.day ?? 0;
       const range = today > 0 && (from > 0 || days > 1);
       return Promise.resolve().then(() => {
+        if (random) return weatherCallbacks.onWeatherRandom({ startDay: today ? today + from : 0, days });
         if (clear) return range ? weatherCallbacks.onWeatherClear({ startDay: today + from, days }) : worldCallbacks.onSetWeather({ clear: true });
         if (range) return weatherCallbacks.onWeatherPaint({ startDay: today + from, days, kind, temp: temp ?? '', text });
         return worldCallbacks.onSetWeather({ kind, temp: temp ?? '', text, lock });
@@ -5178,6 +7193,8 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onLeak: (action, payload) => knowledgeCallbacks[LEAK_ACTIONS[action]]?.(payload)
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    onSceneMove: (action, payload) => knowledgeCallbacks.onSceneMove({ action, ...payload })
+      .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onReveal: (action, payload) => knowledgeCallbacks[action === 'confirm' ? 'onRevealConfirm' : 'onRevealDismiss'](payload)
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onMediaOffer: (action, { id }) => {
@@ -5187,6 +7204,14 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onDeath: (action, payload) => knowledgeCallbacks[action === 'confirm' ? 'onDeathConfirm' : 'onDeathDismiss'](payload)
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    // the guess about a trip from the last post: «Принять» sets out or ends the trip, «Нет» is remembered in the chat
+    onJourney: (action, { key }) => {
+      const hint = encyclopedia.journeyHint();
+      if (!hint || hint.key !== key) { notify(); return; }
+      Promise.resolve(action === 'accept' ? encyclopedia.acceptJourney(hint) : encyclopedia.dismissJourney(hint))
+        .then(() => { refreshPromptSoon(); notify(); })
+        .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье'));
+    },
     onSecretHint: (action, payload) => Promise.resolve()
       .then(() => (action === 'open' ? createSecretFlow({ messageIndex: payload.messageIndex, eventId: payload.eventId }) : forgetSecretHint(payload.messageIndex, payload.eventId).then(notify)))
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
@@ -5197,9 +7222,8 @@ ${card.personality ?? card.data?.personality ?? ''}`;
         .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье'));
     },
     onOpenStudio: tab => openStudioTab(tab),
-    onOpenPersonas: avatar => controller?.personaBridge?.personaWindow?.open?.(avatar),
-    /** The weather sounds (src/pud/ui/weather-sound.js) live in the «Календарь и погода» window; null while that module is off. */
-    onSoundPanel: () => controller?.personaBridge?.soundPanel ?? null,
+    onOpenPersonas: avatar => controller?.personaBridge?.openPersona?.(avatar),
+    onNativePersonas: () => controller?.personaBridge?.personaWindow?.native?.(),
     onSetupOff: () => setupCallbacks.onSetupOff({ off: true }).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onCue: async cue => {
       try {
@@ -5315,21 +7339,44 @@ ${card.personality ?? card.data?.personality ?? ''}`;
         return false;
       }
     },
-    onKickNow: () => {
+    onStory: (action, { messageIndex }) => onStoryAction(action, messageIndex)
+      .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    onUndoChange: payload => undoChange(payload)
+      .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    onFork: wishes => suggestForks(wishes),
+    onWish: payload => swipeWithWish(payload)
+      .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    onIdea: (action, { messageIndex }) => onIdeaAction(action, messageIndex)
+      .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    onKickNow: ({ silent = false } = {}) => {
       if (isGenerationActive()) { globalThis.toastr?.info?.('Сейчас идёт генерация — пинок уйдёт со следующей.', 'Закулисье'); return; }
+      if (silent) { generateWithoutPost(); return; }
       // Exactly like the send button: her text goes too, an empty field means a reply without a post.
       const send = document.getElementById('send_but');
       if (send) send.click();
       else Promise.resolve(SillyTavern.getContext().generate?.('normal')).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье'));
+    },
+    onCompanion: entryId => {
+      encyclopedia.requestFocus(entryId);
+      openStudioTab('encyclopedia');
+      notify();
     },
     onCastLook: look => {
       settings.castLook = look === 'icons' ? 'icons' : 'list';
       context.saveSettingsDebounced();
       refreshChatOverlay();
     },
-    onToggleOpen: open => {
+    onRoll: (side, rolled) => {
       settings.director ??= {};
-      settings.director.open = Boolean(open);
+      settings.director[side === 'tech' ? 'techHidden' : 'hidden'] = Boolean(rolled);
+      context.saveSettingsDebounced();
+      refreshChatOverlay();
+    },
+    onSecret: payload => changeSecretFromDrawer(payload)
+      .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    onToggleOpen: (open, side) => {
+      settings.director ??= {};
+      settings.director[side === 'tech' ? 'techOpen' : 'open'] = Boolean(open);
       context.saveSettingsDebounced();
       refreshChatOverlay();
     },
@@ -5342,6 +7389,96 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     },
     describe: describeForDirector,
     eventIdeas: eventIdeasForDirector,
+  });
+  // «Путь» of the drawer: where the heroes are on their trip, marked with a tap.
+  // «Локации» of the drawer: where the scene is and where the heroes go, marked by hand.
+  const stopPlacesPane = registerPlacesPane({
+    panes: extraPanes,
+    rerender: () => { try { extraPaneHooks.rerender?.(); } catch { /* the drawer is not drawn yet */ } },
+    encyclopedia,
+    narratorIds: currentNarratorIds,
+    onMark: markPlaceFromDrawer,
+    notify: (text, danger) => { try { (danger ? globalThis.toastr?.error : globalThis.toastr?.success)?.(text, 'Закулисье'); } catch { /* no toasts */ } },
+  });
+  const stopJourneyPane = registerJourneyPane({
+    panes: extraPanes,
+    rerender: () => { try { extraPaneHooks.rerender?.(); } catch { /* the drawer is not drawn yet */ } },
+    encyclopedia,
+    notify: (text, danger) => { try { (danger ? globalThis.toastr?.error : globalThis.toastr?.success)?.(text, 'Закулисье'); } catch { /* no toasts */ } },
+  });
+  const stopLedgerPanes = registerLedgerPanes({
+    panes: extraPanes,
+    sections: threadsSection,
+    rerender: () => { try { extraPaneHooks.rerender?.(); } catch { /* the drawer is not drawn yet */ } },
+    view: ledgerView,
+    act: ledgerAct,
+    notify: (text, danger) => { try { (danger ? globalThis.toastr?.error : globalThis.toastr?.success)?.(text, 'Закулисье'); } catch { /* no toasts */ } },
+  });
+  // «Хроника» (right drawer) and «Записи» (left): the summaries and the memories, tensions and headcanons, with the same actions as the windows.
+  const drawerNotify = (text, danger) => { try { (danger ? globalThis.toastr?.error : globalThis.toastr?.success)?.(text, 'Закулисье'); } catch { /* no toasts */ } };
+  const drawerRerender = () => { try { extraPaneHooks.rerender?.(); } catch { /* the drawer is not drawn yet */ } };
+  const stopChroniclePane = registerChroniclePane({
+    panes: extraPanes,
+    rerender: drawerRerender,
+    get: () => callbacks.onChronicleGet({}),
+    call: (op, payload) => callbacks[op](payload),
+    chatKey: () => SillyTavern.getContext().getCurrentChatId?.() ?? '',
+    nextText: nextSceneText,
+    openSettings: () => { try { studio?.openSettings('chronicle'); } catch (error) { console.error('[Kulisy] Could not open the settings of the chronicle.', error); } },
+    notify: drawerNotify,
+    hooks: chronicleHooks,
+  });
+  const stopRecordsPane = registerRecordsPane({
+    panes: extraPanes,
+    rerender: drawerRerender,
+    view: () => ({
+      enabled: Boolean(settings.enabled),
+      people: Object.values(state.entities ?? {}).map(entity => ({ id: entity.id, name: entity.name })),
+      memories: collectRecords(state, 'memories'),
+      tensions: collectRecords(state, 'tensions'),
+      headcanons: Object.entries(state.ui?.headcanons ?? {}).map(([key, entry]) => ({ key, ids: key.split('|'), items: entry?.items ?? [] })),
+    }),
+    call: (op, payload) => callbacks[op](payload),
+    chatKey: () => SillyTavern.getContext().getCurrentChatId?.() ?? '',
+    openStudio: tab => openStudioTab(tab),
+    notify: drawerNotify,
+  });
+  // Tags (shared/tag-hub.js): how each kind of card is read and written.
+  const shelfTags = (list, update, group) => ({
+    group,
+    cards: () => locationLibrary.get()[list] ?? [],
+    write: changes => { locationLibrary.set(changes.reduce((library, change) => update(library, change.id, { tags: change.tags }), locationLibrary.get())); notify(); },
+  });
+  const wardrobeTagged = (list, update, group) => ({
+    group,
+    cards: () => wardrobeStore.get()[list] ?? [],
+    write: changes => { wardrobeStore.set(changes.reduce((wardrobe, change) => update(wardrobe, change.id, { tags: change.tags }), wardrobeStore.get())); notify(); },
+  });
+  configureTags({
+    entry: {
+      group: entry => entry.type,
+      cards: () => {
+        if (encyclopedia.status === 'idle') encyclopedia.load();
+        return encyclopedia.data?.entries ?? [];
+      },
+      write: changes => { encyclopedia.apply(data => changes.reduce((next, change) => updateEntry(next, change.id, { tags: change.tags }), data)); notify(); },
+    },
+    character: shelfTags('characters', updateLibraryCharacter, card => (card.persona ? 'persona' : 'character')),
+    location: shelfTags('locations', updateLocation),
+    item: shelfTags('items', updateLibraryItem),
+    wardrobe: wardrobeTagged('cards', updateCard, card => card.category),
+    look: wardrobeTagged('looks', updateLook),
+    song: {
+      cards: () => normalizeSongs(settings.songLibrary).songs,
+      write: changes => saveSongs(library => changes.reduce((next, change) => updateSong(next, change.id, { tags: change.tags }), library)),
+    },
+    media: {
+      cards: () => normalizeMedia(settings.mediaLibrary).items,
+      write: changes => saveMedia(library => changes.reduce((next, change) => updateMediaItem(next, change.id, { tags: change.tags }), library)),
+    },
+  }, {
+    read: () => settings.tagLists ?? {},
+    write: next => { settings.tagLists = next; context.saveSettingsDebounced(); },
   });
   // The clothes' room of the drawer: two tabs of the rail (the persona's and the heroes'), the same wardrobe and wearing as the page «Мир → Гардероб».
   const stopWardrobeRooms = registerWardrobeRooms({
@@ -5378,17 +7515,23 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       const looks = wardrobeStore.get().looks.filter(look => lookIds.includes(look.id));
       return { hasCard: Boolean(card), cardIds: [...new Set([...(card?.closet?.cardIds ?? []), ...looks.flatMap(look => look.cardIds)])], lookIds };
     },
+    fixedOf: id => fixedNow()[id] ?? [],
     wear: payload => wardrobeCallbacks.onWear(payload),
     takeOff: payload => wardrobeCallbacks.onTakeOff(payload),
     notify: (text, isError = false) => (isError ? globalThis.toastr?.error?.(text, 'Закулисье') : globalThis.toastr?.success?.(text, 'Закулисье')),
   });
+  // a closet saved in a card shows in the drawer at once
+  libraryListeners.add(() => queueMicrotask(() => { try { extraPaneHooks.rerender?.(); } catch { /* the drawer is not drawn yet */ } }));
   // Several changes follow one reply (the analysis, the chronicle, the redraw of the messages): the strip is built once for the burst.
   let overlayTimer = 0;
   refreshChatOverlay = () => {
     if (overlayTimer) return;
     overlayTimer = setTimeout(() => {
       overlayTimer = 0;
-      try { chatOverlay.render(overlayView()); } catch (error) { console.error('[Kulisy] Chat overlay redraw failed.', error); }
+      try {
+        const view = timed('шторка: сбор данных', overlayView, 100);
+        timed('шторка: отрисовка', () => chatOverlay.render(view), 100);
+      } catch (error) { console.error('[Kulisy] Chat overlay redraw failed.', error); }
     }, 60);
   };
   for (const type of [events.CHARACTER_MESSAGE_RENDERED, events.MORE_MESSAGES_LOADED, events.CHAT_CHANGED, events.MESSAGE_SWIPED, events.MESSAGE_UPDATED, events.MESSAGE_DELETED]) {
@@ -5400,43 +7543,91 @@ ${card.personality ?? card.data?.personality ?? ''}`;
   }
 
   mountShell();
+  // persona faces of the chat follow the cards: a card or the persona may have changed
+  for (const type of [events.CHAT_CHANGED, events.PERSONA_CHANGED, events.SETTINGS_UPDATED]) {
+    if (type) listen(type, refreshPictures);
+  }
+  const stopLongTasks = watchLongTasks();
+  try { watchSpaces(globalThis.document?.getElementById?.('chat')); }
+  catch (error) { logEvent('warn', 'Пробелы в чате не подправляются', error); }
+  // a persona removed in the tavern: its card and the rest go too, after a question
+  listen(events.PERSONA_DELETED, data => {
+    const avatar = data?.avatarId;
+    if (!avatar || !settings.enabled || cardWipe.isLeaving(avatar)) return;
+    const ids = (locationLibrary.get().characters ?? []).filter(card => card.persona && card.avatar === avatar).map(card => card.id);
+    // after the tavern closes its own question
+    if (ids.length) setTimeout(() => { Promise.resolve(libraryCallbacks.onWorldCardsRemove({ cardIds: ids, tavernGone: true })).then(notify).catch(error => logEvent('warn', 'Карточка удалённой персоны не стёрлась', error)); }, 300);
+  });
+  let adoptTimer = 0;
+  // a little later: the one who made the persona may be tying a card to it right now
+  listen(events.PERSONA_CREATED, () => { clearTimeout(adoptTimer); adoptTimer = setTimeout(adoptTavernPersonas, 5000); adoptTimer?.unref?.(); });
+  const firstLook = setTimeout(() => { adoptTavernPersonas(); lookAtArchive(); }, 20000);
+  firstLook?.unref?.();
+  const archiveTimer = setInterval(lookAtArchive, 10 * 60000);
+  archiveTimer?.unref?.();
+  listeners.push(() => { clearTimeout(adoptTimer); clearTimeout(firstLook); clearInterval(archiveTimer); });
   // One button per window of the top bar; pressing the open one closes it, another one switches the window.
-  // Several windows at once (settings.studioMulti): docked panels, the first on the right, the second on the left; a third replaces the older one.
-  const panels = [];
-  const makePanel = slot => {
-    const panel = createRelationshipStudio({
-      store, callbacks, open: false, directionPresets, side: slot === 0 ? 'right' : 'left', dockShare: 2,
-      layout: { mode: 'dock', tab: studio.scopeId() === 'scene' ? 'scene' : 'overview', width: 520 },
-      onLayoutChange() {},
-      onOpenPersonas: avatar => controller?.personaBridge?.personaWindow?.open?.(avatar),
+  // Each window of the top bar is a floating window of its own (the default on a computer): opening another one does not close this one,
+  // every window keeps its own place, size and page. They are made when first asked for.
+  const floats = new Map();
+  const phoneNow = () => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
+  function floatMode() {
+    return !phoneNow();
+  }
+  const makeFloat = windowId => {
+    const shown = [...floats.values()].length;
+    const saved = settings.studioWins?.[windowId];
+    const win = saved && typeof saved === 'object' ? saved : { left: 70 + shown * 34, top: 60 + shown * 30, width: 1180, height: 760 };
+    const float = createRelationshipStudio({
+      store, callbacks, open: false, encyclopedia, help: helpStore, directionPresets,
+      layout: { tab: WINDOWS.find(item => item.id === windowId)?.tabs?.[0] ?? 'overview', win },
+      onLayoutChange(value) {
+        // only the place and the size are remembered, per window; the last page of the main window are not touched
+        const next = normalizeLayout(value);
+        if (!next.win) return;
+        const old = settings.studioWins?.[windowId];
+        if (old && ['left', 'top', 'width', 'height'].every(key => old[key] === next.win[key])) return;
+        settings.studioWins = { ...(settings.studioWins ?? {}), [windowId]: next.win };
+        context.saveSettingsDebounced();
+      },
+      onMoved: (page, extra) => (controller?.personaBridge?.openSettingsPage ? controller.personaBridge.openSettingsPage(page, extra) : false),
+      onOpenTab: tab => openStudioTab(tab),
+      onOpenPersonas: avatar => controller?.personaBridge?.openPersona?.(avatar),
+    onNativePersonas: () => controller?.personaBridge?.personaWindow?.native?.(),
     });
-    for (const type of ['open', 'close', 'scope']) panel.element.addEventListener(`kulisy-studio:${type}`, () => syncTopBar());
-    return { studio: panel, openedAt: 0 };
+    for (const type of ['open', 'close', 'scope']) float.element.addEventListener(`kulisy-studio:${type}`, () => syncTopBar());
+    return float;
   };
-  let openCounter = 0;
-  const openPanels = () => panels.filter(item => item.studio.isOpen());
-  function closePanels() { for (const item of panels) item.studio.close(); syncTopBar(); }
-  /** A press on a button of the top bar. One window at a time, or (studioMulti) a panel beside the chat. */
+  const openFloats = () => [...floats.values()].filter(item => item.isOpen());
+  function closeFloats() { for (const item of floats.values()) item.close(); }
+  /** A press on a button of the top bar: a floating window of its own on a computer, one window at a time on a phone. */
   function pressWindowButton(windowId, tabId = '', { toggle = true } = {}) {
-    const phone = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
-    if (settings.studioMulti !== true || phone) {
-      closePanels();
-      if (toggle && studio.isOpen() && studio.scopeId() === windowId) studio.close(); else studio.showWindow(windowId, tabId);
+    // «Справочник» is a window of its own that stays open beside the others
+    const helpWindow = windowId === 'help' ? controller?.personaBridge?.helpWindow : null;
+    if (helpWindow) { if (toggle) helpWindow.toggle(); else helpWindow.open(); return; }
+    if (floatMode()) {
+      const showing = [studio, ...floats.values()].find(item => item.isOpen() && item.scopeId() === windowId);
+      if (showing) { if (toggle) showing.close(); else showing.showWindow(windowId, tabId); return; }
+      if (!floats.has(windowId)) floats.set(windowId, makeFloat(windowId));
+      floats.get(windowId).showWindow(windowId, tabId);
       return;
     }
-    if (studio.isOpen()) studio.close();
-    const showing = openPanels().find(item => item.studio.scopeId() === windowId);
-    if (showing) { if (toggle) showing.studio.close(); else showing.studio.showWindow(windowId, tabId); return; }
-    while (panels.length < 2) panels.push(makePanel(panels.length));
-    // A free slot first (right, then left); both busy: the one that was opened earlier gives way.
-    const target = panels.find(item => !item.studio.isOpen()) ?? [...panels].sort((a, b) => a.openedAt - b.openedAt)[0];
-    target.openedAt = ++openCounter;
-    target.studio.setPlace({ share: 2 });
-    target.studio.showWindow(windowId, tabId);
+    closeFloats();
+    if (toggle && studio.isOpen() && studio.scopeId() === windowId) studio.close(); else studio.showWindow(windowId, tabId);
   }
   const topBar = mountWindowButtons(WINDOWS, { onOpen: windowId => pressWindowButton(windowId) });
-  // The Studio can also open from the widget or the extensions menu: keep the icons in step.
-  const syncTopBar = () => topBar.setOpen([...(studio.isOpen() ? [studio.scopeId()] : []), ...openPanels().map(item => item.studio.scopeId())]);
+  applyBarSide(settings.barSide);
+  // The pinned sections of the encyclopedia stand among the buttons: each opens its section in the world of the open chat.
+  function syncPins() {
+    topBar.setPins(pinButtons(encyclopedia.pins()), pin => {
+      encyclopedia.requestPlace(pin);
+      pressWindowButton('encyclopedia', 'encyclopedia', { toggle: false });
+      encyclopedia.refresh(); // the window was open already
+    });
+  }
+  syncPins();
+  // The Studio can also open from the extensions menu: keep the icons in step.
+  const syncTopBar = () => topBar.setOpen([...(studio.isOpen() ? [studio.scopeId()] : []), ...openFloats().map(item => item.scopeId()), ...(controller?.personaBridge?.helpWindow?.isOpen ? ['help'] : [])]);
   studio.element.addEventListener('kulisy-studio:scope', syncTopBar);
   studio.element.addEventListener('kulisy-studio:open', syncTopBar);
   studio.element.addEventListener('kulisy-studio:close', syncTopBar);
@@ -5445,11 +7636,6 @@ ${card.personality ?? card.data?.personality ?? ''}`;
   tidyAliasesOnce();
   refreshPrompt();
   notify();
-  // The docked panel was open before the reload (F5 / Ctrl+F5): open it again.
-  try {
-    const phone = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
-    if (reopenOnLoad(settings.studio, phone)) studio.open();
-  } catch (error) { console.error('[Kulisy] Could not reopen the docked panel.', error); }
 
   controller = {
     open: () => studio.open(),
@@ -5457,20 +7643,31 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     getState: () => structuredClone(state),
     destroy() {
       listeners.splice(0).forEach(remove => remove());
+      window.removeEventListener('pagehide', flushEncyclopedia);
+      flushEncyclopedia();
       stopConsoleWatch();
       messageButtons.unmount();
+      quoteChip.unmount();
+      phoneWindow.unmount();
+      askWindow?.unmount();
+      clearTimeout(phoneReadTimer);
       selectionChip.unmount();
+      shortageBanner.unmount();
+      autoHint.unmount();
       clearTimeout(overlayTimer);
       stopWardrobeRooms();
+      stopPlacesPane();
+      stopPictureFit?.(); stopLedgerPanes?.(); stopChroniclePane?.(); stopRecordsPane?.(); stopJourneyPane();
       chatOverlay.unmount();
       unmountShell();
       topBar.unmount();
-      for (const item of panels) item.studio.destroy();
+      applyBarSide('top');
+      stopLongTasks();
+      for (const item of floats.values()) item.destroy();
       studio.destroy();
       mediaDock.destroy();
       mediaSection.render = null;
       mediaSection.suggest = null;
-      widget.destroy();
       clearRelationshipPrompt(SillyTavern.getContext());
       delete globalThis.kulisyInterceptor;
       delete globalThis.Kulisy;
@@ -5492,12 +7689,6 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     // страницы шторки от Закулисья («Повторы», «Нити», «Эмоции», «График»)
     panes: extraPanes,
     paneHooks: extraPaneHooks,
-    /** The books the Kulisy itself reads (analysis, secrets, heroes): the window «Лорбуки чата» of the paw switches them next to the tavern's ones. */
-    lore: {
-      linked: () => [...(state.ui?.linkedLorebooks ?? [])],
-      link: name => callbacks.onLinkLorebook({ name }),
-      unlink: name => callbacks.onUnlinkLorebook({ name }),
-    },
     cardIdFor: avatar => (locationLibrary.get().characters ?? []).find(card => card.persona && card.avatar === avatar)?.id ?? '',
     /** The persona window asks to be told when the library changes. Returns the way to stop. */
     subscribe(listener) { libraryListeners.add(listener); return () => libraryListeners.delete(listener); },
@@ -5513,6 +7704,23 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       await personaApi.setImage(avatar, await fileToDataUrl(new File([blob], 'persona', { type: blob.type || 'image/png' })));
       notify();
     },
+    worldPersonas: () => worldPersonas(),
+    openEncyclopedia: () => openStudioTab('encyclopedia'),
+    /** The personas of the encyclopedia, in the world of the open chat (as the pinned button of the top bar does). */
+    openWorldPersonas() {
+      encyclopedia.requestPlace({ group: 'cards', type: 'personas' });
+      pressWindowButton('encyclopedia', 'encyclopedia', { toggle: false });
+      encyclopedia.refresh(); // the window was open already
+    },
+    /** The card of that persona in the encyclopedia (made if she has none); without an avatar, the personas of the world. */
+    openPersona(avatar) {
+      const name = avatar ? SillyTavern.getContext().powerUserSettings?.personas?.[avatar] : '';
+      const cardId = avatar ? (this.cardIdFor(avatar) || (name ? this.ensureCard({ avatar, name }) : '')) : '';
+      if (!cardId) { this.openWorldPersonas(); return; }
+      encyclopedia.requestPlace({ group: 'cards', type: 'personas', cardId });
+      pressWindowButton('encyclopedia', 'encyclopedia', { toggle: false });
+      encyclopedia.refresh();
+    },
     ensureCard({ avatar, name }) {
       const have = (locationLibrary.get().characters ?? []).find(card => card.persona && card.avatar === avatar);
       if (have) return have.id;
@@ -5521,8 +7729,10 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       notify();
       return added.character.id;
     },
-    /** The persona window puts its opener here (src/pud/ui/personas.js). */
-    personaWindow: { open: null },
+    /** src/pud/ui/personas.js puts here the opener of the tavern's own panel of personas. */
+    personaWindow: { native: null },
+    /** The help window (src/pud/ui/help-window.js) puts itself here; it tells the top bar when it opens or closes. */
+    onHelpToggle: () => syncTopBar(),
     /** The assistant: the messenger and its settings (src/pud/ui/messenger.js, assistants.js) talk to Kulisy only through this. */
     assistant: {
       view: () => assistantView(),
@@ -5534,7 +7744,7 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       clear: () => callbacks.onGmClear(),
       saveSettings: patch => callbacks.onGmSettings(patch),
     },
-    /** What the mood, sound and graph modules read (src/pud/ui/mood.js, weather-sound.js, relgraph.js): the scene as plain numbers and names. */
+    /** What the theme and graph modules read (src/pud/ui/mood-theme.js, relgraph.js): the scene as plain numbers and names. */
     scene: {
       read() {
         const weather = currentWeather();
@@ -5549,6 +7759,9 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       },
       subscribe(listener) { sceneListeners.add(listener); return () => sceneListeners.delete(listener); },
       lines: () => relationLines(state),
+      /** The lines the drawer's pair overview does not show (this chat); the same list as the eye in «Обзор пар». */
+      hidden: () => [...(state.ui?.hiddenRelationshipIds ?? [])],
+      setHidden: (lineId, hide) => callbacks.onToggleLineHidden({ relationshipId: lineId, hidden: Boolean(hide) }),
       scales: () => scaleList(state).map(item => ({ ...item, icon: studioIcon(STUDIO_ICON_NAMES.includes(`m-${item.id}`) ? `m-${item.id}` : 'letter').outerHTML })),
       series: (lineId, scaleId) => scaleSeries(state, lineId, scaleId),
       overview: (scaleIds, window) => relationOverview(state, scaleIds, window),
@@ -5560,7 +7773,20 @@ ${card.personality ?? card.data?.personality ?? ''}`;
     whoDoes: purpose => whoDoesPurpose(purpose),
     /** One page of the Studio (a settings section, the history...) inside the settings window of the tavern; drawn only while `isVisible()`. */
     createPage: (container, spec, isVisible) => createRelationshipStudio({
-      store, callbacks, open: false, container, embedPage: spec, isVisible, directionPresets, layout: settings.studio,
+      store, callbacks, open: false, container, embedPage: spec, isVisible, directionPresets, layout: settings.studio, help: helpStore, encyclopedia,
+      // the links of the help lead to the pages of the extension and to the settings window
+      onOpenTab: tab => openStudioTab(tab),
+      onOpenWindow: windowId => pressWindowButton(windowId, '', { toggle: false }),
+      // a button of the top bar that opens a window of its own (Персоны, Расширения): pressed only if its window is not open yet
+      onOpenButton: buttonId => {
+        // «Персоны» have no window of their own: they are in the encyclopedia
+        if (buttonId === 'pud-persona-button') { controller.personaBridge.openWorldPersonas(); return true; }
+        const icon = document.getElementById(buttonId)?.firstElementChild;
+        if (!icon) return false;
+        if (!icon.classList.contains('pud-open')) icon.click();
+        return true;
+      },
+      onMoved: (page, extra) => (controller?.personaBridge?.openSettingsPage ? controller.personaBridge.openSettingsPage(page, extra) : false),
     }),
     createEditor: (container, { onGear } = {}) => createRelationshipStudio({
       store, callbacks, open: false, container, embedCard: true, onGear, directionPresets, layout: settings.studio,
@@ -5568,16 +7794,57 @@ ${card.personality ?? card.data?.personality ?? ''}`;
       onCloset: () => { try { openStudioTab('wardrobe'); } catch (error) { console.error('[Kulisy] The closet window did not open.', error); } },
     }),
   };
+  /**
+   * «Продолжить»: a reply that stops mid-sentence loses that sentence in the request (the prompt's copy only: SillyTavern
+   * glues the answer to that copy), so the model goes on from a finished one and no word is torn in two.
+   */
+  function prepareContinue(chat, type) {
+    continueSeam = null;
+    if (!settings.enabled || type !== 'continue') return;
+    try {
+      const last = chat?.at?.(-1);
+      if (!last || last.is_user || typeof last.mes !== 'string') return;
+      const clean = cleanContinueEnd(last.mes);
+      if (clean) {
+        last.mes = clean.text;
+        consoleLog.add('event', `Продолжить: недописанный хвост «${clean.cut.slice(0, 60)}» модель напишет заново`);
+      }
+      continueSeam = { tail: seamTail(last.mes) };
+    } catch (error) { console.error('[Kulisy] The continuation was not prepared.', error); }
+  }
+
+  /** Whether the coming reply is a story with its own frame of length (a continuation counts what is written). */
+  function prepareStory(type) {
+    storyTurn = null;
+    const asked = storyAsked;
+    storyAsked = null;
+    if (!settings.enabled || type === 'impersonate') return;
+    if (type !== 'continue') storyStopped = false;
+    const cue = activeCues(directionState()).find(item => item.kind === 'story' && item.length);
+    const chat = SillyTavern.getContext().chat ?? [];
+    const written = type === 'continue' ? chat.at(-1) : null;
+    const note = written?.extra?.[STORY_EXTRA];
+    // a continuation belongs to a story only when the reply it continues is one
+    const length = asked && asked.index === chat.length - 1 ? asked.length : type === 'continue' ? (note ? { min: note.min, max: note.max } : null) : cue?.length;
+    if (!length) return;
+    storyTurn = { length, continued: type === 'continue', have: written ? storyChars(written.mes) : null };
+  }
+
   // manifest.json → generate_interceptor: runs before SillyTavern assembles the prompt,
   // so headcanons are picked for the scene that is about to be written.
   globalThis.kulisyInterceptor = async (chat, contextSize, abort, type) => {
     if (type === 'quiet' || !controller) return;
+    // «Без моего поста»: what she had typed goes back into the field.
+    giveDraftBack();
     // Stage cues: a new turn burns the last one's and puts the armed ones in force.
     try {
       const started = startGeneration(directionState(), type, { replyCount: replyCountOf(SillyTavern.getContext().chat), globalPins: normalizeNoteLibrary(settings.narratorPins), nowAbs: planClockNow() });
       if (started.changed) await saveDirection(started.direction);
       if (started.firedPlans?.length) globalThis.toastr?.info?.(`🗓 Пришло время запланированного: ${started.firedPlans.map(plan => plan.text || 'событие на выбор рассказчика').join('; ').slice(0, 160)}`, 'Закулисье');
     } catch (error) { console.error('[Kulisy] Stage cues were not updated.', error); }
+    prepareStory(type);
+    prepareContinue(chat, type);
+    redoingLast = type === 'swipe' || type === 'regenerate';
     await prepareHeadcanons(chat);
     refreshPrompt();
     recordSent(type);

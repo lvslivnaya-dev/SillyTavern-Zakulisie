@@ -37,7 +37,7 @@ test('the assistant: the talk stays away from the game chat; a proposal waits fo
     const gm = controller.personaBridge.assistant;
     const seenViews = [];
     const stop = gm.subscribe(view => seenViews.push(view));
-    assert.equal(gm.view().assistant.name, 'Розита', 'the first assistant by default');
+    assert.equal(gm.view().assistant.name, 'Сиеста', 'the only assistant');
 
     await gm.send('Хочу, чтобы Ран был мягче.');
     await wait(120);
@@ -46,7 +46,7 @@ test('the assistant: the talk stays away from the game chat; a proposal waits fo
     const sent = requests[0];
     assert.equal(sent[0].role, 'system');
     assert.ok(sent[0].content.includes('[рассказчик] Ран: Он молчал.'), 'the assistant sees the game');
-    assert.ok(sent[0].content.includes('Розита') && sent[0].content.includes('цвет мой'), 'its character and forms of address are in the prompt');
+    assert.ok(sent[0].content.includes('Сиеста') && sent[0].content.includes('автор'), 'its character and forms of address are in the prompt');
     assert.ok(sent[0].content.includes('Автор — женщина'), 'the assistant knows the author is a woman by default');
     assert.deepEqual(sent.slice(1), [{ role: 'user', content: 'Хочу, чтобы Ран был мягче.' }]);
     assert.equal(base.chat.length, 2, 'nothing was written into the game chat');
@@ -72,16 +72,13 @@ test('the assistant: the talk stays away from the game chat; a proposal waits fo
     assert.equal(requests.length, before + 1);
     assert.deepEqual(gm.view().messages.map(item => item.role), ['user', 'assistant']);
 
-    // another assistant with its own forms of address; its own API goes through a profile
+    // her forms of address and the author card are set in the settings; her API goes through a profile; there is no other assistant to pick
     await gm.saveSettings({ assistant: 'dias', profileId: 'p1' });
-    assert.equal(gm.view().assistant.name, 'Диас');
+    assert.equal(gm.view().assistant.name, 'Сиеста', 'a choice of another assistant changes nothing');
     assert.equal(gm.view().settings.profileId, 'p1');
-    await gm.saveSettings({ assistant: 'custom', custom: { name: 'Нори', character: 'Тихая.', addresses: 'босс; шеф' } });
+    await gm.saveSettings({ addresses: 'босс; шеф', authorCard: 'Любит медленный огонь.' });
     assert.deepEqual(gm.view().assistant.addresses, ['босс', 'шеф']);
-    await gm.saveSettings({ avatars: { custom: 'data:image/png;base64,AAAA' } });
-    assert.equal(gm.view().settings.avatars.custom, 'data:image/png;base64,AAAA');
-    await gm.saveSettings({ avatars: { custom: null } });
-    assert.equal(gm.view().settings.avatars.custom, undefined);
+    assert.equal(gm.view().settings.authorCard, 'Любит медленный огонь.');
 
     // switched off in the list of agreements → gone from the request
     const note = gm.view().conclusions[0];

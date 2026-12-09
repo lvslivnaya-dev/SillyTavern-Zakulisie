@@ -3,12 +3,14 @@
  * time, never during a generation), and the Studio's callbacks.
  */
 import {
-  CHRONICLE_PRESETS, chronicleConfig, chronicleStats, editSummary, looksRefused, markStale, pinSummary, rebuildScene, refusedSummaries, removeScene, removeSummary, unfoldSummary,
+  CHRONICLE_PRESETS, auditChronicle, chronicleConfig, setChronicleMode, chronicleStats, editSummary, normalizeChronicle, looksRefused, markStale, pinSummary, rebuildMerged, rebuildScene, refusedSummaries, staleAncestors, removeScene, removeSummary, unfoldSummary,
 } from '../core/index.js';
 import {
-  RefusedError, buildSceneRequest, compressSelected, fingerprintTexts, messagesOfScenes, parseSummaryText, pendingCount, releaseScene, runChronicle, sceneMessages, staleSceneOf, transcript,
+  RefusedError, buildMergeRequest, compressSelected, draftMerge, fingerprintTexts, messagesOfScenes, parseSummaryText, pendingCount, releaseScene, rangeIndices, runChronicle, sceneMessages, sceneStamp, staleSceneOf, summarizeScene, summaryRanges, uncoveredSpan, writeScene,
 } from './chronicle-run.js';
 import { withBusy } from './busy.js';
+import { sceneHasStory, sceneLines, sceneSummary, sceneTranscript, summaryWords } from './scene-close.js';
+import { CHRONICLE_MARKER, addScene, editSummaryMeta, mergeSummaries, uniqueId } from '../core/index.js';
 
 /**
  * Messages waiting, and how many more replies until the next scene: a scene takes
@@ -23,7 +25,7 @@ export function waiting(pending, config) {
 export function nextSceneText(stats) {
   if (!stats?.sceneEvery) return '';
   if (!stats.untilNext) return 'Сводка сцены готова к записи.';
-  return `Следующая сводка — через ${stats.untilNext} сообщ.: сжимается по ${stats.sceneEvery}, а последние ${stats.keepRecent} всегда идут модели целиком и не сжимаются.`;
+  return `Следующая сводка — когда сцена закончится (сменится место или время) или наберётся ${stats.sceneEvery} сообщ. Последние ${stats.keepRecent} всегда идут модели целиком и не сжимаются.`;
 }
 
 const SETTING_KEYS =['enabled', 'preset', 'sceneEvery', 'chapterOf', 'arcOf', 'keepRecent', 'hideSummarized', 'maxPromptCharacters'];
@@ -46,6 +48,10 @@ export function createChronicleRunner(deps) {
       saveChat: deps.saveChat,
       persona: deps.persona(),
       isStale: () => deps.chatKey() !== chatKey,
+      cast: () => deps.cast?.() ?? [],
+      aliases: name => deps.aliases?.(name) ?? [],
+      onScene: payload => deps.onScene?.(payload),
+      warn: text => (deps.warn ?? deps.notify)?.(text),
     };
   }
 
@@ -54,18 +60,22 @@ export function createChronicleRunner(deps) {
     if (running) { again = true; return running; }
     const config = chronicleConfig(deps.settings().chronicle);
     if (!config.enabled && !manual) return { scenes: 0, merges: 0 };
+    // In the manual mode she closes the scenes herself: nothing is written behind her back.
+    if (!manual && modeOf() === 'manual') return { scenes: 0, merges: 0 };
     running = (async () => {
       try {
         if (deps.isGenerating()) await deps.waitForGeneration();
+        // auto: what went out of date is written anew first, so the model gets the story as it is now
+        const rebuilt = modeOf() === 'auto' ? await rebuildStale() : 0;
         const result = await runChronicle(api(deps.chatKey()), { ...config, enabled: true }, {
           maxScenes,
           onProgress: text => { if (manual) deps.notify?.(text); },
         });
-        if (result.scenes || result.merges) {
-          deps.log('info', `Хроника: новых сцен ${result.scenes}, сжатий ${result.merges}`);
+        if (result.scenes || result.merges || rebuilt) {
+          deps.log('info', `Хроника: новых сцен ${result.scenes}, сжатий ${result.merges}, пересобрано ${rebuilt}`);
           deps.refresh();
         }
-        return result;
+        return { ...result, rebuilt };
       } catch (error) {
         deps.log('warn', 'Хроника не записалась', error);
         if (manual) throw error;
@@ -78,23 +88,227 @@ export function createChronicleRunner(deps) {
     return running;
   }
 
-  /** After an edit of a summarized message: its scene is marked for a rebuild. */
-  async function onEdited(messageIndex) {
-    const id = staleSceneOf(deps.chat(), deps.chronicle(), Number(messageIndex));
-    if (id) {
-      await deps.save(markStale(deps.chronicle(), id, true));
-      deps.log('info', 'Хроника: сообщение сцены изменено, сцену стоит пересобрать');
+  const modeOf = () => normalizeChronicle(deps.chronicle()).mode;
+
+  /**
+   * Compare the chronicle with the chat (after an edit, a swipe, a deletion, a chat opened): a scene whose messages changed
+   * goes stale — it is not sent, its messages go to the model as they are — and one whose messages are all gone is removed.
+   * She is told; in the auto mode the stale ones are written anew right away.
+   */
+  async function audit() {
+    const chat = deps.chat() ?? [];
+    const before = deps.chronicle();
+    if (!normalizeChronicle(before).summaries.length) return { stale: [], removed: [] };
+    const { chronicle, stale, removed } = auditChronicle(before, id => sceneMessages(chat, id).map(index => String(chat[index].mes)), fingerprintTexts);
+    if (!stale.length && !removed.length) return { stale, removed };
+    await deps.save(chronicle);
+    for (const id of removed) await deps.onSceneGone?.(id);
+    const said = [
+      stale.length ? `сцен устарело: ${stale.length} (их сообщения снова идут модели целиком, пока сцену не пересоберут)` : '',
+      removed.length ? `сцен убрано: ${removed.length} (их сообщений больше нет в чате)` : '',
+    ].filter(Boolean).join('; ');
+    deps.log('warn', `Хроника: ${said}`);
+    (deps.warn ?? deps.notify)?.(`Хроника: ${said}.${modeOf() === 'auto' ? ' Пересобираю.' : ' Пересобрать — в шторке «Хроника».'}`);
+    deps.refresh();
+    if (modeOf() === 'auto' && chronicleConfig(deps.settings().chronicle).enabled) run();
+    return { stale, removed };
+  }
+
+  /** After an edit of a message: the whole chronicle is checked against the chat. */
+  async function onEdited() {
+    return audit();
+  }
+
+  /** Every stale summary written anew, scenes first, then the chapters and arcs above them. Returns how many. */
+  async function rebuildStale() {
+    let count = 0;
+    for (let guard = 0; guard < 200; guard += 1) {
+      const summaries = normalizeChronicle(deps.chronicle()).summaries;
+      const next = summaries.filter(item => item.stale).sort((left, right) => left.level - right.level || (left.childIds ? 1 : 0) - (right.childIds ? 1 : 0) || left.seq - right.seq)[0];
+      if (!next) break;
+      try {
+        if (!(await rebuildSummary(next.id))) break;
+        count += 1;
+      } catch (error) {
+        deps.log('warn', 'Хроника: устаревшую сводку пересобрать не удалось', error);
+        break;
+      }
     }
+    return count;
+  }
+
+  /**
+   * Rewrite a stale summary: a scene from its messages as they are now, a chapter or an arc from its parts;
+   * then the chapters and arcs above it, written from its old text, are rewritten too.
+   */
+  async function rebuildSummary(id) {
+    const chatKey = deps.chatKey();
+    const context = deps.context();
+    const item = deps.chronicle().summaries.find(summary => summary.id === id);
+    if (!item) throw new Error('Такой сводки нет');
+    const plain = raw => {
+      const text = parseSummaryText(raw);
+      if (text) return text;
+      const said = String(typeof raw === 'string' ? raw : raw?.text ?? raw?.message ?? '').trim();
+      throw looksRefused(said) ? new RefusedError(said) : new Error('Модель вернула пустую сводку');
+    };
+    const remerge = async summaryId => {
+      const chronicle = deps.chronicle();
+      const merged = chronicle.summaries.find(summary => summary.id === summaryId);
+      const parts = (merged?.childIds ?? []).map(childId => chronicle.summaries.find(summary => summary.id === childId)).filter(Boolean).sort((left, right) => left.seq - right.seq);
+      if (parts.length < 2) return true;
+      const raw = await withBusy('хроника: пересборка главы…', () => context.generateRaw({ prompt: buildMergeRequest(parts[0].level, parts.map(part => part.text)), trimNames: false }));
+      const text = plain(raw);
+      if (deps.chatKey() !== chatKey) return false;
+      await deps.save(rebuildMerged(deps.chronicle(), summaryId, text));
+      return true;
+    };
+    if (item.childIds) {
+      if (!(await remerge(id))) return false;
+    } else {
+      const chat = deps.chat();
+      const indices = sceneMessages(chat, id);
+      if (!indices.length) throw new Error('Сообщения этой сцены не найдены');
+      const written = await writeScene(api(chatKey), chat, indices, {});
+      if (deps.chatKey() !== chatKey) return false;
+      const next = rebuildScene(deps.chronicle(), id, { text: written.text, items: written.items, gaps: written.missing, messageCount: indices.length, fingerprint: fingerprintTexts(indices.map(index => String(chat[index].mes))) });
+      Object.assign(next.summaries.find(summary => summary.id === id), sceneStamp(chat, indices));
+      await deps.save(next);
+      await deps.onScene?.({ sceneId: id, items: written.items, indices, rebuilt: true });
+    }
+    for (const upper of staleAncestors(deps.chronicle(), id)) {
+      if (!(await remerge(upper))) return false;
+    }
+    deps.refresh();
+    return true;
+  }
+
+  /**
+   * The scene she is closing by hand: { chatKey, from, to, indices, items, text, missing, words }. It lives until she accepts
+   * or drops it, or the chat changes; nothing is hidden from the model before «Принять».
+   */
+  let draft = null;
+  const sceneIds = () => new Set(normalizeChronicle(deps.chronicle()).summaries.filter(item => item.level === 0 && !item.childIds).map(item => item.id));
+  const liveDraft = () => (draft && draft.chatKey === deps.chatKey() ? draft : null);
+  const VOLUME = { short: 0.6, normal: 1, long: 1.6 };
+  const previousText = () => normalizeChronicle(deps.chronicle()).summaries.filter(item => !item.parentId).sort((left, right) => left.seq - right.seq).at(-1)?.text ?? '';
+
+  /** Step 1: what happened in #from–#to, as a list to check. */
+  async function draftLines({ from, to }) {
+    const chatKey = deps.chatKey();
+    const chat = deps.chat() ?? [];
+    const indices = rangeIndices(chat, from, to, sceneIds());
+    const items = await sceneLines(deps.context(), chat, indices, { persona: deps.persona(), cast: deps.cast?.() ?? [], previous: previousText() });
+    if (deps.chatKey() !== chatKey) throw new Error('Чат сменился, пока модель читала сцену.');
+    const characters = sceneTranscript(chat, indices).length;
+    draft = { chatKey, from: indices[0], to: indices.at(-1), indices, items, text: '', missing: [], words: summaryWords(characters, sceneHasStory(chat, indices)), volume: 'normal' };
+    deps.refresh();
+    return draft;
+  }
+
+  /** Step 2: the summary from the checked list; `volume`: short / normal / long. */
+  async function draftSummary({ items, volume = 'normal' } = {}) {
+    const current = liveDraft();
+    if (!current) throw new Error('Черновика сцены нет: сначала «Подготовить сводку».');
+    if (Array.isArray(items)) current.items = items;
+    if (!current.items.some(item => item.on !== false)) throw new Error('В списке не отмечено ни одного пункта.');
+    current.volume = VOLUME[volume] ? volume : 'normal';
+    const chat = deps.chat() ?? [];
+    const characters = sceneTranscript(chat, current.indices).length;
+    const words = Math.round(summaryWords(characters, sceneHasStory(chat, current.indices)) * VOLUME[current.volume]);
+    const written = await sceneSummary(deps.context(), chat, current.indices, current.items, { persona: deps.persona(), previous: previousText(), aliases: name => deps.aliases?.(name) ?? [], words, title: true });
+    if (liveDraft() !== current) throw new Error('Чат сменился, пока модель писала сводку.');
+    current.text = written.text;
+    if (written.title && !current.keepTitle) current.title = written.title;
+    current.missing = written.missing;
+    current.words = words;
+    deps.refresh();
+    return current;
+  }
+
+  /**
+   * «Сохранить» a new chapter: its messages are hidden from the model, its events are made from the list.
+   * `fields`: title, tags, cast / away / knows / unaware (all optional, she may fill them in the book later).
+   */
+  async function acceptDraft({ text, items, title = '', tags = null, cast = null, away = null, knows = null, unaware = null } = {}) {
+    const current = liveDraft();
+    if (!current) throw new Error('Черновика главы нет: сначала «Глава».');
+    const summary = String(text ?? current.text ?? '').trim();
+    if (!summary) throw new Error('Текст главы пустой: напишите его или нажмите «свайп».');
+    if (Array.isArray(items)) current.items = items;
+    const chat = deps.chat() ?? [];
+    // the messages must still be free and the same: a message edited meanwhile is read as it is now
+    const indices = rangeIndices(chat, current.from, current.to, sceneIds());
+    const id = uniqueId('chapter');
+    for (const index of indices) {
+      chat[index].extra ??= {};
+      chat[index].extra[CHRONICLE_MARKER] = id;
+    }
+    const present = cast ?? [...new Set(current.items.filter(item => item.on !== false).flatMap(item => item.present ?? []))];
+    await deps.saveChat();
+    await deps.save(addScene(deps.chronicle(), {
+      id, text: summary, items: current.items, gaps: current.missing, messageCount: indices.length,
+      title: title || current.title || '', tags, cast: present, away, knows, unaware,
+      fingerprint: fingerprintTexts(indices.map(index => String(chat[index].mes))), ...sceneStamp(chat, indices),
+    }));
+    await deps.onScene?.({ sceneId: id, items: current.items, indices });
+    draft = null;
+    deps.refresh();
+    return id;
   }
 
   const callbacks = {
+    /** Manual mode: what is not recorded yet, and the scene being closed. */
+    onChronicleDraftGet: () => ({ span: uncoveredSpan(deps.chat() ?? [], sceneIds()), draft: liveDraft() }),
+    onChronicleDraftLines: payload => draftLines(payload ?? {}),
+    /** One press: the list is read and the summary is written from it; she only edits and accepts. */
+    onChronicleDraftAuto: async payload => { await draftLines(payload ?? {}); return draftSummary({}); },
+    onChronicleDraftSummary: payload => draftSummary(payload ?? {}),
+    /** The window of a chapter, «свайп»: the messages are read and the text is written anew; nothing is saved. */
+    onChronicleChapterDraft: async payload => { await draftLines(payload ?? {}); return draftSummary({}); },
+    /** The text of a saved chapter or arc read again from what it is made of, nothing saved until «Сохранить». → { title, text } */
+    onChronicleRead: async ({ id }) => {
+      const chatKey = deps.chatKey();
+      const chronicle = deps.chronicle();
+      const item = chronicle.summaries.find(summary => summary.id === id);
+      if (!item) throw new Error('Такой записи нет');
+      if (item.childIds) return draftMerge(api(chatKey), item.childIds, { title: true, folded: true });
+      const chat = deps.chat() ?? [];
+      const indices = sceneMessages(chat, id);
+      if (!indices.length) throw new Error('Сообщения этой главы не найдены');
+      const written = await writeScene(api(chatKey), chat, indices, { title: true });
+      return deps.chatKey() === chatKey ? { title: written.title, text: written.text } : null;
+    },
+    onChronicleDraftAccept: payload => acceptDraft(payload ?? {}),
+    onChronicleDraftDrop: () => { draft = null; deps.refresh(); return true; },
+    /**
+     * «Начать хронику заново»: every summary goes, every message is free again (not «keep»: it can be recorded anew);
+     * with `dropReplyEvents`, the events and milestones the old per-reply reading wrote go too — those she edited by hand stay.
+     */
+    onChronicleRestart: async ({ dropReplyEvents = false } = {}) => {
+      const chronicle = normalizeChronicle(deps.chronicle());
+      const ok = await deps.confirm('Начать хронику заново', `Удалятся все сводки (${chronicle.summaries.length}); все сообщения снова пойдут модели целиком, пока вы не закроете сцены заново.${dropReplyEvents ? ' События и вехи, записанные разбором ответов, тоже удалятся (ваши ручные правки останутся).' : ''} Бэкап чата стоит сделать заранее.`);
+      if (!ok) return false;
+      const chat = deps.chat() ?? [];
+      for (const message of chat) if (message?.extra?.[CHRONICLE_MARKER]) delete message.extra[CHRONICLE_MARKER];
+      await deps.saveChat();
+      draft = null;
+      await deps.save({ ...normalizeChronicle({ version: 1, seq: 0, summaries: [] }), mode: chronicle.mode });
+      const dropped = dropReplyEvents ? await deps.dropReplyEvents?.() ?? 0 : 0;
+      deps.refresh();
+      return { summaries: chronicle.summaries.length, events: dropped };
+    },
     onChronicleGet: () => {
       const config = chronicleConfig(deps.settings().chronicle);
       return {
         config,
         presets: CHRONICLE_PRESETS,
         chronicle: deps.chronicle(),
+        mode: modeOf(),
+        cast: (() => { try { return deps.cast?.() ?? []; } catch { return []; } })(),
+        ...callbacks.onChronicleDraftGet(),
         refused: refusedSummaries(deps.chronicle()),
+        ranges: (() => { try { return summaryRanges(deps.chat() ?? [], deps.chronicle()); } catch { return {}; } })(),
         stats: { ...chronicleStats(deps.chronicle(), deps.chat()?.length ?? 0), ...waiting(pendingCount(deps.chat(), config), config) },
         running: Boolean(running),
       };
@@ -112,10 +326,29 @@ export function createChronicleRunner(deps) {
       if (next.enabled && !current.enabled) run();
       return chronicleConfig(next);
     },
+    /** Auto or manual, for this chat. */
+    onChronicleMode: async ({ mode }) => {
+      await deps.save(setChronicleMode(deps.chronicle(), mode));
+      deps.refresh();
+      if (mode === 'auto') run();
+      return mode;
+    },
     /** "Сжать сейчас": everything that is due, with progress. */
     onChronicleRun: () => run({ maxScenes: 200, manual: true }),
     onChroniclePin: async ({ id, pinned = true }) => { await deps.save(pinSummary(deps.chronicle(), id, pinned)); deps.refresh(); },
     onChronicleEdit: async ({ id, text }) => { await deps.save(editSummary(deps.chronicle(), id, text)); deps.refresh(); },
+    /** The window of an arc: the chosen chapters are read and squeezed into a text; nothing is saved yet. → { ids, text, title } */
+    onChronicleArcDraft: ({ ids }) => draftMerge(api(deps.chatKey()), ids ?? [], { title: true }),
+    /** «Сохранить» a new arc: the chapters leave the drawer for the book, the model gets the arc. */
+    onChronicleArcSave: async ({ ids, text, title = '', tags = null, knows = null, unaware = null }) => {
+      const next = mergeSummaries(deps.chronicle(), ids ?? [], { id: uniqueId('arc'), text, title, tags });
+      const arc = next.summaries.at(-1);
+      await deps.save(editSummaryMeta(next, arc.id, { knows: knows ?? [], unaware: unaware ?? [] }));
+      deps.refresh();
+      return arc.id;
+    },
+    /** Title, text, tags, who was there / was not / knows / does not: from the window of a chapter and from the book. */
+    onChronicleMeta: async ({ id, ...changes }) => { await deps.save(editSummaryMeta(deps.chronicle(), id, changes)); deps.refresh(); return true; },
     onChronicleCompress: async ({ ids }) => {
       const result = await compressSelected(api(deps.chatKey()), ids ?? []);
       deps.refresh();
@@ -178,24 +411,12 @@ export function createChronicleRunner(deps) {
       deps.refresh();
       return removed;
     },
-    /** Rewrite a stale scene from its messages as they are now. */
-    onChronicleRebuild: async ({ id }) => {
-      const chat = deps.chat();
-      const indices = sceneMessages(chat, id);
-      if (!indices.length) throw new Error('Сообщения этой сцены не найдены');
-      const chatKey = deps.chatKey();
-      const raw = await withBusy('хроника: пересборка сцены…', () => deps.context().generateRaw({ prompt: buildSceneRequest(transcript(chat, indices), { persona: deps.persona() }), trimNames: false }));
-      const text = parseSummaryText(raw);
-      if (!text) {
-        const said = String(typeof raw === 'string' ? raw : raw?.text ?? raw?.message ?? '').trim();
-        throw looksRefused(said) ? new RefusedError(said) : new Error('Модель вернула пустую сводку');
-      }
-      if (deps.chatKey() !== chatKey) return false;
-      await deps.save(rebuildScene(deps.chronicle(), id, { text, fingerprint: fingerprintTexts(indices.map(index => String(chat[index].mes))) }));
-      deps.refresh();
-      return true;
-    },
+    /**
+     * Rewrite a stale summary: a scene from its messages as they are now, a chapter or an arc from its parts;
+     * then the chapters and arcs above it, written from its old text, are rewritten too.
+     */
+    onChronicleRebuild: ({ id }) => rebuildSummary(id),
   };
 
-  return { run, onEdited, callbacks };
+  return { run, onEdited, audit, callbacks };
 }

@@ -35,9 +35,38 @@ export async function findPlace(city, fetchFn = globalThis.fetch?.bind(globalThi
 export async function currentWeather(place, fetchFn = globalThis.fetch?.bind(globalThis), view = null) {
   if (!place || !Number.isFinite(place.lat) || !Number.isFinite(place.lon)) throw new Error('место не задано');
   if (typeof fetchFn !== 'function') throw new Error('нет fetch');
-  const url = `${FORECAST}?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&timezone=auto`;
+  const url = `${FORECAST}?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto`;
   const data = await getJson(url, fetchFn, view);
   const now = data?.current;
   if (!now || !Number.isFinite(now.temperature_2m)) throw new Error('в ответе нет текущей погоды');
-  return { temp: now.temperature_2m, feels: now.apparent_temperature, code: now.weather_code, precip: now.precipitation, wind: now.wind_speed_10m, at: Date.now() };
+  const day = data?.daily ?? {};
+  const today = { max: day.temperature_2m_max?.[0], min: day.temperature_2m_min?.[0], chance: day.precipitation_probability_max?.[0] };
+  return { temp: now.temperature_2m, feels: now.apparent_temperature, code: now.weather_code, precip: now.precipitation, wind: now.wind_speed_10m, ...(Number.isFinite(today.max) ? { today } : {}), at: Date.now() };
+}
+
+/** The WMO weather code in words. */
+function skyOf(code) {
+  if (code >= 95) return 'гроза';
+  if (code === 85 || code === 86) return 'снегопад';
+  if (code >= 80) return 'ливень';
+  if (code >= 71) return 'снег';
+  if (code >= 61) return 'дождь';
+  if (code >= 51) return 'морось';
+  if (code >= 45) return 'туман';
+  if (code === 3) return 'пасмурно';
+  if (code >= 1) return 'переменная облачность';
+  return 'ясно';
+}
+
+const degrees = value => `${Math.round(value) > 0 ? '+' : ''}${Math.round(value)}°`;
+
+/** The answer to «what is the weather where I am». */
+export function describeWeather(weather, place) {
+  const parts = [`${place?.name ?? 'У тебя'}: сейчас ${degrees(weather.temp)}`];
+  if (Number.isFinite(weather.feels)) parts.push(`ощущается как ${degrees(weather.feels)}`);
+  if (Number.isFinite(weather.code)) parts.push(skyOf(weather.code));
+  if (Number.isFinite(weather.wind)) parts.push(`ветер ${Math.round(weather.wind)} км/ч`);
+  const today = weather.today;
+  const later = today ? ` За день от ${degrees(today.min)} до ${degrees(today.max)}${Number.isFinite(today.chance) ? `, вероятность осадков ${today.chance}%` : ''}.` : '';
+  return `${parts.join(', ')}.${later}`;
 }

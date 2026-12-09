@@ -4,7 +4,7 @@ import {
   addDrafts, addFolder, addLocation, applyOperations, createDefaultState, createEntity, createOperation, currentLocation,
   emptyLibrary, exportLibrary, folderContents, importLibrary, rollbackMessage, updateLocation,
 } from '../src/core/index.js';
-import { draftFromMarkdown, draftsFromLorebook, listLorebookEntries, markdownToText, readFrontMatter } from '../src/integration/location-import.js';
+import { draftFromMarkdown, markdownToText, readFrontMatter } from '../src/integration/location-import.js';
 import { effectiveLocation, linkOperations, linkedCards, syncOperations, unlinkOperations } from '../src/integration/location-links.js';
 import { createLibraryCallbacks, createLocationLibraryStore } from '../src/integration/location-library-actions.js';
 import { buildWorldBlock, parseWorld } from '../src/integration/world-analysis.js';
@@ -74,17 +74,6 @@ traits:
   assert.equal(markdownToText('**жирный** и __тоже__'), 'жирный и тоже');
 });
 
-test('lorebook entries become drafts: comment as name, other keys as aliases', () => {
-  const book = { entries: {
-    0: { uid: 0, comment: 'Бар «Хаос»', key: ['хаос', 'бар «хаос»'], content: 'Тесный бар.' },
-    1: { uid: 1, comment: '', key: ['Гараж Тосвы'], content: 'Гараж.', disable: true },
-    2: { uid: 2, comment: 'Пустая', key: [], content: '' },
-  } };
-  assert.deepEqual(listLorebookEntries(book).map(entry => entry.name), ['Бар «Хаос»', 'Гараж Тосвы']);
-  assert.deepEqual(draftsFromLorebook(book), [{ name: 'Бар «Хаос»', aliases: ['хаос'], description: 'Тесный бар.' }], 'disabled entries only when picked');
-  assert.equal(draftsFromLorebook(book, ['1'])[0].name, 'Гараж Тосвы');
-});
-
 test('switching a place on brings the places it sits in; off removes only it', () => {
   const { library, roppongi, bar } = shelf();
   let state = applyOperations(chat(), linkOperations(chat(), library, [bar.id]));
@@ -145,8 +134,6 @@ test('callbacks: folder first, save a chat card, switch a folder, import and rem
     getState: () => state,
     commitOperations: async operations => { state = applyOperations(state, operations); },
     confirm: async title => { asked.push(title); return true; },
-    listBooks: () => ['Мир'],
-    loadBook: async () => ({ entries: { 0: { uid: 0, comment: 'Склад', key: ['склад'], content: 'Пыльный склад.' } } }),
   });
   const folder = callbacks.onLibraryAddFolder({ name: 'Мстители' });
   callbacks.onLibraryAddLocation({ folderId: folder.id, name: 'Бар' });
@@ -160,14 +147,13 @@ test('callbacks: folder first, save a chat card, switch a folder, import and rem
   assert.equal(state.world.locations[0].libraryId, roof.id);
   assert.deepEqual(state.world.locations[0].traits, [], 'the features moved into the library');
 
-  await callbacks.onLibraryImportLorebook({ book: 'Мир', folderId: folder.id });
-  assert.equal(await callbacks.onLibraryLink({ folderId: folder.id }), 2, 'Бар and Склад switched on; Крыша already was');
-  assert.equal(callbacks.onLibraryGet().linkedIds.length, 3);
+  assert.equal(await callbacks.onLibraryLink({ folderId: folder.id }), 1, 'Бар switched on; Крыша already was');
+  assert.equal(callbacks.onLibraryGet().linkedIds.length, 2);
 
   assert.equal(await callbacks.onLibraryRemoveFolder({ folderId: folder.id }), true);
   assert.deepEqual(asked, ['Удалить папку']);
   assert.deepEqual(folderContents(store.get()).folders, []);
-  assert.equal(state.world.locations.length, 3, 'chat cards stay');
+  assert.equal(state.world.locations.length, 2, 'chat cards stay');
   assert.ok(state.world.locations.every(location => !location.libraryId));
   assert.deepEqual(state.world.locations.find(location => location.id === 'roof').traits, ['ржавая лестница'], 'nothing lost in this chat');
 });

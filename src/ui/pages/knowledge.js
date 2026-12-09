@@ -1,6 +1,8 @@
 import { button, characterId, characterName, element } from '../helpers.js';
-import { acquaintanceOf } from '../../core/index.js';
+import { acquaintanceOf, archivedEventIds } from '../../core/index.js';
 import { imageUrl } from '../../integration/wardrobe-images.js';
+import { updateEntry } from '../../core/worlds.js';
+import { secretSectionsOf } from '../../core/worlds-chat.js';
 
 /**
  * Kulisy's own pages: who is on stage, character dossiers (what they know, whom
@@ -93,38 +95,18 @@ export function createKnowledgePages(ctx) {
     }
     const scan = button('Знакомства', 'btn small', async () => {
       scan.disabled = true;
-      setStatus('Ищу в лорбуке, кто с кем знаком…');
+      setStatus('Ищу по карточкам, кто с кем знаком…');
       try {
         const result = await ctx.facade.invoke('onScanAcquaintances', {});
         setStatus(result?.applied ? `Записано знакомств: ${result.applied}` : 'Знакомства не изменены');
       } catch (error) { setStatus(error?.message || 'Не удалось просканировать знакомства', true); }
       finally { scan.disabled = false; }
-    }, 'ИИ читает лор персонажей и персоны и предлагает, кто с кем уже знаком. Вы подтверждаете список; отмеченное вручную не меняется.');
-    const loreNames = button('Другие имена', 'btn small', async () => {
-      loreNames.disabled = true;
-      try { const count = await ctx.facade.invoke('onAliasesFromLore', {}); setStatus(count ? `Добавлены другие имена у персонажей: ${count}` : 'Новых имён в лорбуке не нашлось'); }
-      catch (error) { setStatus(error?.message || 'Лорбук не прочитан', true); }
-      finally { loreNames.disabled = false; }
-    }, 'Берёт написания из ключей записи персонажа в лорбуке («Ран», «Ran», «Хайтани Ран»), чтобы Закулисье узнавало его под любым. Делается само при открытии чата.');
-    const secrets = button('Секреты', 'btn small', async () => {
-      secrets.disabled = true;
-      setStatus('Читаю секреты в лорбуках…');
-      try {
-        const result = await ctx.facade.invoke('onScanSecrets', {});
-        const parts = [];
-        if (result?.applied) parts.push(`записано секретов: ${result.applied}`);
-        if (result?.updated) parts.push(`обновлён текст: ${result.updated}`);
-        setStatus(parts.length ? parts.join(', ').replace(/^./, letter => letter.toUpperCase()) : result?.found ? 'Секреты не записаны' : 'Новых секретов нет. Секрет — запись лорбука с названием «[Секрет] …» или «[Секрет: Имя, Имя] …».');
-      } catch (error) { setStatus(error?.message || 'Не удалось прочитать секреты', true); }
-      finally { secrets.disabled = false; }
-    }, 'Записи лорбука с названием «[Секрет] …» или «[Секрет: Риндо, Санзу] …». Закулисье убирает их из лорбука таверны и отдаёт только тем, кто знает. Если знающие не вписаны в название, ИИ найдёт их по тексту, а вы подтвердите.');
-    const findHeroes = button('Герои из лорбуков', 'btn small', () => act('onAnalyzeLorebooks', {}, 'lorebooks-analyze'), 'ИИ найдёт в подключённых лорбуках именованных героев и предложит добавить их в чат.');
-    if (snapshot().modelBusy) findHeroes.disabled = true;
+    }, 'ИИ читает карточки персонажей и персоны и предлагает, кто с кем уже знаком. Вы подтверждаете список; отмеченное вручную не меняется.');
     const sep = () => element('span', { className: 'ku-castbar-sep', 'aria-hidden': 'true' });
     view.append(element('div', { className: 'ku-castbar' }, [
       button('+ Персонаж', `btn small${pop === 'add' ? ' primary' : ''}`, () => { pop = pop === 'add' ? '' : 'add'; render(); }, 'Добавить персонажа вручную'),
       button('Из карточек', `btn small${pop === 'cards' ? ' primary' : ''}`, () => { pop = pop === 'cards' ? '' : 'cards'; render(); }, 'Выбрать героев из библиотеки карточек: пара кликов'),
-      sep(), findHeroes, scan, secrets, loreNames,
+      sep(), scan,
     ]));
     if (pop === 'add') view.append(renderAddPopup());
     if (pop === 'cards') view.append(renderCardsPopup());
@@ -168,7 +150,7 @@ export function createKnowledgePages(ctx) {
         ])),
       ]));
     }
-    view.append(characters().length ? grid : empty('Персонажей пока нет. Добавьте их кнопками выше: вручную, из карточек или из лорбуков.'));
+    view.append(characters().length ? grid : empty('Персонажей пока нет. Добавьте их кнопками выше: вручную или из карточек.'));
     if (selectedId) view.append(renderDossier(selectedId));
     if (typeof ctx.renderCharacterManager === 'function') {
       const manage = element('details', { className: 'fold' });
@@ -397,12 +379,18 @@ export function createKnowledgePages(ctx) {
     return box;
   }
 
+  /** What a milestone mark means, for its tooltip. */
+  function milestoneTitle(event) {
+    return `Веха отношений: ${event.bond.ids.map(nameOf).join(', ')}. Идёт модели рядом с линией пары как причина их чувств (бывшие «воспоминания»).`;
+  }
+
   function factRow(event, chip, controls, off = false) {
     return element('div', { className: `ku-fact${off ? ' off' : ''}` }, [
       element('span', { className: 'ku-fact-text' }, [
-        event.secret ? element('span', { className: 'ku-secret', text: event.lore ? 'секрет из лорбука · ' : 'секрет · ' }) : null,
+        event.secret ? element('span', { className: 'ku-secret', text: 'секрет · ' }) : null,
+        event.bond ? element('span', { className: 'muted', text: '🔖 ', title: milestoneTitle(event) }) : null,
         event.text,
-        event.location ? element('span', { className: 'muted', text: ` · ${event.location}` }) : null,
+        event.when || event.location ? element('span', { className: 'muted', text: ` · ${[event.when, event.location].filter(Boolean).join(', ')}` }) : null,
       ].filter(Boolean)),
       chip,
       ...controls,
@@ -475,7 +463,20 @@ export function createKnowledgePages(ctx) {
       add,
     ]));
     const list = element('div', { className: 'record-list' });
-    for (const event of [...events()].reverse()) list.append(renderEvent(event, state));
+    // old happenings every hero already knows: folded away, they tell the model nothing
+    const archived = archivedEventIds(state);
+    for (const event of [...events()].reverse()) if (!archived.has(event.id)) list.append(renderEvent(event, state));
+    if (archived.size) {
+      const shelf = element('details', { className: 'ku-archive' }, [
+        element('summary', { className: 'muted', text: `В архиве: ${archived.size}`, title: 'Старые события, которые уже знают все живые герои. Модели они ничего не сообщают («кто не знает» — никто), поэтому свёрнуты. Тайны и вехи сюда не попадают.' }),
+      ]);
+      shelf.addEventListener('toggle', () => {
+        if (!shelf.open || shelf.dataset.filled) return;
+        shelf.dataset.filled = '1';
+        for (const event of [...events()].reverse()) if (archived.has(event.id)) shelf.append(renderEvent(event, state));
+      });
+      list.append(shelf);
+    }
     const foldable = state.tidy?.foldable ?? 0;
     const fold = button('Свернуть дубли', 'btn', async () => {
       fold.disabled = true;
@@ -500,7 +501,8 @@ export function createKnowledgePages(ctx) {
       .map(entry => `${nameOf(entry.entityId)} (${entry.source === 'rumor' ? 'слух' : entry.fromId ? `от ${nameOf(entry.fromId)}` : 'узнал'})`);
     const head = element('div', { className: 'record-head' }, [
       event.secret ? element('span', { className: 'record-badge ku-secret', text: 'секрет' }) : null,
-      event.lore ? element('span', { className: 'record-badge', text: `лорбук «${event.lore.book}»`, title: 'Текст берётся из записи лорбука. Его знают только отмеченные; если в сцене никто из них, модель о нём не слышит.' }) : null,
+      event.bond ? element('span', { className: 'record-badge', text: `🔖 веха: ${event.bond.ids.map(nameOf).join(' и ')} · сила ${event.bond.intensity}`, title: milestoneTitle(event) }) : null,
+      event.when ? element('span', { className: 'record-badge', text: event.when, title: 'Когда это было в истории' }) : null,
       event.location ? element('span', { className: 'record-badge', text: event.location }) : null,
       element('span', { style: { flex: '1' } }),
       toggle(!event.disabled, 'Учитывать событие', value => act('onToggleKnowledge', { kind: 'event', itemId: event.id, disabled: !value }, 'event-toggle')),
@@ -541,6 +543,7 @@ export function createKnowledgePages(ctx) {
       element('div', { className: 'record-actions' }, [
         ...(event.secret || event.lore ? [] : [button('Сделать секретом', 'btn', () => act('onCreateSecret', { eventId: event.id }, 'event-secret'), 'Составить секрет из этого события: подпись для тех, кто не знает, и подробности для знающих. Проверишь перед сохранением')]),
         button('Изменить', 'btn', () => { editingEventId = event.id; render(); }),
+        ...(event.bond ? [button('Снять отметку вехи', 'btn', () => act('onUpdateEvent', { eventId: event.id, changes: { bond: null } }, 'event-unbond'), 'Событие останется, но перестанет идти модели рядом с линией пары')] : []),
         button('Удалить', 'btn', () => act('onRemoveEvent', { eventId: event.id }, 'event-remove')),
       ]),
     );
@@ -594,15 +597,6 @@ export function createKnowledgePages(ctx) {
     const persona = personaId();
     const knowsOf = (event, id) => event.witnessIds.includes(id)
       || (knowledge().learned ?? []).some(item => item.eventId === event.id && item.entityId === id && !item.disabled);
-    const scan = button('Секреты из лорбука', 'btn', async () => {
-      scan.disabled = true;
-      setStatus('Читаю секреты в лорбуках…');
-      try {
-        const result = await ctx.facade.invoke('onScanSecrets', {});
-        setStatus(result?.applied ? `Записано секретов: ${result.applied}` : result?.updated ? `Обновлён текст: ${result.updated}` : 'Новых секретов нет');
-      } catch (error) { setStatus(error?.message || 'Не удалось прочитать секреты', true); }
-      finally { scan.disabled = false; }
-    }, 'Записи лорбука с названием «[Секрет] …» или «[Секрет: Имя] …»');
     const create = button('Создать секрет', 'btn primary', async () => {
       try { await ctx.facade.invoke('onCreateSecret', {}); render(); }
       catch (error) { setStatus(error?.message || 'Не удалось создать секрет', true); }
@@ -617,7 +611,7 @@ export function createKnowledgePages(ctx) {
       } catch (error) { setStatus(error?.message || 'Не удалось разобрать секреты', true); }
       finally { tidy.disabled = false; render(); }
     }, 'Секреты, которые летописец отмечал сам раньше. Модель подскажет, какие настоящие; снять пометку можно с любых, событие и свидетели остаются') : null;
-    view.append(element('div', { className: 'row' }, [create, scan, ...(tidy ? [tidy] : []), element('span', { className: 'muted', style: { fontSize: '12px' }, text: 'Клик по имени — знает / не знает.' })]));
+    view.append(element('div', { className: 'row' }, [create, ...(tidy ? [tidy] : []), element('span', { className: 'muted', style: { fontSize: '12px' }, text: 'Клик по имени — знает / не знает.' })]));
 
     const waiting = state.reveals ?? [];
     if (waiting.length) {
@@ -632,19 +626,22 @@ export function createKnowledgePages(ctx) {
       ]));
     }
 
+    // The secret sections of the encyclopedia (the rule «Секрет: только тем, кто знает») are secrets of the story too: they are shown here and the people who know them are marked here.
     const secrets = events().filter(event => event.secret);
-    if (!secrets.length) {
-      view.append(element('p', { className: 'muted', text: 'Секретов пока нет. Их приносят лорбук («[Секрет] …»), выделенный в чате текст («Создать секрет») и подсказки летописца под сообщениями; событие можно сделать секретом и в «Ленте событий».' }));
+    const enc = ctx.options?.encyclopedia ?? null;
+    const encSecrets = enc?.status === 'ready' && enc.data ? secretSectionsOf(enc.data, enc.selection(), enc.narratorIds?.() ?? []) : [];
+    if (!secrets.length && !encSecrets.length) {
+      view.append(element('p', { className: 'muted', text: 'Секретов пока нет. Их приносят раздел энциклопедии с правилом «Секрет», выделенный в чате текст («Создать секрет») и подсказки летописца.' }));
       return view;
     }
-    // Lorebook secrets first, then the newest.
+    // Secrets with a text of their own first, then the newest.
     const ordered = secrets.map((event, order) => ({ event, order }))
-      .sort((left, right) => Number(Boolean(right.event.lore)) - Number(Boolean(left.event.lore)) || right.order - left.order);
+      .sort((left, right) => Number(Boolean(right.event.lore || right.event.own)) - Number(Boolean(left.event.lore || left.event.own)) || right.order - left.order);
     for (const { event } of ordered) {
       const knowers = characters().map(characterId).filter(id => knowsOf(event, id));
       const knowerOnStage = knowers.some(id => id !== persona && here.has(id));
       const status = event.disabled ? 'выключен: модель его не получает'
-        : event.lore ? (knowerOnStage ? 'в сцене есть знающий: модель получает текст' : 'в сцене никто не знает: модель молчит')
+        : (event.lore || event.own) ? (knowerOnStage ? 'в сцене есть знающий: модель получает текст' : 'в сцене никто не знает: модель молчит')
           : 'кто не знает, получает «не знает»';
       const chips = characters().map(character => {
         const id = characterId(character);
@@ -661,7 +658,7 @@ export function createKnowledgePages(ctx) {
           element('span', { className: 'ku-push' }),
           toggle(!event.disabled, 'Учитывать секрет', value => act('onToggleKnowledge', { kind: 'event', itemId: event.id, disabled: !value }, 'event-toggle')),
         ]),
-        element('p', { className: 'muted ku-small', style: { margin: '2px 0 6px' }, text: `${event.lore ? `лорбук «${event.lore.book}»` : 'из чата'} · ${status}` }),
+        element('p', { className: 'muted ku-small', style: { margin: '2px 0 6px' }, text: `из чата · ${status}` }),
         element('div', { className: 'ku-knowers' }, chips),
       ]);
       // When the secret comes out: in words, the model judges by meaning whether it has happened
@@ -674,6 +671,36 @@ export function createKnowledgePages(ctx) {
       if (event.detail) card.append(element('details', { className: 'ku-secret-detail' }, [element('summary', { text: 'Текст секрета' }), element('p', { text: event.detail })]));
       view.append(card);
     }
+    if (encSecrets.length) {
+      view.append(element('p', { className: 'ku-small', style: { margin: '14px 0 4px' } }, [element('strong', { text: `Секреты энциклопедии · ${encSecrets.length}` }), element('span', { className: 'muted', text: ' Раздел записи с правилом «Секрет: только тем, кто знает». Клик по имени: знает / не знает.' })]));
+      const norm = value => String(value ?? '').trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
+      for (const { entry, section, world } of encSecrets) {
+        const known = section.knows ?? [];
+        const has = name => known.some(item => norm(item) === norm(name));
+        const setKnows = list => enc.apply(current => updateEntry(current, entry.id, { sections: entry.sections.map(item => (item.id === section.id ? { ...item, knows: list } : item)) }));
+        const flip = name => setKnows(has(name) ? known.filter(item => norm(item) !== norm(name)) : [...known, name]);
+        const onStage = characters().some(character => here.has(characterId(character)) && has(characterName(character, '')));
+        const status = !known.length ? 'никто не отмечен: модель не получает' : onStage ? 'в сцене есть знающий: модель получает текст' : 'в сцене никто не знает: модель молчит';
+        const chips = characters().map(character => {
+          const name = characterName(character, '');
+          const on = has(name);
+          const chip = button(name, `ku-chip ku-knower${on ? ' seen' : ''}`, () => flip(name), on ? `${name} знает — убрать` : `${name} не знает — отметить, что знает`);
+          chip.setAttribute('aria-pressed', String(on));
+          return chip;
+        });
+        const others = known.filter(name => !characters().some(character => norm(characterName(character, '')) === norm(name)));
+        const extra = element('input', { type: 'text', maxLength: 60, placeholder: 'другое имя', 'aria-label': 'Другое имя того, кто знает', className: 'ku-secret-cond' });
+        const addExtra = () => { const name = extra.value.trim(); extra.value = ''; if (name && !has(name)) setKnows([...known, name]); };
+        extra.addEventListener('keydown', keyEvent => { if (keyEvent.key === 'Enter') { keyEvent.preventDefault(); addExtra(); } });
+        view.append(element('div', { className: 'card ku-secret-card' }, [
+          element('div', { className: 'ku-row' }, [element('strong', { text: `${entry.name} · ${section.kind === 'essence' ? 'Базовая информация' : section.title || 'Раздел'}` })]),
+          element('p', { className: 'muted ku-small', style: { margin: '2px 0 6px' }, text: `энциклопедия · ${world?.name ?? ''} · ${status}` }),
+          element('div', { className: 'ku-knowers' }, [...chips, ...others.map(name => button(`${name} ✕`, 'ku-chip ku-knower seen', () => flip(name), 'Убрать из знающих'))]),
+          element('div', { className: 'ku-row', style: { marginTop: '6px' } }, [extra, button('Добавить', 'btn small', addExtra, 'Имя героя, которого нет в списке выше')]),
+          element('details', { className: 'ku-secret-detail' }, [element('summary', { text: 'Текст секрета' }), element('p', { text: section.text })]),
+        ]));
+      }
+    }
     return view;
   }
 
@@ -685,6 +712,10 @@ export const KNOWLEDGE_STYLE = `
 .ku-info-dot{width:20px;height:20px;min-height:20px;padding:0;margin-left:8px;border-radius:50%;border:1px solid var(--k-line);background:transparent;color:var(--k-muted);font:inherit;font-size:11px;font-weight:700;line-height:1;cursor:pointer;flex:0 0 auto;vertical-align:middle}
 .ku-info-dot:hover,.ku-info-dot[aria-expanded=true]{border-color:var(--k-accent);color:var(--k-accent)}
 .ku-inforow{display:flex;align-items:center;gap:0}
+.ku-glue{white-space:nowrap}
+.ku-glue.row{display:flex;align-items:center;min-width:0}
+.ku-glue.row>:first-child{flex:1 1 auto;min-width:0}
+.ku-info-note{white-space:normal}
 .ku-inforow-title{font-weight:700}
 .ku-inforow.alone{margin:0 0 4px}
 .ku-info-note{margin:4px 0 10px}
@@ -768,6 +799,4 @@ button.ku-chip.told{background:var(--k-accent-soft)}
 .ku-quote{margin:8px 0;padding:8px 12px;border-left:3px solid var(--k-warn);background:var(--k-warn-soft);border-radius:0 8px 8px 0;font-style:italic}
 .ku-leak-card{border-color:var(--k-warn)}
 .nav .badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;border:1px solid var(--k-warn);color:var(--k-warn);font-size:11px;font-weight:700;display:inline-grid;place-items:center;box-sizing:border-box}
-.dock .nav .badge{position:absolute;top:2px;right:2px;margin:0;min-width:15px;height:15px;font-size:9px;background:var(--k-bg)}
-.dock .nav button{position:relative}
 `;

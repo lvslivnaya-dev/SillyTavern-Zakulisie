@@ -140,10 +140,10 @@ const toMinutes = value => {
   return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
 };
 const toClock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-export const WEATHER_PARTS_MAX = 3;
+export const WEATHER_PARTS_MAX = 4;
 
 /**
- * The weather of ONE day in up to three stretches: [{ from: 'HH:MM', kind, temp?, tempDelta?, text }]. The first one starts the day (00:00),
+ * The weather of ONE day in up to four stretches: [{ from: 'HH:MM', kind, temp?, tempDelta?, text }]. The first one starts the day (00:00),
  * the next ones say when it changes. `temp` is fixed, `tempDelta` shifts the forecast's temperature.
  */
 export function cleanWeatherParts(raw) {
@@ -380,14 +380,16 @@ export function weatherFor(state, { plan, climates = [], date = '', day = state?
     const stretches = scenario.parts ?? [];
     let now = scenario;
     let later = [];
+    // a stretch with its own temperature is told as it is: the hour is already in it
+    const shown = item => (stretches.length && item.temp != null ? item.temp : withPart(tempOf(item)));
     if (stretches.length) {
       const minutes = toMinutes(time);
       let index = 0;
       if (minutes != null) stretches.forEach((item, at) => { if (toMinutes(item.from) <= minutes) index = at; });
       now = stretches[index];
-      later = stretches.slice(index + 1).map(item => ({ at: item.from, kind: item.kind, temp: withPart(tempOf(item)), text: item.text }));
+      later = stretches.slice(index + 1).map(item => ({ at: item.from, kind: item.kind, temp: shown(item), text: item.text }));
     }
-    return { kind: now.kind, temp: withPart(tempOf(now)), text: now.text, source: 'scenario', scenario: scenario.name, ...(scenario.manual ? { manual: true } : {}), ...(later.length ? { later } : {}) };
+    return { kind: now.kind, temp: shown(now), text: now.text, source: 'scenario', scenario: scenario.name, ...(scenario.manual ? { manual: true } : {}), ...(later.length ? { later } : {}) };
   }
   if (base) return { kind: base.kind, temp: withPart(base.temp), text: '', source: 'forecast' };
   return null;
@@ -399,7 +401,7 @@ export function weekForecast(state, { plan, climates = [], dateOfDay = () => '',
   if (!fromDay) return out;
   for (let day = fromDay; day < fromDay + count; day += 1) {
     // What was set by hand or by the chronicler belongs to TODAY only (a lock too): other days show the plan and the forecast.
-    const found = weatherFor({ ...state, world: { ...state?.world, weather: day === (state?.world?.clock?.day ?? 0) ? state?.world?.weather : null } }, { plan, climates, date: dateOfDay(day), day, part: 'day', time: day === (state?.world?.clock?.day ?? 0) ? undefined : '', climate, monthOf });
+    const found = weatherFor({ ...state, world: { ...state?.world, weather: day === (state?.world?.clock?.day ?? 0) ? state?.world?.weather : null } }, { plan, climates, date: dateOfDay(day), day, part: 'day', time: day === (state?.world?.clock?.day ?? 0) ? undefined : '13:00', climate, monthOf });
     if (found) out.push({ day, date: dateOfDay(day), ...found });
   }
   return out;
@@ -414,7 +416,9 @@ export function weatherLine(weather) {
   const later = (weather.later ?? []).filter(item => WEATHER_KINDS[item.kind])
     .map(item => `from ${item.at} ${WEATHER_KINDS[item.kind].en}${item.temp == null ? '' : `, about ${item.temp > 0 ? '+' : ''}${item.temp}°C`}${item.text ? ` (${item.text})` : ''}`);
   const change = later.length ? ` | planned change later today: ${later.join('; ')} — when the story's time reaches it, let the weather turn (a look at the window, the first drops, the wind changing), never announce it` : '';
-  return `weather: ${WEATHER_KINDS[weather.kind].en}${temp}${weather.text ? ` — ${weather.text}` : ''}${change}`;
+  const warnings = (weather.alerts ?? []).map(item => `${item.when}${item.at && item.at !== '00:00' ? ` from ${item.at}` : ''}: ${item.en} (advice: ${item.enAdvice})`);
+  const alert = warnings.length ? ` | official weather warning, pushed to everyone's phone, the user's character included (where there are no phones, people learn it the way that world does): ${warnings.join('; ')} — let people react naturally when it matters, never recite the warning` : '';
+  return `weather: ${WEATHER_KINDS[weather.kind].en}${temp}${weather.text ? ` — ${weather.text}` : ''}${change}${alert}`;
 }
 
 /** «🌧 14°» for the drawer. */

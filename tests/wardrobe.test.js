@@ -65,7 +65,7 @@ test('the chronicler sees the cards and the looks; «надел форму» put
   state = applyAnalysisResult(state, put, { messageId: '5', messageIndex: 5, transactionId: 'message:5' }, [], { trackWorld: true, wardrobe }).state;
   assert.deepEqual(state.world.wardrobe[mikey.id].cardIds, look.cardIds);
   assert.match(state.world.wardrobe[mikey.id].outfit, /Токкофуку/);
-  const off = { operations: [], world: parseWorld({ outfits: [{ entityId: mikey.id, outfit: 'широкие штаны и повязка, без кителя', cardIds: [pants.id, band.id, 'ghost'] }] }), knowledge: null };
+  const off = { operations: [], world: parseWorld({ outfits: [{ entityId: mikey.id, outfit: 'широкие штаны и повязка, без кителя', cardIds: [pants.id, band.id, 'ghost'], takenOffCardIds: [jacket.id] }] }), knowledge: null };
   state = applyAnalysisResult(state, off, { messageId: '6', messageIndex: 6, transactionId: 'message:6' }, [], { trackWorld: true, wardrobe }).state;
   assert.deepEqual(state.world.wardrobe[mikey.id].cardIds, [pants.id, band.id], 'unknown IDs dropped');
   assert.equal(state.world.wardrobe[mikey.id].outfit, 'широкие штаны и повязка, без кителя');
@@ -238,4 +238,18 @@ test('an answer of a model that never got the picture is an error, not a descrip
   assert.throws(() => parseDescription('{"name":"x","description":"Изображение недоступно, комплект одежды не виден."}'), /не увидела картинку/);
   assert.throws(() => parseDescription("I can't see the image — the base64 data appears truncated."), /не увидела картинку/);
   assert.equal(parseDescription('{"name":"Худи","description":"Серое худи с капюшоном и карманом-кенгуру."}').description, 'Серое худи с капюшоном и карманом-кенгуру.');
+});
+
+test('a description that says nothing about a worn piece does not take it off', () => {
+  const { wardrobe, jacket, pants } = closet();
+  const state = applyOperations(chat(), [createOperation('wardrobe.set', { entityId: mikey.id, outfit: composeOutfit(wardrobe, [jacket.id, pants.id]), cardIds: [jacket.id, pants.id] })]);
+  const run = outfits => applyAnalysisResult(state, { operations: [], world: parseWorld({ outfits }), knowledge: null },
+    { messageId: '7', messageIndex: 7, transactionId: 'message:7' }, [], { trackWorld: true, wardrobe }).state.world.wardrobe[mikey.id];
+  const coat = run([{ entityId: mikey.id, outfit: 'пальто с меховым воротником' }]);
+  assert.deepEqual(coat.cardIds, [jacket.id, pants.id]);
+  assert.match(coat.outfit, /^пальто с меховым воротником; .*Токкофуку/);
+  const bare = run([{ entityId: mikey.id, takenOffCardIds: [jacket.id, 'ghost'] }]);
+  assert.deepEqual(bare.cardIds, [pants.id]);
+  assert.doesNotMatch(bare.outfit, /Токкофуку/);
+  assert.equal(run([{ entityId: mikey.id, takenOffCardIds: [jacket.id, pants.id] }]).cardIds, undefined);
 });

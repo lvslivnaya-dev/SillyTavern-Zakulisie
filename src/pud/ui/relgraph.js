@@ -1,6 +1,6 @@
 /**
  * «График отношений»: как менялись шкалы линии «А → Б» по ходу чата. Вкладка рисует график,
- * а любую линию можно закрепить маленьким виджетом на экране или мини-графиком в шторке сцены.
+ * а любую линию можно закрепить мини-графиком в шторке сцены.
  * Данные приходят из моста Кулис (bridge.scene.lines / scales / series), состояние не меняется.
  */
 import { buildColorsPrompt, colorsFromReply } from '../core/color-ai.js';
@@ -8,7 +8,6 @@ import { report } from '../core/guard.js';
 import { SERIES_COLORS, STICKER_PALETTE, STICKER_ROLES, STICKER_THRESHOLD, chartPath, cleanStickerColor, normalizeRelGraph, normalizeStickers, stickerCss, stickerLook, zeroY } from '../core/relgraph.js';
 import { watchRail, railHost } from './rail-extras.js';
 
-export const WIDGET_CLASS = 'pud-relw';
 export const RAIL_CLASS = 'pud-relrail';
 const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
@@ -35,6 +34,8 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
   const gen = { desc: '', busy: false, note: '' };
   settings.relGraph = { ...normalizeRelGraph(settings.relGraph), positions: settings.relGraph?.positions && typeof settings.relGraph.positions === 'object' ? settings.relGraph.positions : {} };
   const cfg = () => settings.relGraph;
+  // the screen widgets are gone: pins made as widgets are dropped, the mini graphs of the drawer stay
+  settings.relGraph.pinned = (settings.relGraph.pinned ?? []).filter(item => item.place === 'rail');
   const persist = () => { try { save(); } catch (error) { report('график отношений: сохранение', error); } };
   const lines = () => { try { return api?.lines?.() ?? []; } catch { return []; } };
   const scales = () => { try { return api?.scales?.() ?? []; } catch { return []; } };
@@ -64,6 +65,13 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
     const bar = cell.value >= 0 ? `left:50%;width:${width}%` : `left:${50 - width}%;width:${width}%`;
     return `<span class="pud-rel-cell" title="${escapeHtml(cell.label)}: ${Math.round(cell.value)} (${signed(cell.delta)} за последние изменения)"><span class="pud-scale-mark">${markOf(cell.id, cell.label)}</span><span class="pud-rel-bar"><i class="${cell.value < 0 ? 'neg' : 'pos'}" style="${bar}"></i></span><b>${Math.round(cell.value)}</b>${trendHtml(cell.delta)}</span>`;
   };
+  /** The hidden lines are the chat's own (Kulisy: the same list as the eye in «Обзор пар»); without that bridge method — this module's own list. */
+  const hiddenIds = () => { try { return api?.hidden ? [...api.hidden()] : cfg().hidden; } catch { return cfg().hidden; } };
+  const setHidden = (id, on) => {
+    if (api?.setHidden) { try { api.setHidden(id, on); } catch (error) { report('график отношений: скрыть линию', error); } return; }
+    const c = cfg();
+    c.hidden = on ? [...new Set([...c.hidden, id])].slice(-100) : c.hidden.filter(item => item !== id);
+  };
   const scalesFor = lineId => { const own = cfg().lineScales[lineId]; return own ?? cfg().scaleIds; };
   let editingLine = '';
   const overviewHtml = () => {
@@ -72,26 +80,27 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
     let rows = [];
     try { rows = api?.overview?.(union) ?? []; } catch { rows = []; }
     if (!rows.length) return '<p class="pud-lib-empty">Линий отношений пока нет: они появятся, когда в Кулисах будет связь «А → Б».</p>';
-    const shown = rows.filter(row => !c.hidden.includes(row.id));
+    const hiddenNow = hiddenIds();
+    const shown = rows.filter(row => !hiddenNow.includes(row.id));
     const rank = id => { const at = c.top.indexOf(id); return at < 0 ? 999 : at; };
     shown.sort((a, b) => rank(a.id) - rank(b.id));
-    const hidden = rows.filter(row => c.hidden.includes(row.id));
+    const hidden = rows.filter(row => hiddenNow.includes(row.id));
     const act = (kind, row, text, title, extra = '') => `<button type="button" class="pud-rel-act${(kind === 'top' && c.top.includes(row.id)) || (kind === 'edit' && editingLine === row.id) ? ' on' : ''}" data-rel="${kind}" data-id="${escapeHtml(row.id)}"${extra} title="${title}" aria-label="${title}">${text}</button>`;
     const picker = row => `<span class="pud-rel-picker"><span class="pud-relscales">${scales().map(item => `<button type="button" class="pud-scale-btn${scalesFor(row.id).includes(item.id) ? ' on' : ''}" data-rel="scale" data-id="${escapeHtml(row.id)}" data-sid="${escapeHtml(item.id)}" title="${escapeHtml(item.label)}" aria-label="${escapeHtml(item.label)}" aria-pressed="${scalesFor(row.id).includes(item.id)}">${markOf(item.id, item.label)}</button>`).join('')}</span>${c.lineScales[row.id] ? act('reset', row, 'Как у всех', 'Вернуть общий набор шкал') : '<small class="pud-hint">Набор общий. Измените, чтобы у этой линии был свой.</small>'}</span>`;
     const list = shown.length
       ? `<ul class="pud-rel-over">${shown.map(row => {
         const mine = scalesFor(row.id);
         const cells = row.scales.filter(cell => mine.includes(cell.id));
-        return `<li class="pud-rel-line${c.top.includes(row.id) ? ' top' : ''}"><span class="pud-rel-head"><span class="pud-rel-name">${escapeHtml(row.label)}${c.lineScales[row.id] ? ' <small title="У линии свой набор шкал">✎</small>' : ''}</span><span class="pud-rel-acts">${act('top', row, '📌', c.top.includes(row.id) ? 'Открепить от верха' : 'Закрепить наверху')}${act('edit', row, '⚙', 'Какие шкалы отслеживать у этой линии')}${act('hide', row, '🙈', 'Не отслеживать эту линию')}</span></span>${editingLine === row.id ? picker(row) : ''}<span class="pud-rel-cells">${cells.map(cellHtml).join('') || '<small class="pud-hint">Шкалы не выбраны: нажмите ⚙.</small>'}</span></li>`;
+        return `<li class="pud-rel-line${c.top.includes(row.id) ? ' top' : ''}"><span class="pud-rel-head"><span class="pud-rel-name">${escapeHtml(row.label)}${c.lineScales[row.id] ? ' <small title="У линии свой набор шкал">✎</small>' : ''}</span><span class="pud-rel-acts">${act('top', row, '📌', c.top.includes(row.id) ? 'Открепить от верха' : 'Закрепить наверху')}${act('edit', row, '⚙', 'Какие шкалы отслеживать у этой линии')}${act('hide', row, '🙈', 'Скрыть линию (вернуть можно внизу, в «Скрытые линии»)')}</span></span>${editingLine === row.id ? picker(row) : ''}<span class="pud-rel-cells">${cells.map(cellHtml).join('') || '<small class="pud-hint">Шкалы не выбраны: нажмите ⚙.</small>'}</span></li>`;
       }).join('')}</ul>`
       : '<p class="pud-lib-empty">Все линии скрыты: верните нужные ниже.</p>';
     const back = hidden.length
-      ? `<details class="pud-rel-hidden"><summary>Не отслеживаются (${hidden.length})</summary><ul class="pud-rel-shifts">${hidden.map(row => `<li class="pud-rel-restore"><span class="pud-rel-shift-line">${escapeHtml(row.label)}</span>${act('show', row, 'Вернуть', 'Снова отслеживать')}</li>`).join('')}</ul></details>`
+      ? `<details class="pud-rel-hidden"><summary>Скрытые линии (${hidden.length})</summary><ul class="pud-rel-shifts">${hidden.map(row => `<li class="pud-rel-restore"><span class="pud-rel-shift-line">${escapeHtml(row.label)}</span>${act('show', row, 'Показать', 'Показать линию снова')}</li>`).join('')}</ul></details>`
       : '';
     return list + back;
   };
   const shiftsHtml = limit => {
-    const list = shiftsOf(limit * 4).filter(item => !cfg().hidden.includes(item.lineId)).slice(0, limit);
+    const list = shiftsOf(limit * 4).filter(item => !hiddenIds().includes(item.lineId)).slice(0, limit);
     if (!list.length) return '<p class="pud-lib-empty">Сдвигов пока не было.</p>';
     return `<ul class="pud-rel-shifts">${list.map(item => `<li${Number.isInteger(item.index) ? ` data-msg="${item.index}" title="Показать сообщение №${item.index}"` : ''}><span class="pud-scale-mark">${markOf(item.scaleId, scales().find(s => s.id === item.scaleId)?.label ?? item.scaleId)}</span><b class="${item.delta < 0 ? 'neg' : 'pos'}">${signed(item.delta)}</b><span class="pud-rel-shift-line">${escapeHtml(item.label)}</span><small>${Number.isInteger(item.index) ? `#${item.index}` : ''}</small></li>`).join('')}</ul>`;
   };
@@ -101,69 +110,6 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
     doc.querySelector(`#chat .mes[mesid="${found.dataset.msg}"]`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
     return true;
   };
-
-  // ───────── виджеты на экране
-  const widgets = new Map();
-  function paintWidget(entry) {
-    const list = seriesFor(entry.lineId, entry.scaleIds);
-    const box = entry.node.querySelector('.pud-relw-body');
-    box.innerHTML = list.length ? `${chartSvg(list, { width: 230, height: 80, small: true })}${legend(list)}` : '<p class="pud-lib-empty">Пока нет изменений.</p>';
-  }
-  function syncWidgets() {
-    const wanted = cfg().pinned.filter(item => item.place === 'widget');
-    for (const [id, entry] of widgets) {
-      if (!wanted.some(item => item.lineId === id)) { entry.node.remove(); widgets.delete(id); }
-    }
-    for (const item of wanted) {
-      let entry = widgets.get(item.lineId);
-      if (!entry) {
-        const node = doc.createElement('section');
-        node.className = WIDGET_CLASS;
-        node.dataset.line = item.lineId;
-        node.innerHTML = `<header class="pud-relw-head"><span class="pud-relw-title"></span><button type="button" class="pud-relw-x" title="Убрать виджет" aria-label="Убрать виджет">×</button></header><div class="pud-relw-body"></div>`;
-        const pos = cfg().positions[item.lineId] ?? { left: 14 + widgets.size * 20, top: 130 + widgets.size * 20 };
-        node.style.left = `${pos.left}px`;
-        node.style.top = `${pos.top}px`;
-        doc.body.append(node);
-        entry = { node, lineId: item.lineId, scaleIds: item.scaleIds };
-        widgets.set(item.lineId, entry);
-        dragify(node, item.lineId);
-      }
-      entry.scaleIds = item.scaleIds;
-      entry.node.querySelector('.pud-relw-title').textContent = labelOf(item.lineId);
-      paintWidget(entry);
-    }
-  }
-  function dragify(node, lineId) {
-    const head = node.querySelector('.pud-relw-head');
-    let start = null;
-    head.addEventListener('pointerdown', event => {
-      if (event.target.closest('button')) return;
-      start = { x: event.clientX, y: event.clientY, left: node.offsetLeft, top: node.offsetTop };
-      head.setPointerCapture?.(event.pointerId);
-    });
-    head.addEventListener('pointermove', event => {
-      if (!start) return;
-      const left = Math.max(0, Math.min(view.innerWidth - 60, start.left + event.clientX - start.x));
-      const top = Math.max(0, Math.min(view.innerHeight - 40, start.top + event.clientY - start.y));
-      node.style.left = `${left}px`;
-      node.style.top = `${top}px`;
-    });
-    const end = () => {
-      if (!start) return;
-      start = null;
-      cfg().positions[lineId] = { left: node.offsetLeft, top: node.offsetTop };
-      persist();
-    };
-    head.addEventListener('pointerup', end);
-    head.addEventListener('pointercancel', end);
-  }
-  const onWidgetClick = event => {
-    const close = event.target.closest?.(`.${WIDGET_CLASS} .pud-relw-x`);
-    if (!close) return;
-    unpin(close.closest(`.${WIDGET_CLASS}`).dataset.line);
-  };
-  doc.addEventListener('click', onWidgetClick);
 
   // ───────── мини-графики в шторке
   function paintRail(rail = doc.getElementById('ku-scene-chips')) {
@@ -189,14 +135,12 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
     const rest = cfg().pinned.filter(item => item.lineId !== lineId);
     cfg().pinned = [...rest, { lineId, scaleIds: [...scaleIds], place }].slice(-8);
     persist();
-    syncWidgets();
     paintRail();
     render();
   }
   function unpin(lineId) {
     cfg().pinned = cfg().pinned.filter(item => item.lineId !== lineId);
     persist();
-    syncWidgets();
     paintRail();
     render();
   }
@@ -289,12 +233,11 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
         <label class="pud-peek-fields"><span>Линия</span><select data-field="line">${all.map(item => `<option value="${escapeHtml(item.id)}"${item.id === lineId ? ' selected' : ''}>${escapeHtml(item.label)}</option>`).join('') || '<option value="">— линий пока нет —</option>'}</select></label>
         <div class="pud-relbox">${list.length ? `${chartSvg(list, { width: 520, height: 160 })}${legend(list)}` : '<p class="pud-lib-empty">Для этой линии пока нет изменений выбранных шкал.</p>'}</div>
         <div class="pud-peek-city">
-          <button type="button" class="menu_button" data-act="widget"${lineId ? '' : ' disabled'}>Закрепить виджетом</button>
           <button type="button" class="menu_button" data-act="rail"${lineId ? '' : ' disabled'}>Закрепить в шторке</button>
           ${pinnedHere ? '<button type="button" class="menu_button" data-act="unpin">Открепить</button>' : ''}
         </div>
       </details>
-      ${c.pinned.length ? `<div class="pud-card pud-card-col"><b>Закреплено</b><ul class="pud-thread-list">${c.pinned.map(item => `<li class="pud-thread"><span class="pud-thread-text">${escapeHtml(labelOf(item.lineId))} · ${item.place === 'rail' ? 'в шторке' : 'виджет'}</span><button type="button" class="menu_button" data-act="unpin-id" data-id="${escapeHtml(item.lineId)}">Открепить</button></li>`).join('')}</ul></div>` : ''}`;
+      ${c.pinned.length ? `<div class="pud-card pud-card-col"><b>Закреплено</b><ul class="pud-thread-list">${c.pinned.map(item => `<li class="pud-thread"><span class="pud-thread-text">${escapeHtml(labelOf(item.lineId))} · в шторке</span><button type="button" class="menu_button" data-act="unpin-id" data-id="${escapeHtml(item.lineId)}">Открепить</button></li>`).join('')}</ul></div>` : ''}`;
     if (!foldTab) pane.append(stickerHost);
   }
   /** Закрепить линию наверху сводки, скрыть, вернуть или задать ей свой набор шкал. */
@@ -305,8 +248,8 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
     const c = cfg();
     const kind = button.dataset.rel;
     if (kind === 'top') c.top = c.top.includes(id) ? c.top.filter(item => item !== id) : [...c.top, id].slice(-20);
-    else if (kind === 'hide') { c.hidden = [...new Set([...c.hidden, id])].slice(-100); c.top = c.top.filter(item => item !== id); if (editingLine === id) editingLine = ''; }
-    else if (kind === 'show') c.hidden = c.hidden.filter(item => item !== id);
+    else if (kind === 'hide') { setHidden(id, true); c.top = c.top.filter(item => item !== id); if (editingLine === id) editingLine = ''; }
+    else if (kind === 'show') setHidden(id, false);
     else if (kind === 'edit') editingLine = editingLine === id ? '' : id;
     else if (kind === 'reset') delete c.lineScales[id];
     else if (kind === 'scale') {
@@ -337,7 +280,7 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
         <summary>График по шагам</summary>
         <select data-q="line">${all.map(item => `<option value="${escapeHtml(item.id)}"${item.id === lineId ? ' selected' : ''}>${escapeHtml(item.label)}</option>`).join('') || '<option value="">— линий пока нет —</option>'}</select>
         <div class="pud-relbox">${list.length ? `${chartSvg(list, { width: 280, height: 110 })}${legend(list)}` : '<p class="pud-lib-empty">Пока нет изменений.</p>'}</div>
-        <div class="pud-peek-city"><button type="button" class="menu_button" data-q="widget"${lineId ? '' : ' disabled'}>Виджетом</button><button type="button" class="menu_button" data-q="rail"${lineId ? '' : ' disabled'}>В шторку</button></div>
+        <div class="pud-peek-city"><button type="button" class="menu_button" data-q="rail"${lineId ? '' : ' disabled'}>В шторку</button></div>
       </details>`;
     el.onchange = event => {
       const target = event.target;
@@ -347,8 +290,7 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
       if (relAction(event.target) || toMessage(event.target)) return;
       const target = event.target.closest?.('[data-q]');
       if (!target || !lineId) return;
-      if (target.dataset.q === 'widget') pin(lineId, cfg().scaleIds, 'widget');
-      else if (target.dataset.q === 'rail') pin(lineId, cfg().scaleIds, 'rail');
+      if (target.dataset.q === 'rail') pin(lineId, cfg().scaleIds, 'rail');
     };
   }
   const unregisterQuick = shared.quick?.register({ id: 'relgraph', icon: '💞', title: 'Отношения', render: renderQuick });
@@ -399,36 +341,38 @@ export function startRelGraph(doc, { context, settings, save, shared = {}, bridg
     const target = event.target.closest?.('[data-act]');
     if (!target) return;
     const lineId = currentLineId();
-    if (target.dataset.act === 'widget' && lineId) pin(lineId, cfg().scaleIds, 'widget');
-    else if (target.dataset.act === 'rail' && lineId) pin(lineId, cfg().scaleIds, 'rail');
+    if (target.dataset.act === 'rail' && lineId) pin(lineId, cfg().scaleIds, 'rail');
     else if (target.dataset.act === 'unpin' && lineId) unpin(lineId);
     else if (target.dataset.act === 'unpin-id') unpin(target.dataset.id);
   };
   const hosts = [pane, stickerHost].filter(Boolean);
   for (const host of hosts) { host.addEventListener('change', onChange); host.addEventListener('input', onInput); host.addEventListener('click', onClick); }
   if (!foldTab && pane) pane.append(stickerHost);
+  // for the visual presets: the colours of the stickers that are on now, and a way to put a set on
+  const presetApi = {
+    get: () => structuredClone(normalizeStickers(cfg().stickers)),
+    set: stickers => { settings.relGraph.stickers = normalizeStickers(stickers); persist(); paintRail(); shared.quick?.refresh('relgraph'); render(); },
+  };
+  shared.visual = { ...(shared.visual ?? {}), relations: presetApi };
   const paneObserver = pane ? new view.MutationObserver(() => { if (!pane.hidden) render(); }) : null;
   paneObserver?.observe(pane, { attributes: true, attributeFilter: ['hidden'] });
 
   const types = context.eventTypes ?? {};
   const events = context.eventSource;
-  const refresh = () => { syncWidgets(); paintRail(); if (pane && !pane.hidden) render(); shared.quick?.refresh('relgraph'); };
+  const refresh = () => { paintRail(); if (pane && !pane.hidden) render(); shared.quick?.refresh('relgraph'); };
   if (types.CHAT_CHANGED && events?.on) events.on(types.CHAT_CHANGED, refresh);
   const unsubscribeScene = api?.subscribe?.(refresh) ?? (() => {});
-  syncWidgets();
   render();
 
   return () => {
     unregisterQuick?.();
+    if (shared.visual?.relations === presetApi) delete shared.visual.relations;
     stopRail();
     unsubscribeScene();
     paneObserver?.disconnect();
     for (const host of hosts) { host.removeEventListener('change', onChange); host.removeEventListener('input', onInput); host.removeEventListener('click', onClick); }
     foldTab?.remove?.();
-    doc.removeEventListener('click', onWidgetClick);
     if (types.CHAT_CHANGED) events?.removeListener?.(types.CHAT_CHANGED, refresh);
-    for (const entry of widgets.values()) entry.node.remove();
-    widgets.clear();
     for (const node of doc.querySelectorAll(`.${RAIL_CLASS}`)) node.remove();
     tab?.remove?.();
   };

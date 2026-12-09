@@ -6,7 +6,6 @@
  */
 import { icon } from './icons.js';
 import { createWindow } from './window.js';
-import { EQ_SPOT } from './backstage.js';
 
 export const HUB_BUTTON_ID = 'pud-hub-button';
 export const HUB_CLASS = 'pud-hub-on';
@@ -16,6 +15,8 @@ export const HUB_TABS = [
   { id: 'api', title: 'Соединение', icon: 'plug', drawer: 'sys-settings-button', content: 'rm_api_block' },
   { id: 'format', title: 'Формат ответа', icon: 'type', drawer: 'advanced-formatting-button', content: 'AdvancedFormatting' },
   { id: 'user', title: 'Пользователь', icon: 'user', drawer: 'user-settings-button', content: 'user-settings-block' },
+  // the lorebooks of the tavern itself: the encyclopedia of worlds took their place, so the button leaves the top bar and the page lives here
+  { id: 'wi', title: 'Лорбуки таверны', icon: 'doc', drawer: 'WI-SP-button', content: 'WorldInfo' },
   { id: 'bg', title: 'Фон', icon: 'image', drawer: 'backgrounds-button', content: 'Backgrounds' },
 ];
 
@@ -25,18 +26,18 @@ export const HUB_TABS = [
  * labels: как назвать вкладку внутри группы, если на странице название другое.
  */
 export const HUB_GROUPS = [
-  { id: 'tavern', block: 'native', title: 'Таверна', icon: 'sliders', hint: 'Родные настройки таверны', members: ['ai', 'api', 'format', 'user', 'wand'] },
-  { id: 'helpers', block: 'sliva', title: 'Помощники', icon: 'chat', hint: 'Ассистенты, кнопки пресета, промпты, повторы', members: ['assistants', 'chips', 'prompts', 'repeats', 'k-names'] },
+  { id: 'tavern', block: 'native', title: 'Таверна', icon: 'sliders', hint: 'Родные настройки таверны', members: ['ai', 'api', 'format', 'user', 'wi', 'wand'] },
+  { id: 'helpers', block: 'sliva', title: 'Помощники', icon: 'chat', hint: 'Сиеста, кнопки пресета, промпты, повторы', members: ['assistants', 'chips', 'prompts', 'repeats', 'k-names'] },
   { id: 'diag', block: 'sliva', title: 'Диагностика и проверки', icon: 'chart', hint: 'История, диагностика, проверка ответов', members: ['k-journal', 'k-diagnostics', 'k-checks'] },
-  { id: 'look', block: 'visual', title: 'Оформление', icon: 'wand', hint: 'Пресеты, фон, палитра, иконки', members: ['vpresets', 'bg', 'palette', 'icons'] },
+  { id: 'look', block: 'visual', title: 'Оформление', icon: 'wand', hint: 'Пресеты, фон, палитра, иконки, расположение панелей', members: ['vpresets', 'bg', 'palette', 'icons', 'ornament', 'k-layout'] },
 ];
 
 /** Блок «Родные настройки»: то, что есть в самой таверне (порядок — как здесь). */
-export const NATIVE_TABS = ['ai', 'api', 'format', 'user', 'wand'];
+export const NATIVE_TABS = ['ai', 'api', 'format', 'user', 'wi', 'wand'];
 /** Блок «Сливовые приблуды»: всё своё от Закулисья. Неизвестные вкладки попадают сюда же, в конец. */
-export const SLIVA_TABS = ['assistants', 'chips', 'prompts', 'repeats', 'k-names', 'k-modules', 'k-journal', 'k-diagnostics', 'k-checks', 'k-models', 'k-prompt', 'k-data', 'k-dice', 'relgraph', 'threads', 'mood', 'peek'];
+export const SLIVA_TABS = ['assistants', 'chips', 'prompts', 'repeats', 'k-names', 'k-modules', 'k-journal', 'k-diagnostics', 'k-checks', 'k-models', 'k-prompt', 'k-data', 'k-dice', 'relgraph', 'threads', 'peek'];
 /** Блок «Визуал»: идёт после своих приблуд и перед ссылками. */
-export const VISUAL_TABS = ['vpresets', 'bg', 'palette', 'icons'];
+export const VISUAL_TABS = ['vpresets', 'bg', 'palette', 'icons', 'ornament', 'k-layout'];
 
 
 
@@ -178,6 +179,8 @@ export function startHub(doc, { settings, save, stopAll, shared = {} }) {
       const observer = new view.MutationObserver(() => {
         if (!nativeIcon.classList.contains('openIcon')) return;
         nativeIcon.classList.replace('openIcon', 'closedIcon');
+        // a pinned drawer: the tavern «clicks» it open by itself after every reload, the window must not pop up for that
+        if (nativeIcon.classList.contains('drawerPinnedOpen')) return;
         select(tab.id);
         hub.open();
       });
@@ -218,10 +221,6 @@ export function startHub(doc, { settings, save, stopAll, shared = {} }) {
   links.className = 'pud-links';
   links.innerHTML = HUB_LINKS.map(link => `<a href="${link.href}" target="_blank" rel="noopener noreferrer" title="${link.title}" aria-label="${link.title}">${icon(link.icon)}</a>`).join('');
   tabs.append(links);
-  const eqSpot = doc.createElement('div');
-  eqSpot.innerHTML = EQ_SPOT;
-  const eq = eqSpot.firstElementChild;
-  if (eq) tabs.append(eq);
   // «Закулисье» — кнопкой-значком в ряду ссылок, а не отдельной строкой списка
   if (ownTab) {
     ownTab.title = 'Закулисье';

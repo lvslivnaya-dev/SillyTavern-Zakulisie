@@ -6,12 +6,14 @@
  * Every change to a place re-syncs the open chat right away; other chats catch up
  * when they are opened (see syncChat).
  */
+import { cloneToWorlds, moveToWorld, setWorldPersona } from '../core/world-cards.js';
+import { addWorldFolder, moveToWorldFolder, removeWorldFolder } from '../core/world-folders.js';
 import {
   LIBRARY_LIMITS, cardIsEnglish, cardRussianSections, saveAuTemplate, removeAuTemplate, addCharacterDrafts, countLatinAliases, stripLatinAliases, addName, checkCardSources, updateName, moveLibraryCharacters, moveLibraryEntries, noteFinder, refreshLibraryCharacter, addDrafts, addFolder, addItemDrafts, addLibraryCharacter, addLibraryItem, addLocation, duplicateLibraryCharacter, duplicateLocation, emptyLibrary, exportLibrary,
   folderWithDescendants, importLibrary, normalizeLibrary, removeFolder, removeLibraryCharacter, removeLibraryItem, removeLocation, uniqueId, updateFolder, updateLibraryCharacter, updateLibraryItem, updateLocation,
 } from '../core/index.js';
-import { draftFromMarkdown, draftsFromLorebook, draftsFromMarkdownFiles, draftsFromMarkdownNote, listLorebookEntries } from './location-import.js';
-import { draftFromPersonaNote, draftFromQuestionnaire, draftsFromLorebookCharacters, draftsFromPersonaNotes, draftsFromQuestionnaires, listLorebookCharacters } from './character-import.js';
+import { draftFromMarkdown, draftsFromMarkdownFiles, draftsFromMarkdownNote } from './location-import.js';
+import { draftFromPersonaNote, draftFromQuestionnaire, draftsFromPersonaNotes, draftsFromQuestionnaires } from './character-import.js';
 import { addFromTreePicture, newLibraryFiles, placeFromLibraryPath } from './library-inbox.js';
 import { cardLinks, linkCards, syncCardLinks, unlinkCards } from './card-links.js';
 import { linkOperations, linkedCards, saveCardDraft, syncOperations, unlinkOperations } from './location-links.js';
@@ -218,6 +220,56 @@ export function createLibraryCallbacks(deps) {
     return map;
   }
 
+  /**
+   * Cards removed for good: the card, its sections, records, closet and pictures, what other cards remember of it, and outside the library
+   * (deps.cardTraces / deps.forgetTraces) the tavern persona, the clans, the forms of the name. Chats are asked about separately.
+   * `auto`: by the term of the Archive, nothing is asked. `tavernGone`: the persona was just removed in the tavern. → how many.
+   */
+  async function removeCards(cardIds, { auto = false, tavernGone = false } = {}) {
+    const cards = (library.get().characters ?? []).filter(card => cardIds.includes(card.id));
+    if (!cards.length) return 0;
+    const found = await deps.cardTraces?.(cards) ?? { avatars: [], personas: [], chats: { only: [], mixed: [], failed: 0 } };
+    if (!auto) {
+      const names = `${cards.slice(0, 25).map(card => card.name).join(', ')}${cards.length > 25 ? ` и ещё ${cards.length - 25}` : ''}`;
+      const lines = [
+        tavernGone ? `Персона удалена в таверне. Стереть и всё, что осталось в Закулисье: ${names}?` : `Удалить насовсем: ${names}?`,
+        'Сотрутся разделы, записи, шкафы, картинки, склонения имени и участие в родах.',
+        ...(found.personas.length ? [`Персоны таверны тоже удалятся: ${found.personas.map(item => item.name).join(', ')}.`] : []),
+        ...(found.chats.only.length || found.chats.mixed.length ? ['Про чаты спрошу отдельно.'] : []),
+      ];
+      if (!await confirm('Удалить карточку', lines.join('\n'))) return 0;
+    }
+    let chats = false;
+    if (!auto && found.chats.only.length) {
+      chats = await confirm(`Удалить и чаты (${found.chats.only.length})?`, [
+        'В этих чатах играли только за удаляемых:', deps.chatList?.(found.chats.only) ?? '',
+        ...(found.chats.mixed.length ? [`\nОстанутся (там играли и за других):\n${deps.chatList?.(found.chats.mixed) ?? ''}`] : []),
+        '\n«Да» сотрёт чаты насовсем. «Нет» оставит их.',
+      ].join('\n'));
+    }
+    const gone = new Set(cards.map(card => card.id));
+    let next = cards.reduce((result, card) => removeLibraryCharacter(result, card.id), library.get());
+    // what other cards remember: who knows a record, whom it is about
+    next = {
+      ...next,
+      characters: next.characters.map(card => (!card.records?.some(record => [...(record.knowsIds ?? []), ...(record.aboutIds ?? [])].some(id => gone.has(id))) ? card : {
+        ...card,
+        records: card.records.map(record => {
+          const clean = { ...record };
+          for (const key of ['knowsIds', 'aboutIds']) if (clean[key]) clean[key] = clean[key].filter(id => !gone.has(id));
+          return clean;
+        }),
+      })),
+    };
+    library.set(next);
+    const result = await deps.forgetTraces?.(cards, found, { chats });
+    if (result?.open) deps.notify?.('Открытый сейчас чат не удалён: перейдите в другой и удалите его в таверне.');
+    if (result?.failed) deps.notify?.(`Не удалились чаты: ${result.failed}. Подробности в консоли.`);
+    await syncOpenChat();
+    await forgetImages(cards.flatMap(card => [card.image, card.refImage]));
+    return cards.length;
+  }
+
   const callbacks = {
     onLibraryGet: () => ({ library: library.get(), linkedIds: [...linkedCards(getState()).keys()], linkedItemIds: [...linkedItems(getState()).keys()], linkedCharacterIds: [...cardLinks(getState()).keys()] }),
 
@@ -238,13 +290,16 @@ export function createLibraryCallbacks(deps) {
       const folder = current.folders.find(item => item.id === folderId);
       if (!folder) return false;
       if (inside.length || things.length || people.length || ids.size > 1) {
-        const ok = await confirm('Удалить папку', `Папка «${folder.name}» и всё внутри (локаций: ${inside.length}, вещей: ${things.length}, карточек: ${people.length}, папок: ${ids.size - 1}) будут удалены из библиотеки. В открытом чате места и вещи останутся обычными, а персонажи — без карточек. Продолжить?`);
+        const ok = await confirm('Удалить папку', `Папка «${folder.name}» и всё внутри (локаций: ${inside.length}, вещей: ${things.length}, карточек: ${people.length}, папок: ${ids.size - 1}) будут удалены из библиотеки. В открытом чате места и вещи останутся обычными, а персонажи — без карточек.${people.some(card => card.persona && card.avatar) ? ' Персоны таверны за этими карточками тоже удалятся (чаты останутся).' : ''} Продолжить?`);
         if (!ok) return false;
       }
+      const traces = people.length ? await deps.cardTraces?.(people) : null;
       const keep = traitsOf(new Set(inside.map(location => location.id)));
       const keepDescriptions = descriptionsOf(new Set(things.map(item => item.id)));
       library.set(removeFolder(current, folderId, { withContents: true }).library);
       await syncOpenChat(keep, keepDescriptions);
+      // their tavern personas and other traces go too; the chats stay
+      if (traces) await deps.forgetTraces?.(people, traces, { chats: false });
       await forgetImages([...inside, ...things, ...people].flatMap(entry => [entry.image, entry.refImage]));
       return true;
     },
@@ -386,10 +441,45 @@ export function createLibraryCallbacks(deps) {
     },
     onLibraryAddCharacter: fields => {
       // An empty card (no name yet) gets «Новый персонаж», «Новый персонаж 2»…: the name is typed in the open card
-      const named = String(fields?.name ?? '').trim() ? fields : { ...fields, name: freeCardName(fields?.folderId ?? '', PLACEHOLDERS.characters) };
+      let named = String(fields?.name ?? '').trim() ? fields : { ...fields, name: freeCardName(fields?.folderId ?? '', PLACEHOLDERS.characters) };
+      if (named !== fields && fields?.persona) named = { ...fields, name: freeCardName(fields?.folderId ?? '', 'Новая персона') };
       const { library: next, character } = addLibraryCharacter(library.get(), named);
       library.set(next);
       return character;
+    },
+    // The characters and personas of the worlds (core/world-cards.js): the cards stay in the library, only their world changes.
+    // Folders for the characters of a world (core/world-folders.js): `world` = { id, name }.
+    onWorldFolderAdd: ({ world, name }) => {
+      const { library: next, folder } = addWorldFolder(library.get(), world, name);
+      library.set(next);
+      return folder;
+    },
+    onWorldFolderMove: ({ world, cardIds, folderId = '' }) => {
+      const result = moveToWorldFolder(library.get(), world, cardIds, folderId);
+      if (result.moved.length) library.set(result.library);
+      return { moved: result.moved, skipped: result.skipped };
+    },
+    onWorldFolderRemove: ({ world, folderId }) => {
+      const result = removeWorldFolder(library.get(), world, folderId);
+      library.set(result.library);
+      return { removed: result.removed, skipped: result.skipped };
+    },
+    onWorldCardMove: async ({ cardIds, worldId = '' }) => {
+      library.set(moveToWorld(library.get(), cardIds, worldId));
+      await syncOpenChat();
+      await deps.worldsChanged?.();
+    },
+    /** Cards removed for good, with one question for all of them. → how many (0 = refused). */
+    onWorldCardsRemove: ({ cardIds, auto = false, tavernGone = false }) => removeCards(cardIds, { auto, tavernGone }),
+    onWorldCardClone: ({ cardId, worldIds }) => {
+      const { library: next, cards } = cloneToWorlds(library.get(), cardId, worldIds);
+      library.set(next);
+      return cards.map(card => card.id);
+    },
+    onWorldPersonaActive: async ({ worldId, cardId = '' }) => {
+      library.set(setWorldPersona(library.get(), worldId, cardId));
+      await syncOpenChat();
+      await deps.worldsChanged?.();
     },
     onLibraryUpdateCharacter: async ({ cardId, changes }) => {
       library.set(updateLibraryCharacter(library.get(), cardId, changes));
@@ -467,9 +557,10 @@ export function createLibraryCallbacks(deps) {
       if (!card) throw new RangeError('Такой карточки нет');
       if (cardIsEnglish(card)) throw new Error('Карточка уже на английском. Чтобы получить новый перевод, сначала загрузите русский текст («Обновить из Obsidian»).');
       // The records about a persona are text too: they go with the sections (their ids are told apart by a prefix).
+      const about = { name: card.name, gender: card.gender };
       const sent = [
-        ...card.sections.map(section => ({ id: section.id, title: section.title, text: section.text })),
-        ...(card.records ?? []).map((record, index) => ({ id: `record:${record.id}`, title: `Запись ${index + 1}`, text: record.text })),
+        ...card.sections.map(section => ({ id: section.id, title: section.title, text: section.text, about })),
+        ...(card.records ?? []).map((record, index) => ({ id: `record:${record.id}`, title: `Запись ${index + 1}`, text: record.text, about })),
       ];
       const translated = new Map((await deps.translateSections(sent, onProgress)).map(item => [item.id, item.text]));
       const now = (library.get().characters ?? []).find(candidate => candidate.id === cardId);
@@ -495,7 +586,7 @@ export function createLibraryCallbacks(deps) {
       if (!card) throw new RangeError('Такой карточки нет');
       const wanted = sectionIds ? new Set(sectionIds) : null;
       const sent = (wanted ? card.sections.filter(section => wanted.has(section.id) && section.text.trim()) : cardRussianSections(card))
-        .map(section => ({ id: section.id, title: section.title, text: section.text }));
+        .map(section => ({ id: section.id, title: section.title, text: section.text, about: { name: card.name, gender: card.gender } }));
       if (!sent.length) throw new Error(wanted ? 'В этом разделе нечего переводить: он пустой.' : 'Русских разделов нет: всё уже на английском.');
       const translated = new Map((await deps.translateSections(sent, onProgress)).map(item => [item.id, item.text]));
       const now = (library.get().characters ?? []).find(candidate => candidate.id === cardId);
@@ -506,21 +597,26 @@ export function createLibraryCallbacks(deps) {
       deps.notify?.(`«${card.name}»: переведено разделов ${translated.size}`);
       return { translated: translated.size };
     },
-    /** Several cards into English, one after another; one that fails does not stop the rest. A card that is English but has Russian sections gets just those. */
-    onLibraryTranslateCards: async ({ cardIds, onProgress }) => {
+    /**
+     * Several cards into English, one after another; one that fails does not stop the rest. A card that is English but has Russian sections gets just those.
+     * `ask: false` = the caller has asked already (the world's «Перевести весь мир»): no question, the failed come back in `failed` instead of an
+     * error, and `shouldStop()` is heard between the cards.
+     */
+    onLibraryTranslateCards: async ({ cardIds, onProgress, ask = true, shouldStop = null }) => {
       const cards = (library.get().characters ?? []).filter(card => cardIds?.includes(card.id) && (!cardIsEnglish(card) || cardRussianSections(card).length));
       if (!cards.length) return { done: [], failed: [] };
       const sections = cards.reduce((sum, card) => sum + card.sections.filter(section => section.text.trim()).length, 0);
-      if (!await confirm('Перевод карточек', `Перевести на английский карточек: ${cards.length}. Это около ${sections} запросов к модели, по одному на раздел; русский текст в карточках заменится переводом (оригиналы в Obsidian останутся). Продолжить?`)) return { done: [], failed: [] };
+      if (ask && !await confirm('Перевод карточек', `Перевести на английский карточек: ${cards.length}. Это около ${sections} запросов к модели, по одному на раздел; русский текст в карточках заменится переводом (оригиналы в Obsidian останутся). Продолжить?`)) return { done: [], failed: [] };
       const done = [];
       const failed = [];
       for (const [index, card] of cards.entries()) {
+        if (shouldStop?.()) return { done, failed, stopped: true };
         onProgress?.(`Перевожу «${card.name}» (${index + 1} из ${cards.length})…`);
         const step = (at, total, title) => onProgress?.(`Перевожу «${card.name}» (${index + 1} из ${cards.length}): ${title}, ${at + 1} из ${total}…`);
         try { await (cardIsEnglish(card) ? callbacks.onLibraryTranslateSections({ cardId: card.id, onProgress: step }) : callbacks.onLibraryTranslateCard({ cardId: card.id, onProgress: step })); done.push(card.id); }
         catch (error) { failed.push({ id: card.id, name: card.name, why: error?.message ?? String(error) }); deps.log?.('warn', `Карточка «${card.name}» не переведена`, error); }
       }
-      if (failed.length) throw new Error(`Переведено: ${done.length}. Не удалось: ${failed.map(item => `${item.name} (${item.why})`).join('; ')}`);
+      if (failed.length && ask) throw new Error(`Переведено: ${done.length}. Не удалось:${failed.map(item => `${item.name} (${item.why})`).join('; ')}`);
       return { done, failed };
     },
     /** Places, things or cards (kind) into another folder; the ones whose name is taken there stay and are reported. */
@@ -621,16 +717,7 @@ export function createLibraryCallbacks(deps) {
       await forgetImages(doomed.map(card => card.image));
       return doomed.length;
     },
-    onLibraryRemoveCharacter: async ({ cardId }) => {
-      const card = (library.get().characters ?? []).find(candidate => candidate.id === cardId);
-      if (!card) return false;
-      const ok = await confirm('Удалить карточку', `Карточка «${card.name}» будет удалена из библиотеки. Персонаж в открытом чате останется, но без карточки. Продолжить?`);
-      if (!ok) return false;
-      library.set(removeLibraryCharacter(library.get(), cardId));
-      await syncOpenChat();
-      await forgetImages([card.image, card.refImage]);
-      return true;
-    },
+    onLibraryRemoveCharacter: async ({ cardId }) => (await removeCards([cardId])) > 0,
 
     /**
      * Pictures of the folder «Гардероб/Вещи» become things of the library: the folder «Вещи» (and a folder per subfolder of it) is made
@@ -769,6 +856,11 @@ export function createLibraryCallbacks(deps) {
       const old = entryOf(kind, id).image ?? '';
       const entry = await change(kind, id, { image: '' });
       await forgetImages([old]);
+      // The picture of a persona's card is also her avatar in SillyTavern: removing it there too, else the old face stays in the chat and the lists.
+      if (kind === 'characters' && entry?.persona && entry.avatar && deps.setPersonaAvatar) {
+        try { await deps.setPersonaAvatar(entry.avatar, ''); }
+        catch (error) { deps.log?.('warn', `Аватар персоны «${entry.name}» в таверне не сбросился`, error); }
+      }
       return entry;
     },
     onLibraryDescribe: ({ kind = 'places', id }) => describe(kind, id),
@@ -778,11 +870,12 @@ export function createLibraryCallbacks(deps) {
      */
     /** The same for a card of any character (not only a persona's): the one entry point of the picture step of «Написать разделы». */
     onCardDescribe: payload => callbacks.onPersonaDescribe(payload),
-    onPersonaDescribe: async ({ cardId, picture = '', wishes = '', voice = false, voiceWishes = '' }) => {
+    onPersonaDescribe: async ({ cardId, picture = '', useRef = false, wishes = '', voice = false, voiceWishes = '' }) => {
       const card = (library.get().characters ?? []).find(item => item.id === cardId);
       if (!card) throw new Error('Такой карточки нет.');
       if (!deps.ask) throw new Error('Модель для картинок не настроена.');
       let source = picture ? (deps.prepareImage ? await deps.prepareImage(picture) : picture)
+        : useRef && card.refImage ? await deps.imageForModel(card.refImage)
         : card.image ? await deps.imageForModel(card.image) : card.avatar && deps.avatarForModel ? await deps.avatarForModel(card.avatar) : '';
       if (!source) throw new Error('У карточки нет картинки: добавьте её слева от имени.');
       // A light JPEG, as in the Pudrenitsa window: a big PNG of a portrait can be too heavy for a gateway.
@@ -806,18 +899,6 @@ export function createLibraryCallbacks(deps) {
       return result;
     },
 
-    onLibraryLorebooks: () => deps.listBooks(),
-    /** The entries of a book to pick from; for cards, the characters whose sheets («[ Name ] - Section») the book holds. */
-    onLibraryLorebookEntries: async ({ book, kind = 'places' }) => (kind === 'characters' ? listLorebookCharacters(await deps.loadBook(book)) : listLorebookEntries(await deps.loadBook(book))),
-    onLibraryImportLorebook: async ({ book, uids, folderId, kind = 'places' }) => {
-      // No folder open: a folder named after the lorebook.
-      const loaded = await deps.loadBook(book);
-      const drafts = kind === 'characters' ? draftsFromLorebookCharacters(loaded, uids?.length ? uids : null) : draftsFromLorebook(loaded, uids ?? null);
-      const result = addDraftsOf(kind, drafts, folderFor(folderId, book));
-      library.set(result.library);
-      deps.notify?.(`${LABELS[kind]} из лорбука «${book}»: ${summary(result)}`);
-      return result;
-    },
     /** files: [{ path: webkitRelativePath, text }] from a picked folder; subfolders become folders. */
     onLibraryImportMarkdown: ({ files, folderId, kind = 'places', persona = false }) => {
       // No folder open: a folder named after the picked folder of notes.

@@ -5,7 +5,7 @@
  * change: a journaled `wardrobe.set` with the card IDs and the outfit line they make.
  */
 import {
-  addCard, addLook, addToWorn, composeOutfit, createOperation, emptyWardrobe, normalizeWardrobe, removeCard, removeLook,
+  addCard, addLook, addToWorn, composeOutfit, createOperation, outfitLabel, emptyWardrobe, normalizeWardrobe, removeCard, removeLook,
   uniqueId, updateCard, updateLook,
 } from '../core/index.js';
 import { describePrompt, parseDescription } from './vision.js';
@@ -58,6 +58,25 @@ export function createWardrobeCallbacks(deps) {
     if (!path) return;
     try { await deps.removeImage(path); }
     catch (error) { deps.log?.('warn', 'Старая картинка гардероба не удалилась с сервера', error); }
+  }
+
+  /** The cards leave the wardrobe, its looks and whoever wears them in the open chat; their pictures leave the server. */
+  async function removeCards(cards, reason) {
+    const ids = new Set(cards.map(card => card.id));
+    const images = [];
+    let next = store.get();
+    for (const id of ids) {
+      const result = removeCard(next, id);
+      next = result.wardrobe;
+      images.push(result.image);
+    }
+    store.set(next);
+    const wearers = Object.entries(getState().world?.wardrobe ?? {}).filter(([, entry]) => entry.cardIds?.some(id => ids.has(id)));
+    if (wearers.length) {
+      await commitOperations(wearers.map(([entityId, entry]) => createOperation('wardrobe.set',
+        { entityId, cardIds: entry.cardIds.filter(id => !ids.has(id)) }, meta(reason))));
+    }
+    for (const image of images) await forgetImage(image);
   }
 
   /**
@@ -262,15 +281,18 @@ export function createWardrobeCallbacks(deps) {
       const card = cardOf(cardId);
       const ok = await deps.confirm('Удалить карточку', `«${card.name || 'Без названия'}» будет удалена из гардероба вместе с картинкой. Те, кто носит её в открытом чате, останутся в той же одежде на словах. Продолжить?`);
       if (!ok) return false;
-      const result = removeCard(store.get(), cardId);
-      store.set(result.wardrobe);
-      const wearers = Object.entries(getState().world?.wardrobe ?? {}).filter(([, entry]) => entry.cardIds?.includes(cardId));
-      if (wearers.length) {
-        await commitOperations(wearers.map(([entityId, entry]) => createOperation('wardrobe.set',
-          { entityId, cardIds: entry.cardIds.filter(id => id !== cardId) }, meta(`Карточка гардероба удалена: ${card.name}`))));
-      }
-      await forgetImage(result.image);
+      await removeCards([card], `Карточка гардероба удалена: ${card.name}`);
       return true;
+    },
+    /** The same for every ticked card, asked once. → how many went, or 0 when declined. */
+    onWardrobeRemoveCards: async ({ cardIds = [] }) => {
+      const cards = store.get().cards.filter(card => cardIds.includes(card.id));
+      if (!cards.length) throw new Error('Отметьте карточки галочками.');
+      const names = cards.slice(0, 5).map(card => `«${card.name || 'Без названия'}»`).join(', ');
+      const ok = await deps.confirm('Удалить отмеченные', `Удалить карточек: ${cards.length} (${names}${cards.length > 5 ? ' и другие' : ''}) вместе с картинками? Они уйдут и из образов. Те, кто носит их в открытом чате, останутся в той же одежде на словах. Вернуть будет нельзя.`);
+      if (!ok) return 0;
+      await removeCards(cards, `Карточки гардероба удалены: ${cards.length}`);
+      return cards.length;
     },
 
     onWardrobeAddLook: ({ shelf, name, cardIds }) => {
@@ -299,7 +321,8 @@ export function createWardrobeCallbacks(deps) {
       const current = getState().world?.wardrobe?.[entityId]?.cardIds ?? [];
       if (!current.includes(cardId)) return undefined;
       const card = store.get().cards.find(candidate => candidate.id === cardId);
-      return commitOperations([wearOperation(entityId, current.filter(id => id !== cardId), `${nameOf(entityId)} снимает: ${card?.name || 'вещь'}`)]);
+      if (deps.fixedOf?.(entityId).includes(cardId)) throw new Error(`«${card?.name || 'Эта вещь'}» не снимается: она закреплена в шкафу замком 🔒. Сними замок там, если нужно.`);
+      return commitOperations([wearOperation(entityId, current.filter(id => id !== cardId), `${nameOf(entityId)} снимает: ${card ? outfitLabel(card) : 'вещь'}`)]);
     },
     /** Rebuild the outfit line from the cards they wear (an old line, or one edited by hand). */
     onWardrobeRecompose: async ({ entityId }) => {

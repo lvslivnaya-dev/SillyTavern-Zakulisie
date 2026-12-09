@@ -4,10 +4,12 @@
  * from the model (in the generate interceptor, on SillyTavern's prompt copy only —
  * the chat itself is never changed apart from the markers).
  */
+import { storyText } from '../core/phone.js';
 import {
   CHRONICLE_KEEP, CHRONICLE_MARKER, addScene, levelLabel, looksRefused, mergeCandidates, mergeSummaries, uniqueId,
 } from '../core/index.js';
 import { withBusy } from './busy.js';
+import { RefusedError, sceneLines, sceneSummary, splitTitle } from './scene-close.js';
 
 const SUMMARY_SYSTEM = 'You keep the running chronicle of a roleplay. Write in Russian. Output ONLY the summary text: no title, no list, no markdown, no reasoning.';
 
@@ -23,22 +25,128 @@ export function fingerprintTexts(texts) {
 
 const countsAsStory = message => message && !message.is_system && String(message.mes ?? '').trim();
 
+/** Where and when the story stood after a reply: { place, day, time, when }, written by the analysis (index.js). */
+export const WHERE_MARKER = 'kulisyWhere';
+
+/** At most this much text goes to the model in one request; a longer scene is told in parts (summarizeScene). */
+export const PART_CHARACTERS = 20000;
+
+const minutes = time => {
+  const found = /^(\d{1,2}):(\d{2})/.exec(String(time ?? ''));
+  return found ? Number(found[1]) * 60 + Number(found[2]) : null;
+};
+const placeKey = value => String(value ?? '').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+
 /**
- * The next messages to summarize: the oldest `sceneEvery` story messages not yet
- * covered, never touching the newest `keepRecent`. Returns indices, or null.
- * A message already covered (or kept by hand) ends a run: scenes never overlap.
+ * One place named wider or narrower is still the same place: «Гостиная (Пентхаус Бонтен)» and «Пентхаус Бонтен»,
+ * but two rooms of one building («Комната Коко (Пентхаус)», «Комната Санзу (Пентхаус)») are two places.
+ */
+export function samePlace(left, right) {
+  const a = placeKey(left);
+  const b = placeKey(right);
+  if (!a || !b || a === b) return true;
+  const parts = value => [value, ...[...value.matchAll(/\(([^)]+)\)/g)].map(found => found[1].trim()), value.replace(/\s*\([^)]*\)\s*/g, ' ').trim()].filter(Boolean);
+  // one is inside the other («Гостиная (Пентхаус)» and «Пентхаус»); two rooms of one house are two places
+  return parts(a).includes(b) || parts(b).includes(a);
+}
+
+/** A new scene starts between these two stamps: another place, another day, or three hours and more passed. */
+export function sceneBreak(before, after) {
+  if (!before || !after) return false;
+  if (before.place && after.place && !samePlace(before.place, after.place)) return true;
+  if (Number(before.day) && Number(after.day) && Number(before.day) !== Number(after.day)) return true;
+  const from = minutes(before.time);
+  const to = minutes(after.time);
+  return from != null && to != null && Math.abs(to - from) >= 180;
+}
+
+/**
+ * The next messages to summarize, never touching the newest `keepRecent`. Returns indices, or null.
+ * A piece ends where the story moves on (another place, another day, a jump of three hours and more: sceneBreak) —
+ * however short it is — and the posts of the player that lead into the moved reply go with the new place.
+ * Otherwise a piece takes `sceneEvery` messages, and always ends on a reply, never between her post and the answer to it.
+ * A piece still going on waits. A message already covered (or kept by hand) ends a run: pieces never overlap.
  */
 export function pendingChunk(chat, config) {
   const limit = (chat?.length ?? 0) - config.keepRecent;
+  const most = config.sceneEvery;
   let run = [];
+  let last = null;
   for (let index = 0; index < limit; index += 1) {
     const message = chat[index];
-    if (message?.extra?.[CHRONICLE_MARKER]) { run = []; continue; }
+    if (message?.extra?.[CHRONICLE_MARKER]) { run = []; last = null; continue; }
     if (!countsAsStory(message)) continue;
+    const where = message.extra?.[WHERE_MARKER] ?? null;
+    if (run.length && sceneBreak(last, where)) {
+      let cut = run.length;
+      while (cut > 0 && chat[run[cut - 1]]?.is_user) cut -= 1;
+      if (cut > 0) return run.slice(0, cut);
+    }
     run.push(index);
-    if (run.length === config.sceneEvery) return run;
+    if (where) last = where;
+    if (run.length >= most && !message.is_user) return run;
   }
   return null;
+}
+
+/** «день 2, 14:20» + «день 2, 18:00» → «день 2, 14:20–18:00»; another day → «… — …». */
+export function joinWhen(first, last) {
+  if (!first || !last || first === last) return first || last || '';
+  const [dayA, timeA] = splitWhen(first);
+  const [dayB, timeB] = splitWhen(last);
+  return dayA && dayA === dayB && timeA && timeB ? `${dayA}, ${timeA}–${timeB}` : `${first} — ${last}`;
+}
+const splitWhen = value => {
+  const found = /^(.*?),\s*(\d{1,2}:\d{2})$/.exec(String(value));
+  return found ? [found[1], found[2]] : [String(value), ''];
+};
+
+/** The time and the place of a run of messages, from the stamps of the replies: { when, place }. */
+export function sceneStamp(chat, indices) {
+  const stamps = indices.map(index => chat[index]?.extra?.[WHERE_MARKER]).filter(Boolean);
+  const times = stamps.map(stamp => stamp.when).filter(Boolean);
+  const places = [];
+  for (const stamp of stamps) if (stamp.place && placeKey(stamp.place) !== placeKey(places.at(-1))) places.push(stamp.place);
+  return { when: joinWhen(times[0], times.at(-1)), place: places.length && places.length <= 3 ? places.join(' → ') : '' };
+}
+
+/**
+ * What is not in the chronicle yet, from the first message no scene covers to the end of the chat (manual mode):
+ * { from, to, count, characters } or null. A message given back by hand («keep») counts as not covered.
+ */
+export function uncoveredSpan(chat, alive = null) {
+  const covered = message => { const marker = message?.extra?.[CHRONICLE_MARKER]; return Boolean(marker) && marker !== CHRONICLE_KEEP && (!alive || alive.has(marker)); };
+  const from = (chat ?? []).findIndex(message => countsAsStory(message) && !covered(message));
+  if (from < 0) return null;
+  let count = 0;
+  let characters = 0;
+  for (let index = from; index < chat.length; index += 1) {
+    if (!countsAsStory(chat[index]) || covered(chat[index])) continue;
+    count += 1;
+    characters += storyText(chat[index]).length;
+  }
+  return { from, to: chat.length - 1, count, characters };
+}
+
+/**
+ * The story messages from #from to #to (inclusive) for a scene she closes by hand. Her posts are in it like the replies.
+ * A message already in a scene is refused with its number: scenes never overlap («keep» ones may be taken again).
+ */
+export function rangeIndices(chat, from, to, alive = null) {
+  const first = Math.round(Number(from));
+  const last = Math.round(Number(to));
+  if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last < first) throw new RangeError('Укажите номера сообщений: с какого и по какое (например, 57 и 70).');
+  if (last >= (chat?.length ?? 0)) throw new RangeError(`В чате нет сообщения #${last}: последнее — #${(chat?.length ?? 1) - 1}.`);
+  const indices = [];
+  for (let index = first; index <= last; index += 1) {
+    const message = chat[index];
+    if (!countsAsStory(message)) continue;
+    const marker = message.extra?.[CHRONICLE_MARKER];
+    if (marker && marker !== CHRONICLE_KEEP && (!alive || alive.has(marker))) throw new RangeError(`Сообщение #${index} уже записано в хронику. Начните после него или удалите ту сцену.`);
+    indices.push(index);
+  }
+  if (!indices.length) throw new RangeError('В этих номерах нет сообщений истории.');
+  return indices;
 }
 
 /** How many story messages are still waiting (for the ladder). */
@@ -51,32 +159,74 @@ export function pendingCount(chat, config) {
   return count;
 }
 
-export function transcript(chat, indices, maxCharacters = 24000) {
-  const lines = indices.map(index => {
+function transcriptLines(chat, indices) {
+  return indices.map(index => {
     const message = chat[index];
     const speaker = message.is_user ? (message.name || 'Пользователь') : (message.name || 'Narrator');
-    return `[#${index}] ${speaker}: ${String(message.mes).trim()}`;
+    return `[#${index}] ${speaker}: ${storyText(message).trim()}`;
   });
-  return lines.join('\n\n').slice(-maxCharacters);
 }
 
-export function buildSceneRequest(chatText, { previous = '', persona = '' } = {}) {
+/** The messages as one text (for a scene that fits one request). */
+export function transcript(chat, indices) {
+  return transcriptLines(chat, indices).join('\n\n');
+}
+
+/**
+ * The messages cut into parts of at most `maxCharacters`, nothing left out: messages are not split while they fit,
+ * a message longer than a part is cut at paragraph (or sentence) borders into numbered pieces.
+ */
+export function transcriptParts(chat, indices, maxCharacters = PART_CHARACTERS) {
+  const pieces = [];
+  for (const line of transcriptLines(chat, indices)) {
+    if (line.length <= maxCharacters) { pieces.push(line); continue; }
+    const head = line.slice(0, line.indexOf(':') + 1);
+    let rest = line.slice(head.length);
+    for (let number = 1; rest; number += 1) {
+      let cut = rest.length;
+      const room = maxCharacters - head.length - 20;
+      if (cut > room) {
+        cut = Math.max(rest.lastIndexOf('\n', room), rest.lastIndexOf('. ', room) + 1);
+        if (cut < room / 2) cut = room;
+      }
+      pieces.push(`${head.replace(/:$/, '')} (часть ${number}): ${rest.slice(0, cut).trim()}`);
+      rest = rest.slice(cut).trim();
+    }
+  }
+  const parts = [];
+  for (const piece of pieces) {
+    if (parts.length && parts.at(-1).length + piece.length + 2 <= maxCharacters) parts[parts.length - 1] += `\n\n${piece}`;
+    else parts.push(piece);
+  }
+  return parts;
+}
+
+export function buildSceneRequest(chatText, { previous = '', persona = '', part = null } = {}) {
+  const partNote = part ? `This is part ${part[0]} of ${part[1]} of ONE scene; ${part[0] > 1 ? 'the summary above is its earlier part' : 'the rest follows later'}. Summarize only this part.\n` : '';
   return [
     { role: 'system', content: SUMMARY_SYSTEM },
     {
       role: 'user',
-      content: `${previous ? `Previous summary (context only, do not repeat it):\n${previous}\n\n` : ''}${persona ? `The user's character is ${persona}.\n` : ''}Messages to summarize:\n---\n${chatText}\n---\nWrite ONE dense paragraph of 60–180 words: who was there, where and when, what happened and why, decisions, promises and threats, secrets revealed (and to whom), changes in how characters treat each other, important objects. Keep names, places, numbers and dates exact. Narrator/Game Master labels are not characters. Past tense, no commentary.`,
+      content: `${previous ? `${part?.[0] > 1 ? 'The earlier part of this scene' : 'Previous summary'} (context only, do not repeat it):\n${previous}\n\n` : ''}${partNote}${persona ? `The user's character is ${persona}.\n` : ''}Messages to summarize:\n---\n${chatText}\n---\nWrite ONE dense paragraph of 60–180 words: who was there, where and when, what happened and why, decisions, promises and threats, secrets revealed (and to whom), changes in how characters treat each other, important objects. Keep names, places, numbers and dates exact. Narrator/Game Master labels are not characters. Past tense, no commentary.`,
     },
   ];
 }
 
-export function buildMergeRequest(level, texts) {
-  const what = level === 0 ? 'scenes' : 'chapters';
+/** level: -1 = parts of one scene (into a scene), 0 = scenes, 1 = chapters, 2 = arcs (into a bigger arc). */
+export function buildMergeRequest(level, texts, { title = false } = {}) {
+  const named = title ? 'First line: «Название: …» — a short title of two to six words. Then an empty line, then the summary.\n' : '';
+  if (level < 0) {
+    return [
+      { role: 'system', content: SUMMARY_SYSTEM },
+      { role: 'user', content: `Summaries of consecutive parts of ONE scene, in order:\n---\n${texts.map((text, index) => `${index + 1}. ${text}`).join('\n')}\n---\n${named}Join them into ONE dense paragraph of 80–220 words about the whole scene: who was there, where and when, what happened and why, decisions, promises and threats, secrets revealed (and to whom), changes in how characters treat each other, important objects. Keep names, places, numbers and dates exact. Past tense, no commentary.` },
+    ];
+  }
+  const what = ['scenes', 'chapters', 'arcs'][Math.min(2, level)];
   return [
     { role: 'system', content: SUMMARY_SYSTEM },
     {
       role: 'user',
-      content: `Consecutive ${what} of the story, oldest first:\n---\n${texts.map((text, index) => `${index + 1}. ${text}`).join('\n')}\n---\nMerge them into ONE higher-level summary, a single paragraph of 120–260 words. Do not glue sentences together: keep the cause-and-effect line, drop repeats and minor detail. Always keep promises, unresolved threads, secrets and who knows them, important objects, and turning points in relationships. Keep names exact.`,
+      content: `Consecutive ${what} of the story, oldest first:\n---\n${texts.map((text, index) => `${index + 1}. ${text}`).join('\n')}\n---\n${named}Merge them into ONE higher-level summary, a single paragraph of 120–260 words. Do not glue sentences together: keep the cause-and-effect line, drop repeats and minor detail. Always keep promises, unresolved threads, secrets and who knows them, important objects, and turning points in relationships. Keep names exact.`,
     },
   ];
 }
@@ -92,12 +242,21 @@ export function parseSummaryText(raw) {
   return text.length >= 20 && !looksRefused(text) ? text : null;
 }
 
-/** The model's answer was a refusal (a filter), not an empty one. */
-export class RefusedError extends Error {
-  constructor(quote) {
-    super(`Модель отказалась писать сводку (похоже на фильтр): «${String(quote).replace(/\s+/g, ' ').slice(0, 140)}». Сводка не записана. Можно выбрать для хроники другую модель: «Настройки → Модели и API → Вспомогательный API → Анализ ответов и истории».`);
-    this.name = 'RefusedError';
+export { RefusedError } from './scene-close.js';
+export { splitTitle };
+
+/**
+ * A scene's summary, from all of its messages: a scene too long for one request is told part by part
+ * (each part sees the summary of the one before), then the parts are joined into one summary.
+ */
+export async function summarizeScene(context, chat, indices, { previous = '', persona = '', label = 'хроника: сводка сцены…' } = {}) {
+  const parts = transcriptParts(chat, indices);
+  if (parts.length === 1) return ask(context, buildSceneRequest(parts[0], { previous, persona }), label);
+  const pieces = [];
+  for (const [at, part] of parts.entries()) {
+    pieces.push(await ask(context, buildSceneRequest(part, { previous: pieces.at(-1) ?? previous, persona, part: [at + 1, parts.length] }), `${label.replace(/…$/, '')} (часть ${at + 1} из ${parts.length})…`));
   }
+  return ask(context, buildMergeRequest(-1, pieces), label);
 }
 
 async function ask(context, prompt, label) {
@@ -111,6 +270,17 @@ async function ask(context, prompt, label) {
   }
   if (refusal) throw new RefusedError(refusal);
   throw new Error('Модель дважды вернула пустую сводку');
+}
+
+/**
+ * A scene written the one way (scene-close.js): its list (who saw what, milestones), then the summary checked against it.
+ * `items` given (manual mode: the list she checked) skip the first step. → { text, items, missing }
+ */
+export async function writeScene(api, chat, indices, { previous = '', items = null, words = null, title = false } = {}) {
+  const cast = api.cast?.() ?? [];
+  const list = items ?? await sceneLines(api.context, chat, indices, { persona: api.persona, cast, previous });
+  const { text, missing, title: name } = await sceneSummary(api.context, chat, indices, list, { persona: api.persona, previous, aliases: api.aliases ?? (() => []), words, title });
+  return { text, title: name ?? '', items: list, missing };
 }
 
 /**
@@ -130,7 +300,7 @@ export async function runChronicle(api, config, { maxScenes = 3, onProgress = ()
     if (!indices) break;
     onProgress(`Хроника: сцена из сообщений #${indices[0]}–#${indices.at(-1)}…`);
     const previous = api.chronicle().summaries.filter(item => !item.parentId).at(-1)?.text ?? '';
-    const text = await ask(api.context, buildSceneRequest(transcript(chat, indices), { previous, persona: api.persona }), 'хроника: сводка сцены…');
+    const written = await writeScene(api, chat, indices, { previous });
     if (api.isStale()) return { scenes, merges };
     const id = uniqueId('scene');
     const live = api.chat();
@@ -139,10 +309,13 @@ export async function runChronicle(api, config, { maxScenes = 3, onProgress = ()
       live[index].extra[CHRONICLE_MARKER] = id;
     }
     await api.saveChat();
-    await api.save(addScene(api.chronicle(), { id, text, messageCount: indices.length, fingerprint: fingerprintTexts(indices.map(index => String(live[index].mes))) }));
+    await api.save(addScene(api.chronicle(), { id, text: written.text, items: written.items, gaps: written.missing, messageCount: indices.length, fingerprint: fingerprintTexts(indices.map(index => String(live[index].mes))), ...sceneStamp(live, indices) }));
+    await api.onScene?.({ sceneId: id, items: written.items, indices });
+    if (written.missing.length) api.warn?.(`Хроника: в сводке сцены #${indices[0]}–#${indices.at(-1)} не упомянуты: ${written.missing.join(', ')}. Они есть в событиях сцены; сводку можно поправить в шторке «Хроника».`);
     scenes += 1;
   }
-  for (const [level, count] of [[0, config.chapterOf], [1, config.arcOf]]) {
+  // arcs fold into bigger arcs too: the whole story keeps fitting the prompt, however long it gets
+  for (const [level, count] of [[0, config.chapterOf], [1, config.arcOf], [2, config.arcOf]]) {
     for (;;) {
       const ids = mergeCandidates(api.chronicle(), level, count);
       if (!ids.length) break;
@@ -157,6 +330,22 @@ export async function runChronicle(api, config, { maxScenes = 3, onProgress = ()
   return { scenes, merges };
 }
 
+/**
+ * An arc (or a bigger one) read from the chosen summaries, not saved: { ids, text, title }. By hand she reads and edits it
+ * in the window first. The events of the parts are squeezed together; nothing is invented.
+ */
+export async function draftMerge(api, ids, { title = true, folded = false } = {}) {
+  const chronicle = api.chronicle();
+  const items = ids.map(id => chronicle.summaries.find(item => item.id === id));
+  if (items.length < 2 || items.some(item => !item || (item.parentId && !folded))) throw new Error('Выберите две или больше видимые главы');
+  if (items.some(item => item.level !== items[0].level)) throw new Error('Собирать можно только записи одного уровня');
+  const ordered = [...items].sort((left, right) => left.seq - right.seq);
+  const answer = await ask(api.context, buildMergeRequest(ordered[0].level, ordered.map(item => item.text), { title }), 'хроника: арка…');
+  if (api.isStale()) return null;
+  const { title: name, text } = title ? splitTitle(answer) : { title: '', text: answer };
+  return { ids: ordered.map(item => item.id), text, title: name };
+}
+
 /** Merge chosen summaries by hand (same level, at least two, all visible). */
 export async function compressSelected(api, ids) {
   const chronicle = api.chronicle();
@@ -164,7 +353,7 @@ export async function compressSelected(api, ids) {
   if (items.length < 2 || items.some(item => !item || item.parentId)) throw new Error('Выберите две или больше видимые сводки');
   if (items.some(item => item.level !== items[0].level)) throw new Error('Сжимать можно только сводки одного уровня');
   const ordered = [...items].sort((left, right) => left.seq - right.seq);
-  const text = await ask(api.context, buildMergeRequest(Math.min(1, ordered[0].level), ordered.map(item => item.text)), `хроника: ${levelLabel({ level: Math.min(2, ordered[0].level + 1) }).toLowerCase()}…`);
+  const text = await ask(api.context, buildMergeRequest(ordered[0].level, ordered.map(item => item.text)), `хроника: ${levelLabel({ level: Math.min(2, ordered[0].level + 1) }).toLowerCase()}…`);
   if (api.isStale()) return null;
   const next = mergeSummaries(chronicle, ordered.map(item => item.id), { id: uniqueId(ordered[0].level === 0 ? 'chapter' : 'arc'), text });
   await api.save(next);
@@ -177,7 +366,8 @@ export async function compressSelected(api, ids) {
  * marks and markers of removed scenes leave the message in. Returns how many went.
  */
 export function hideSummarized(coreChat, chronicle) {
-  const scenes = new Set((chronicle?.summaries ?? []).filter(item => item.level === 0 && !item.childIds).map(item => item.id));
+  // a stale scene (its messages changed after it was written) hides nothing: its messages go as they are now
+  const scenes = new Set((chronicle?.summaries ?? []).filter(item => item.level === 0 && !item.childIds && !item.stale).map(item => item.id));
   let removed = 0;
   for (let index = coreChat.length - 1; index >= 0; index -= 1) {
     const marker = coreChat[index]?.extra?.[CHRONICLE_MARKER];
@@ -197,11 +387,12 @@ export function hideSummarized(coreChat, chronicle) {
 export function summarizedMarks(chat, chronicle) {
   const scenes = (chronicle?.summaries ?? []).filter(item => item.level === 0 && !item.childIds)
     .sort((left, right) => left.seq - right.seq);
+  const hidden = new Set(scenes.filter(scene => !scene.stale).map(scene => scene.id));
   const numbers = new Map(scenes.map((scene, position) => [scene.id, position + 1]));
   const marks = [];
   (chat ?? []).forEach((message, messageIndex) => {
     const marker = message?.extra?.[CHRONICLE_MARKER];
-    if (marker && marker !== CHRONICLE_KEEP && numbers.has(marker)) marks.push({ messageIndex, number: numbers.get(marker) });
+    if (marker && marker !== CHRONICLE_KEEP && hidden.has(marker)) marks.push({ messageIndex, number: numbers.get(marker) });
   });
   return marks;
 }
@@ -211,6 +402,28 @@ export function sceneMessages(chat, sceneId) {
   const indices = [];
   (chat ?? []).forEach((message, index) => { if (message?.extra?.[CHRONICLE_MARKER] === sceneId) indices.push(index); });
   return indices;
+}
+
+/**
+ * Where each summary stands in the chat: { id: { from, to } } with message numbers (the same numbers as «с #» / «по #»).
+ * A chapter or an arc takes the first and the last of its parts. A summary whose messages are gone or given back has none.
+ */
+export function summaryRanges(chat, chronicle) {
+  const items = chronicle?.summaries ?? [];
+  const byId = new Map(items.map(item => [item.id, item]));
+  const ranges = {};
+  const of = (item, seen = new Set()) => {
+    if (!item || seen.has(item.id)) return null;
+    seen.add(item.id);
+    if (!item.childIds?.length) {
+      const indices = sceneMessages(chat, item.id);
+      return indices.length ? { from: indices[0], to: indices[indices.length - 1] } : null;
+    }
+    const parts = item.childIds.map(id => of(byId.get(id), seen)).filter(Boolean);
+    return parts.length ? { from: Math.min(...parts.map(part => part.from)), to: Math.max(...parts.map(part => part.to)) } : null;
+  };
+  for (const item of items) { const range = of(item); if (range) ranges[item.id] = range; }
+  return ranges;
 }
 
 /** After an edit: is the scene of this message out of date? Returns its ID or ''. */

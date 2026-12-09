@@ -66,7 +66,7 @@ function captureErrors(run) {
   return errors;
 }
 
-for (const mode of ['window', 'dock']) {
+for (const mode of ['window']) {
   for (const [tab, label] of NAV_TABS) {
     test(`${mode}: tab «${label}» renders`, () => {
       let studio;
@@ -74,18 +74,18 @@ for (const mode of ['window', 'dock']) {
       const moved = Boolean(MOVED_TABS[tab]);
       const errors = captureErrors(() => {
         // a page that lives in the settings window of the tavern is drawn as an embedded page, not as a tab of the Studio
-        studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, open: true, layout: { mode, tab }, ...(moved ? { embedPage: { tab } } : {}) });
+        studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, open: true, layout: { tab }, ...(moved ? { embedPage: { tab } } : {}) });
       });
       try {
         assert.deepEqual(errors, [], errors.join('\n'));
         const shadow = studio.element.shadowRoot;
         if (moved) { assert.ok(shadow.querySelector('.content'), 'content area'); return; }
         const panel = shadow.querySelector('.studio');
-        assert.equal(panel.classList.contains('dock'), mode === 'dock');
+        assert.equal(shadow.querySelector('.mode-toggle'), null, 'no docking to the side');
         assert.ok(shadow.querySelector('.content'), 'content area');
         assert.equal(shadow.querySelector('.nav button.active')?.getAttribute('aria-current'), 'page');
         if (PENDING_TABS.has(tab)) assert.ok(shadow.querySelector('.pending'), 'pending note');
-        assert.equal(Boolean(shadow.querySelector('.dock-resize')), true, 'width handle is attached');
+        assert.ok(panel, 'the window is drawn');
       } finally {
         studio?.destroy();
       }
@@ -93,35 +93,29 @@ for (const mode of ['window', 'dock']) {
   }
 }
 
-test('switching tabs and modes reports the layout and keeps rendering', () => {
+test('switching tabs reports the layout and keeps rendering', () => {
   const changes = [];
   let studio;
   const errors = captureErrors(() => {
     studio = createRelationshipStudio({
-      store: { getSnapshot: sampleState }, open: true, layout: { mode: 'window', tab: 'setup' },
+      store: { getSnapshot: sampleState }, open: true, layout: { tab: 'setup' },
       onLayoutChange: value => changes.push(value),
     });
     const shadow = studio.element.shadowRoot;
     [...shadow.querySelectorAll('.nav button')].find(node => node.textContent.includes('Хроника')).click();
-    shadow.querySelector('.mode-toggle').click();
-    shadow.querySelector('.mode-toggle').click();
   });
   try {
     assert.deepEqual(errors, [], errors.join('\n'));
-    assert.deepEqual(changes.map(({ mode, tab }) => `${mode}:${tab}`), ['window:setup', 'window:chronicle', 'dock:chronicle', 'window:chronicle'], 'opening is reported too');
-    assert.equal(changes[0].open, true);
-    studio.close();
-    assert.equal(changes.at(-1).open, false, 'closing is remembered');
-    assert.ok(changes.every(change => Number.isFinite(change.width)));
+    assert.deepEqual(changes.map(({ tab }) => tab), ['setup', 'chronicle'], 'opening is reported too');
   } finally {
     studio?.destroy();
   }
 });
 
-test('Esc typed in the chat does not close the docked panel; inside it does', () => {
+test('Esc typed in the chat does not close the floating window; inside it does', () => {
   let studio;
   const errors = captureErrors(() => {
-    studio = createRelationshipStudio({ store: { getSnapshot: sampleState }, open: true, layout: { mode: 'dock', tab: 'overview' } });
+    studio = createRelationshipStudio({ store: { getSnapshot: sampleState }, open: true, layout: { tab: 'overview' } });
   });
   try {
     assert.deepEqual(errors, []);
@@ -132,6 +126,28 @@ test('Esc typed in the chat does not close the docked panel; inside it does', ()
     studio.element.shadowRoot.querySelector('.content').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
     assert.equal(studio.isOpen(), false, 'Esc inside the panel closes it');
     textarea.remove();
+  } finally {
+    studio?.destroy();
+  }
+});
+
+test('Esc typed in another window of the extension that stays open (the help) does not close the Studio window beside it', () => {
+  let studio;
+  const errors = captureErrors(() => {
+    studio = createRelationshipStudio({ store: { getSnapshot: sampleState }, open: true, layout: { mode: 'window', tab: 'overview' } });
+  });
+  try {
+    assert.deepEqual(errors, []);
+    const win = document.createElement('section');
+    win.className = 'pud-win';
+    const field = document.createElement('input');
+    win.append(field);
+    document.body.append(win);
+    field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+    assert.equal(studio.isOpen(), true, 'Esc in the help is the help\'s own business');
+    studio.element.shadowRoot.querySelector('.content').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+    assert.equal(studio.isOpen(), false, 'Esc inside the Studio still closes it');
+    win.remove();
   } finally {
     studio?.destroy();
   }
@@ -191,6 +207,35 @@ test('factors sheet opens with the line end point, and saving sends it for that 
   }
 });
 
+test('the eye of a line in «Обзор пар» hides it in the drawer (not in a widget): it asks for that line only and tells the state', async () => {
+  const asked = [];
+  let studio;
+  const snapshot = sampleState();
+  const line = snapshot.pairs[0];
+  const errors = captureErrors(() => {
+    studio = createRelationshipStudio({
+      store: { getSnapshot: () => snapshot }, open: true, layout: { mode: 'window', tab: 'overview' },
+      onToggleLineHidden: payload => { asked.push(payload); },
+      onPairTropes: () => [],
+    });
+  });
+  try {
+    assert.deepEqual(errors, [], errors.join('\n'));
+    const shadow = studio.element.shadowRoot;
+    const eye = shadow.querySelector('.eye-toggle');
+    assert.ok(eye, 'the eye is on the card');
+    assert.match(eye.title, /обзоре пар шторки/);
+    assert.doesNotMatch(eye.title, /виджет/i);
+    eye.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(asked.length, 1);
+    assert.ok(asked[0].relationshipId, 'the id of the line is sent');
+    assert.ok(line, 'the sample has a line');
+  } finally {
+    studio?.destroy();
+  }
+});
+
 test('headcanons: ticking three characters opens a group', () => {
   const asked = [];
   let studio;
@@ -242,11 +287,11 @@ test('"what the model gets": one card per block in request order, each saying wh
     const section = label => [...root.querySelectorAll('.set-nav button')].find(node => node.textContent === label);
     section('Что получает модель').click();
     const titles = [...root.querySelectorAll('.pm-block .pm-title')].map(node => node.textContent);
-    assert.deepEqual(titles.slice(0, 13), [
+    assert.deepEqual(titles.slice(0, 15), [
       'Хроника: что было раньше', 'Сцена: время, место, одежда, вещи', 'Календарь: какое сегодня число', 'Кто что знает',
-      'Карточки: кто эти люди', 'Персона: что в ней видно', 'Записи: воспоминания, напряжения, хедканоны', 'Имена: как писать и склонять', 'Квесты: что в игре', 'Ассистент: о чём вы договорились', 'Песни: как звучат и что поют', 'Отношения: чувства, воспоминания, напряжения', 'Подсказка режиссёра',
+      'Карточки: кто эти люди', 'Энциклопедия: места, существа, народы, правила мира', 'Персона: что в ней видно', 'Записи: напряжения, хедканоны, вехи', 'Имена: как писать и склонять', 'Квесты: что в игре', 'Ассистент: о чём вы договорились', 'Телефон: переписка', 'Песни: как звучат и что поют', 'Отношения: чувства, вехи, напряжения', 'Подсказка режиссёра',
     ]);
-    assert.equal(titles.at(-1), 'Лорбуки: анкеты персонажей и мир');
+    assert.ok(!titles.some(title => /Лорбук/.test(title)), 'the old block about lorebooks is gone');
     const blocks = [...root.querySelectorAll('.pm-block')];
     const knowledgeCard = blocks[3];
     assert.match(knowledgeCard.querySelector('.pm-pill').textContent, /уходит модели/);
@@ -265,7 +310,7 @@ test('"what the model gets": one card per block in request order, each saying wh
     // The exact text stays one fold away.
     assert.match(knowledgeCard.querySelector('.pm-raw').textContent, /unknown\[Майки\]: \(secret\)/);
     // Feelings as labelled numbers; the record says who else knows.
-    const relation = blocks[11].textContent;
+    const relation = blocks[13].textContent;
     assert.match(relation, /Привязанность 42/);
     assert.match(relation, /Страх -2/);
     assert.match(relation, /знают: Майки, Судзу, Ран/);
@@ -454,7 +499,7 @@ test('secrets page: knower chips, scene status and waiting reveals', () => {
     const shadow = studio.element.shadowRoot;
     const card = shadow.querySelector('.ku-secret-card');
     assert.ok(card, 'the secret is listed');
-    assert.match(card.textContent, /лорбук «Судзу» · в сцене никто не знает: модель молчит/);
+    assert.match(card.textContent, /из чата · в сцене никто не знает: модель молчит/);
     assert.equal(shadow.querySelectorAll('.ku-knower[aria-pressed="true"]').length, 1, 'only Судзу knows');
     assert.match(shadow.textContent, /Ждут ответа · 1/);
   } finally { studio?.destroy(); }
@@ -542,7 +587,7 @@ test('persona window, the embedded card: no strip of its own, the foot says whet
 });
 
 test('persona window, the embedded card: the looks are described from a picture, the records are a part of the card and are saved with it', async () => {
-  const sections = [{ id: 's1', kind: 'visual', title: 'Visual', text: 'Рыжая' }];
+  const sections = [{ id: 's1', kind: 'visual', title: 'Внешность', text: 'Рыжая' }];
   const { snapshot } = embeddedPersona({ sections, records: [{ id: 'r1', text: 'Рэн видит в ней сестру', about: ['Рэн'], knows: [] }] });
   const place = document.createElement('div');
   document.body.append(place);
@@ -823,18 +868,27 @@ test('wardrobe: «Шкафы» — собрать шкаф персонажу: �
     const tiles = () => [...shadow.querySelectorAll('.ku-ctile')];
     assert.deepEqual(tiles().map(item => item.querySelector('.ku-cap').textContent), ['Рубашка', 'Пальто'], 'a thing that is personal to another character is not offered');
     // a tap puts a thing into the closet
+    const press = text => [...shadow.querySelectorAll('button')].find(item => item.textContent === text).click();
     tiles().find(item => /Пальто/.test(item.textContent)).click();
+    assert.equal(calls.length, 0, 'nothing is saved until the button');
+    assert.match(shadow.querySelector('.ku-closet-who .ku-wsb.on').textContent, /не сохранён/);
+    // pinned to this character
+    shadow.querySelector('.ku-cpin').click();
+    press('Сохранить шкаф');
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(calls.at(-1), { cardId: 'c1', changes: { closet: { cardIds: ['w1', 'w2'], lookIds: [], ownIds: [] } } });
+    assert.deepEqual(calls.at(-1), { cardId: 'c1', changes: { closet: { cardIds: ['w1', 'w2'], lookIds: [], ownIds: ['w1'], fixedIds: [] } } });
     // an outfit
     [...shadow.querySelectorAll('.ku-closet-looks button')].find(item => /Выходной/.test(item.textContent)).click();
+    press('Сохранить шкаф');
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(calls.at(-1).changes.closet.lookIds, ['l1']);
     // what is worn now goes in as well; «clear» empties the closet
     assert.ok([...shadow.querySelectorAll('button')].some(item => /Взять то, что надето сейчас \(1\)/.test(item.textContent)));
     [...shadow.querySelectorAll('button')].find(item => item.textContent === 'Очистить шкаф').click();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(calls.at(-1).changes.closet, { cardIds: [], lookIds: [], ownIds: [] });
+    // the snapshot of the test does not change: undo brings the saved closet back
+    press('Отменить');
+    assert.equal(shadow.querySelector('.ku-closet-save'), null);
+    assert.equal(calls.length, 2);
     // another character
     [...shadow.querySelectorAll('.ku-closet-who .ku-wsb')].find(item => /Ран/.test(item.textContent)).click();
     assert.match(shadow.querySelector('.ku-closet-main').textContent, /Шкаф: Ран/);
@@ -1068,6 +1122,29 @@ test('own calendar: the grid follows its weekdays and months, dates are typed as
   } finally { studio?.destroy(); }
 });
 
+test('calendar page: another calendar put into the chat while the page is open (December on screen, ten months there)', () => {
+  const snapshot = { ...sampleState(), world: { clock: { day: 0, time: '' } }, calendarToday: '', calendar: { anchor: '2026-12-01', events: [] }, calendarTemplates: [], calendarSystems: [] };
+  snapshot.calendarToday = '2026-12-01';
+  let studio;
+  const errors = captureErrors(() => {
+    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, open: true, layout: { mode: 'window', tab: 'calendar' } });
+  });
+  try {
+    assert.deepEqual(errors, [], errors.join('\n'));
+    const root = studio.element.shadowRoot;
+    snapshot.calendarToday = '';
+    snapshot.calendar = { anchor: '', events: [], system: { id: 'ten', name: 'Десять', startWeekday: 1, weekdays: [{ name: 'Раз', short: 'Рз' }, { name: 'Два', short: 'Дв' }], seasons: [], months: Array.from({ length: 10 }, (_, index) => ({ name: `М${index + 1}`, days: 36 })) } };
+    studio.update(snapshot);
+    assert.doesNotMatch(root.textContent, /Не получилось показать страницу/);
+    assert.equal(root.querySelector('select.ku-cal-pick[aria-label="Месяц"]').selectedOptions[0].textContent, 'М1');
+    // and back to the earthly one
+    delete snapshot.calendar.system;
+    studio.update({ ...snapshot });
+    assert.doesNotMatch(root.textContent, /Не получилось показать страницу/);
+    assert.ok(root.querySelector('select.ku-cal-pick[aria-label="Месяц"]'));
+  } finally { studio?.destroy(); }
+});
+
 test('calendar builder: make one, change it, apply with a second press, keep it, copy a ready one', async () => {
   const calls = [];
   const snapshot = {
@@ -1223,7 +1300,7 @@ test('the old settings window is gone: its pages are embedded pages, a link to o
     const root = studio.element.shadowRoot;
     const items = [...root.querySelectorAll('.nav button .nav-label')].map(node => node.textContent);
     assert.ok(!items.includes('Имена') && !items.includes('Настройки') && !items.includes('Кубик'), 'no pages of the old window in the menu');
-    assert.ok(items.includes('Лорбуки') && items.includes('Настройка чата'), 'the lorebooks and the setup of the chat joined «Сцена»');
+    assert.ok(!items.includes('Лорбуки') && items.includes('Настройка чата'), 'the lorebooks went to the settings, the setup of the chat joined «Сцена»');
     studio.show('dice');
     studio.show('settings');
     studio.openSettings('models', { focus: 'x' });
@@ -1337,10 +1414,11 @@ test('headcanons page, the library: records of the library with a type, cards an
     assert.match(text, /Они помнят дождь/);
     assert.match(text, /Ран · Судзу \(персона\)/, 'the persona is told apart');
     assert.match(text, /сейчас уходит модели/);
-    assert.ok([...shadow.querySelectorAll('button')].some(item => item.textContent.startsWith('Напряжение · 1')), 'chips of the types with counts');
+    assert.ok([...shadow.querySelectorAll('button')].some(item => item.textContent.startsWith('Напряжение · ') && item.title.startsWith('В библиотеке: 1')), 'chips of the types: library + this chat, told apart in the title');
     [...shadow.querySelectorAll('button')].find(item => item.textContent === 'Перенести в библиотеку').click();
     assert.equal(calls[0][0], 'migrate');
-    assert.match(shadow.textContent, /воспоминаний: 1, хедканонов: 3/, 'what the chat holds, by type');
+    assert.match(shadow.textContent, /хедканонов: 3/, 'what the chat holds, by type');
+  assert.doesNotMatch(shadow.textContent, /воспоминаний:/, 'memories are milestones among the events now');
     [...shadow.querySelectorAll('button')].find(item => item.textContent === '+ Запись').click();
     const field = shadow.querySelector('textarea[aria-label="Текст записи"]');
     field.value = 'Ран провожает её домой';
@@ -1407,7 +1485,7 @@ test('a page of the settings window of the tavern: only its own sections, nothin
     const shadow = modules.element.shadowRoot;
     // the cards are the menu: six of them, no side menu inside the page
     assert.equal(shadow.querySelector('.set-nav'), null, 'no menu inside the page');
-    assert.deepEqual([...shadow.querySelectorAll('.set-module .set-module-title strong')].map(item => item.textContent), ['Отношения', 'Знания', 'Сцена', 'Хроника', 'Суфлёр лорбуков', 'Автоматика']);
+    assert.deepEqual([...shadow.querySelectorAll('.set-module .set-module-title strong')].map(item => item.textContent), ['Отношения', 'Знания и сцена', 'Хроника', 'Суфлёр', 'Энциклопедия миров', 'Автоматика']);
     // a card opens its page in the same window, with a way back
     [...shadow.querySelectorAll('.set-module')].find(card => card.textContent.includes('Автоматика')).click();
     assert.ok(shadow.querySelector('.set-back'), 'the way back to the cards');
@@ -1415,6 +1493,50 @@ test('a page of the settings window of the tavern: only its own sections, nothin
     shadow.querySelector('.set-back').click();
     assert.equal(shadow.querySelectorAll('.set-module').length, 6);
   } finally { modules?.destroy(); second.remove(); }
+});
+
+test('a window of the Studio is carried out to a window of the browser and comes back; the cross closes it with the window', () => {
+  const other = new JSDOM('<!doctype html><html><head></head><body></body></html>', { pretendToBeVisual: true });
+  const realOpen = window.open;
+  window.open = () => other.window;
+  let studio;
+  try {
+    studio = createRelationshipStudio({ store: { getSnapshot: () => sampleState() }, open: true, layout: { mode: 'window', tab: 'scene' } });
+    const host = studio.element;
+    const shadow = host.shadowRoot;
+    const press = () => [...shadow.querySelectorAll('.header button')].find(node => /отдельное окно|Вернуть окно/.test(node.title)).click();
+    press();
+    assert.equal(host.ownerDocument, other.window.document, 'the window stands in the new window of the browser');
+    assert.equal(shadow.querySelector('.backdrop').classList.contains('popped'), true);
+    press();
+    assert.equal(host.ownerDocument, document, 'the same button brings it back');
+    assert.equal(shadow.querySelector('.backdrop').classList.contains('popped'), false);
+    press();
+    [...shadow.querySelectorAll('.header button')].find(node => node.title === 'Закрыть Закулисье').click();
+    assert.equal(host.ownerDocument, document, 'closing the window brings the element home first');
+  } finally { window.open = realOpen; studio?.destroy(); }
+});
+
+test('«Оформление → Расположение»: the bar, the side of the drawer and its buttons live there, and «Автоматика» has none of them', () => {
+  const place = document.createElement('div');
+  document.body.append(place);
+  let layout;
+  try {
+    layout = createRelationshipStudio({ store: { getSnapshot: () => sampleState() }, container: place, embedPage: { tab: 'settings', section: 'layout', sections: ['layout'] } });
+    const text = layout.element.shadowRoot.textContent;
+    assert.match(text, /Верхняя панель кнопок/);
+    assert.doesNotMatch(text, /Сторона рейки сцены/, 'the drawers have their walls now');
+    assert.match(text, /Кнопки шторки/);
+  } finally { layout?.destroy(); place.remove(); }
+  const second = document.createElement('div');
+  document.body.append(second);
+  let behaviour;
+  try {
+    behaviour = createRelationshipStudio({ store: { getSnapshot: () => sampleState() }, container: second, embedPage: { tab: 'settings', section: 'behaviour', sections: ['behaviour'] } });
+    const text = behaviour.element.shadowRoot.textContent;
+    assert.match(text, /Проверять ответы сами/);
+    assert.doesNotMatch(text, /Верхняя панель кнопок|Сторона рейки|Кнопки шторки|Пульт сцены над вводом/);
+  } finally { behaviour?.destroy(); second.remove(); }
 });
 
 test('«Проанализировать историю» and «Проверить последний ответ» stand only on the pages the analysis is about', () => {
@@ -1427,4 +1549,73 @@ test('«Проанализировать историю» and «Проверит
   assert.equal(buttonsOn('overview'), 2);
   assert.equal(buttonsOn('wardrobe'), 0);
   assert.equal(buttonsOn('calendar'), 0);
+});
+
+test('the window of the Studio floats: no dimmed lid, moved by the header, resized by the edges, folded to a pill and brought back; the place is kept', () => {
+  const changes = [];
+  let studio;
+  const errors = captureErrors(() => {
+    studio = createRelationshipStudio({ store: { getSnapshot: sampleState }, open: true, layout: { mode: 'window', tab: 'overview', win: { left: 300, top: 100, width: 600, height: 500 } }, onLayoutChange: value => changes.push(value) });
+  });
+  try {
+    assert.deepEqual(errors, [], errors.join('\n'));
+    const shadow = studio.element.shadowRoot;
+    const backdrop = shadow.querySelector('.backdrop');
+    const panel = shadow.querySelector('.studio');
+    assert.equal(backdrop.classList.contains('floating'), true, 'the window mode floats');
+    assert.equal(backdrop.getAttribute('aria-modal'), 'false', 'it is not a modal');
+    assert.ok(Number(backdrop.style.zIndex) > 3000, 'it stands among the windows by the shared counter');
+    const left0 = parseFloat(panel.style.left);
+    const width0 = parseFloat(panel.style.width);
+    assert.ok(width0 >= 560 && Number.isFinite(left0), 'it has a place and a size of its own');
+    // a press beside the window does nothing to it
+    backdrop.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    assert.equal(studio.isOpen(), true, 'no lid to click on');
+    // moved by the header
+    const header = shadow.querySelector('.header');
+    header.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 300, clientY: 40 }));
+    panel.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, clientX: 260, clientY: 70 }));
+    panel.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }));
+    const moved = changes.at(-1).win;
+    assert.ok(moved, 'the place is reported');
+    assert.ok(moved.left < left0, 'it moved to the left');
+    assert.equal(moved.left, Math.round(parseFloat(panel.style.left)));
+    // resized by an edge
+    const east = shadow.querySelector('.zk-resize-e');
+    assert.ok(east, 'the edges have handles');
+    const width1 = parseFloat(panel.style.width);
+    east.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 900, clientY: 300 }));
+    east.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, clientX: 840, clientY: 300 }));
+    east.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }));
+    assert.ok(parseFloat(panel.style.width) < width1, 'the east edge made it narrower');
+    assert.equal(changes.at(-1).win.width, Math.round(parseFloat(panel.style.width)), 'and the size is reported');
+    assert.equal(shadow.querySelectorAll('.zk-resize').length, 8, 'eight handles: four edges and four corners');
+    // folded and brought back
+    const fold = [...shadow.querySelectorAll('.header button')].find(node => /Свернуть/.test(node.title));
+    assert.ok(fold, 'the window can be folded');
+    fold.click();
+    assert.equal(studio.isOpen(), false);
+    const pill = shadow.querySelector('.ku-pill');
+    assert.equal(pill.hidden, false, 'a pill stands in for the folded window');
+    pill.click();
+    assert.equal(studio.isOpen(), true, 'the pill brings it back');
+    assert.equal(shadow.querySelector('.ku-pill').hidden, true);
+    assert.ok(Math.abs(parseFloat(panel.style.width) - changes.at(-1).win.width) < 2, 'where it was left');
+    // Esc typed in the chat does not close a floating window; inside it does
+    const chat = document.createElement('textarea');
+    document.body.append(chat);
+    chat.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+    assert.equal(studio.isOpen(), true, 'the chat is in use beside the window');
+    chat.remove();
+  } finally { studio?.destroy(); }
+});
+
+test('the names the screen is given never repeat, so that one list cannot replace another', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+  const start = source.indexOf('function uiState()');
+  const body = source.slice(start, source.indexOf('modelBusyLabel:', start));
+  const keys = [...body.matchAll(/^ {6}(\w+):/gm)].map(match => match[1]);
+  assert.ok(keys.length > 40);
+  assert.deepEqual(keys.filter((key, index) => keys.indexOf(key) !== index), []);
 });

@@ -71,3 +71,15 @@ test('слежение: пишет ошибки консоли, сбои зап�
   stop();
   assert.equal(win.__zakulisieConsoleWatch, undefined);
 });
+
+test('the re-throw of a failed request is called an echo, other uncaught failures stay crashes', () => {
+  const handlers = {};
+  const win = { console: {}, addEventListener: (name, fn) => { handlers[name] = fn; }, removeEventListener() {} };
+  const log = createConsoleLog();
+  const stop = startConsoleWatch(log, win);
+  handlers.unhandledrejection({ reason: new Error('Got response status 400') });
+  handlers.unhandledrejection({ reason: new Error('x is not defined') });
+  assert.deepEqual(log.list().map(entry => entry.kind), ['echo', 'crash']);
+  assert.match(formatConsoleReport(log.list()), /эхо ошибки запроса: .*кодом 400/);
+  stop();
+});

@@ -54,7 +54,8 @@ test('the gallery shows pictures, who wears what, and the sections; a card opens
   try {
     byText('Мужское').click();
     const tiles = [...shadow.querySelectorAll('.ku-tile:not(.ku-drop)')];
-    assert.equal(tiles.length, 2, 'the persona shelf is not mixed in');
+    assert.equal(tiles.length, 2, 'both pieces for men');
+    assert.equal([...shadow.querySelectorAll('button')].some(node => node.textContent === 'Персона'), false, 'one wardrobe: no shelves');
     assert.equal(tiles[1].querySelector('img').getAttribute('src'), '/user/images/kulisy-wardrobe/a.png');
     assert.match(tiles[1].querySelector('.ku-worn').textContent, /Майки/);
     assert.equal(shadow.querySelector('.ku-wsb.on').textContent, 'Всё2');
@@ -68,7 +69,7 @@ test('the gallery shows pictures, who wears what, and the sections; a card opens
     await flush();
     assert.ok(calls.some(([name, payload]) => name === 'onWardrobeDescribe' && payload.cardId === jacket.id));
     const people = [...shadow.querySelectorAll('.ku-who')].map(node => node.textContent);
-    assert.deepEqual(people, ['Майки'], 'the persona is not dressed from the characters shelf');
+    assert.deepEqual(people, ['Майки', 'Судзу'], 'one wardrobe: everybody may wear it, the persona last');
     shadow.querySelector('.ku-who').click();
     await flush();
     assert.deepEqual(calls.at(-1), ['onTakeOff', { entityId: mikey.id, cardId: jacket.id }]);

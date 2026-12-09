@@ -7,18 +7,14 @@ import { findRepeats, banBlock, normalizeRepeats, wordsOf } from '../src/pud/cor
 import {
   addThread, setStatus, removeThread, threadsBlock, normalizeThreads, buildFindMessages, parseFound, isDuplicate,
 } from '../src/pud/core/threads.js';
-import { MOODS, setMood, moodsBlock, normalizeMoods, parseMoodAnswer, buildMoodMessages, normalizeMoodConfig, moodList, moodOf } from '../src/pud/core/moods.js';
 import { hourFromText, hourInRange, tintFor, normalizeMoodTheme, normalizeRule, layerFor, DEFAULT_RULES } from '../src/pud/core/mood-theme.js';
-import { loopPlan, randomStart, gainFor, soundKindFor, SOUND_KINDS, normalizeWeatherSound, seamlessLoop } from '../src/pud/core/weather-sound.js';
 import { scaleSeries, relationLines, chartPath, normalizeRelGraph, recentShifts, relationOverview } from '../src/pud/core/relgraph.js';
 import { relationshipId } from '../src/core/ids.js';
 import { startRepeats } from '../src/pud/ui/repeats.js';
 import { startThreads } from '../src/pud/ui/threads.js';
-import { startMood } from '../src/pud/ui/mood.js';
 import { startMoodTheme, TINT_ID } from '../src/pud/ui/mood-theme.js';
 import { startQuick } from '../src/pud/ui/quick.js';
-import { startWeatherSound, SOUND_BUTTON_CLASS } from '../src/pud/ui/weather-sound.js';
-import { startRelGraph, WIDGET_CLASS } from '../src/pud/ui/relgraph.js';
+import { startRelGraph } from '../src/pud/ui/relgraph.js';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -92,19 +88,6 @@ test('нити: поиск моделью — запрос просит JSON, о
 });
 
 // ───────── настроение
-test('настроение героев: ставится и снимается, в промпт попадают только герои сцены', () => {
-  let moods = {};
-  moods = setMood(moods, 'Сатору', 'smirk');
-  moods = setMood(moods, 'Гето', 'angry');
-  assert.match(moodsBlock(moods), /Сатору is smug and teasing/);
-  assert.ok(!moodsBlock(moods, ['Сатору']).includes('Гето'));
-  assert.equal(moodsBlock(setMood(moods, 'Сатору', ''), ['Сатору']), '');
-  assert.deepEqual(normalizeMoods({ А: { mood: 'нет-такого' }, Б: { mood: 'sad' } }), { Б: { mood: 'sad', at: 0 } });
-  assert.ok(MOODS.length >= 10 && MOODS.every(item => item.emoji && item.label && item.en));
-  assert.match(buildMoodMessages({ chat: [], names: ['А'] })[1].content, /"Имя героя":"id настроения"/);
-  assert.deepEqual(parseMoodAnswer('Ответ: {"сатору":"love","Гето":"нет","Кто-то":"sad"}', ['Сатору', 'Гето']), { Сатору: 'love' });
-});
-
 test('тема по настроению: правила сами задают, когда и какой цвет; через полночь, накал, погода, выключенное', () => {
   assert.equal(hourFromText('14:20'), 14);
   assert.equal(hourFromText('вечер'), null);
@@ -145,23 +128,6 @@ test('тема по настроению: правила сами задают, 
 });
 
 // ───────── звуки
-test('звуки: петля внахлёст, случайный старт внутри записи, громкость и виды погоды', () => {
-  const plan = loopPlan(60, 4);
-  assert.equal(plan.fade, 4);
-  assert.equal(plan.period, 56);
-  const short = loopPlan(3, 4);
-  assert.ok(short.fade <= 1 && short.period > 0);
-  assert.equal(randomStart(60, 4, () => 0), 0);
-  assert.ok(randomStart(60, 4, () => 0.999) <= 30);
-  assert.equal(randomStart(5, 4, () => 0.9), 0);
-  assert.ok(gainFor(50) < 0.5 && gainFor(100) === 1 && gainFor(0) === 0);
-  assert.equal(soundKindFor('rain'), 'rain');
-  assert.equal(soundKindFor('нет'), null);
-  assert.ok(Object.keys(SOUND_KINDS).includes('storm'));
-  assert.equal(normalizeWeatherSound({ enabled: true, volume: 500 }).volume, 100);
-});
-
-// ───────── график отношений
 function graphState() {
   const from = 'ent-a';
   const to = 'ent-b';
@@ -288,7 +254,7 @@ test('вкладка «Нити»: без выбранной модели пои
   try {
     click(m, m.tabs.threads.querySelector('[data-act="find"]'));
     await wait(20);
-    assert.match(m.tabs.threads.textContent, /выберите модель во вкладке «Слива»/i);
+    assert.match(m.tabs.threads.textContent, /выберите модель во вкладке «Комментарии Сиесты»/i);
   } finally { console.warn = origWarn; console.error = origErr; undo(); m.done(); }
 });
 
@@ -325,73 +291,6 @@ function paneHost(m, bridge) {
 }
 
 const chipsHtml = '<button class="ku-chip on"><span class="ku-chip-name">Сатору</span></button><button class="ku-chip on"><span class="ku-chip-name">Гето</span></button><button class="ku-chip on"><span class="ku-chip-name">Аня</span><span class="ku-chip-note">персона</span></button><button class="ku-chip"><span class="ku-chip-name">Нанами</span></button>';
-
-test('вкладка «Настроение»: плашки у каждого героя свои, у персоны и тех, кого нет на сцене, их нет; текущая подсвечена', async () => {
-  const m = mount({ extraBody: chipsHtml });
-  const bridge = sceneBridge({ value: { heat: 0, time: '', cast: ['Сатору', 'Гето'], weather: null } });
-  const settings = { moods: { strips: true, stripsReset: true } };
-  const undo = startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge });
-  try {
-    await wait(120);
-    const strips = [...m.document.querySelectorAll('#ku-scene-chips .pud-mood-strip')];
-    assert.deepEqual(strips.map(item => item.dataset.name), ['Сатору', 'Гето'], 'ни персоны, ни Нанами');
-    assert.equal(strips[0].querySelectorAll('.pud-mood-pill').length, MOODS.length);
-    assert.equal(strips[0].previousElementSibling.classList.contains('ku-chip'), true, 'плашки стоят сразу под героем');
-    click(m, strips[0].querySelector('[data-mood="angry"]'));
-    click(m, strips[1].querySelector('[data-mood="sad"]'));
-    const saved = readMeta(m.context, 'moods');
-    assert.deepEqual(Object.fromEntries(Object.entries(saved).map(([name, item]) => [name, item.mood])), { Сатору: 'angry', Гето: 'sad' }, 'у каждого своё');
-    assert.match(m.prompts['pud-moods'], /Сатору is angry/);
-    assert.match(m.prompts['pud-moods'], /Гето is sad/);
-    const lit = m.document.querySelectorAll('#ku-scene-chips .pud-mood-pill.on');
-    assert.equal(lit.length, 2);
-    // повторный клик по той же плашке снимает настроение
-    click(m, m.document.querySelector('#ku-scene-chips .pud-mood-strip[data-name="Сатору"] .pud-mood-pill.on'));
-    assert.equal(readMeta(m.context, 'moods')['Сатору'], undefined);
-    // выключили плашки
-    const off = m.tabs.mood.querySelector('[data-field="strips"]');
-    off.checked = false;
-    off.dispatchEvent(new m.win.Event('change', { bubbles: true }));
-    assert.equal(m.document.querySelectorAll('#ku-scene-chips .pud-mood-strip').length, 0);
-  } finally { undo(); m.done(); }
-  assert.equal(m.document.querySelectorAll('.pud-mood-strip').length, 0);
-});
-
-test('настроение: модель следит автоматически после ответов и пишет по каждому герою, персону не трогает', async () => {
-  const m = mount({ extraBody: chipsHtml, chat: [{ name: 'Сатору', is_user: false, mes: 'Он смутился.' }, { name: 'Гето', is_user: false, mes: 'Он нахмурился.' }] });
-  const seen = [];
-  m.context.ConnectionManagerRequestService.sendRequest = async (id, messages) => { seen.push(messages[1].content); return { content: '{"Сатору":"shy","Гето":"angry","Аня":"sad"}' }; };
-  m.context.eventTypes.MESSAGE_RECEIVED = 'recv';
-  const bridge = sceneBridge({ value: { heat: 0, time: '', cast: ['Сатору', 'Гето'], weather: null } });
-  const settings = { peek: { commentProfile: 'p1' }, moods: { auto: true, autoEvery: 2, strips: true, stripsReset: true } };
-  const undo = startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge });
-  try {
-    for (const fn of m.handlers.recv) fn();
-    await wait(1700);
-    assert.equal(seen.length, 0, 'после первого ответа ещё рано (каждые 2)');
-    for (const fn of m.handlers.recv) fn();
-    await wait(1700);
-    assert.equal(seen.length, 1);
-    assert.match(seen[0], /Герои: Сатору, Гето\./, 'персоны среди героев нет');
-    const saved = readMeta(m.context, 'moods');
-    assert.deepEqual(Object.fromEntries(Object.entries(saved).map(([name, item]) => [name, item.mood])), { Сатору: 'shy', Гето: 'angry' });
-    assert.equal(saved['Аня'], undefined, 'персоне настроение не ставится, даже если модель его прислала');
-    assert.ok(m.document.querySelector('#ku-scene-chips .pud-mood-strip[data-name="Гето"] .pud-mood-pill[data-mood="angry"].on'));
-  } finally { undo(); m.done(); }
-});
-
-test('настроение: без выбранной модели автоматика молчит; вручную работает', async () => {
-  const m = mount({ extraBody: chipsHtml });
-  m.context.eventTypes.MESSAGE_RECEIVED = 'recv';
-  let calls = 0;
-  m.context.ConnectionManagerRequestService.sendRequest = async () => { calls += 1; return { content: '{}' }; };
-  const undo = startMood(m.document, { context: m.context, settings: { moods: { auto: true, autoEvery: 1, stripsReset: true } }, save() {}, shared: m.shared, bridge: sceneBridge({ value: { cast: ['Сатору'] } }) });
-  try {
-    for (const fn of m.handlers.recv) fn();
-    await wait(1700);
-    assert.equal(calls, 0);
-  } finally { undo(); m.done(); }
-});
 
 test('тема по настроению (Визуал): вкладка с правилами, правка цвета красит налёт сразу, добавить и вернуть стандартные', async () => {
   const m = mount();
@@ -434,24 +333,23 @@ test('тема по настроению (Визуал): вкладка с пр�
   assert.equal(m.document.getElementById(TINT_ID), null);
 });
 
-test('быстрое меню шторки: панели повторов, нитей, настроения и отношений открываются кнопками, запрет вписывается прямо там', async () => {
+test('быстрое меню шторки: панели повторов, нитей и отношений открываются кнопками, запрет вписывается прямо там', async () => {
   const chat = [1, 2, 3].map(n => ({ name: 'Рассказчик', is_user: false, mes: `Сцена ${n}. воздух в комнате сгустился сразу.` }));
   const m = mount({ chat, extraBody: chipsHtml });
   const { state } = graphState();
   const bridge = sceneBridge({ value: { heat: 0, time: '', cast: ['Сатору', 'Гето'], weather: null }, lines: relationLines(state), scales: state.config.scales, series: (a, b) => scaleSeries(state, a, b) });
-  const settings = { moods: { stripsReset: true } };
+  const settings = {};
   const host = paneHost(m, bridge);
   const undos = [
     startQuick(m.document, { shared: m.shared, bridge }),
     startRepeats(m.document, { context: m.context, settings, save() {}, shared: m.shared }),
     startThreads(m.document, { context: m.context, settings, save() {}, shared: m.shared }),
-    startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge }),
     startRelGraph(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge }),
   ];
   try {
     await wait(120);
-    assert.deepEqual([...bridge.panes.keys()].sort(), ['mood', 'relgraph', 'repeats', 'threads'], 'четыре страницы шторки');
-    assert.deepEqual([...bridge.panes.values()].map(item => item.name).sort(), ['Нити', 'Повторы', 'Связи', 'Эмоции']);
+    assert.deepEqual([...bridge.panes.keys()].sort(), ['relgraph', 'repeats', 'threads'], 'три страницы шторки, «Эмоций» нет');
+    assert.deepEqual([...bridge.panes.values()].map(item => item.name).sort(), ['Нити', 'Повторы', 'Связи']);
     // «Пнуть»: настоящая плитка спрятана, боковая планка нажимает её
     const kickTile = m.document.createElement('button');
     kickTile.className = 'ku-tile kick';
@@ -479,11 +377,6 @@ test('быстрое меню шторки: панели повторов, ни�
     assert.match(m.prompts['pud-threads'], /Ключи не нашлись/);
     click(m, pop.querySelector('[data-q="snooze"]'));
     assert.equal(m.prompts['pud-threads'], '');
-    // настроение: плашка в панели
-    pop = host.open('mood');
-    click(m, pop.querySelector('.pud-mood-pill[data-name="Гето"][data-mood="tense"]'));
-    assert.equal(readMeta(m.context, 'moods')['Гето'].mood, 'tense');
-    assert.ok(pop.querySelector('.pud-mood-pill[data-name="Гето"][data-mood="tense"].on'), 'подсветка обновилась');
     // отношения: график и закрепление в шторке
     pop = host.open('relgraph');
     assert.ok(pop.querySelector('svg.pud-relchart path'));
@@ -493,153 +386,17 @@ test('быстрое меню шторки: панели повторов, ни�
   assert.equal(bridge.panes.size, 0, 'при выключении страницы убраны');
 });
 
-test('звуки: бесшовная петля — на стыке нет скачка и она короче записи на перекрытие', () => {
-  const rate = 1000;
-  const total = 6000;
-  const signal = Float32Array.from({ length: total }, (_, i) => Math.sin(i * 0.05) * 0.8);
-  const [loop] = seamlessLoop([signal], rate, 2);
-  assert.equal(loop.length, total - 2000);
-  // на стыке петли (конец → начало) продолжение плавное
-  const stitched = Math.abs(loop[loop.length - 1] - loop[0]);
-  const naive = Math.abs(signal[total - 1] - signal[0]);
-  assert.ok(stitched < 0.06, `скачок на стыке ${stitched}`);
-  assert.ok(stitched < naive || naive < 0.06);
-  // середина записи не тронута
-  assert.equal(loop[3000], signal[3000]);
-  // очень короткая запись не падает
-  assert.equal(seamlessLoop([Float32Array.from([0.1, 0.2])], rate, 4)[0].length, 2);
-});
-
-function fakeStore(initial = {}) {
-  const files = { ...initial };
-  return {
-    files,
-    get: async kind => files[kind] ?? null,
-    put: async (kind, value) => { files[kind] = value; },
-    remove: async kind => { delete files[kind]; },
-    names: async () => Object.fromEntries(Object.entries(files).map(([kind, value]) => [kind, value.name])),
-  };
-}
-function fakeEngine() {
-  const log = [];
-  let current = null;
-  return {
-    log,
-    available: () => true,
-    setVolume: value => log.push(['volume', value]),
-    resume: async () => {},
-    suspend: async () => {},
-    current: () => current,
-    play: kind => { if (current === kind) return; current = kind; log.push(['play', kind]); },
-    stop: () => { if (current) log.push(['stop', current]); current = null; },
-    destroy: () => log.push(['destroy']),
-  };
-}
-
-test('звуки погоды: под погоду сюжета играет нужный файл, пауза в шторке останавливает, без файла тишина', async () => {
-  const m = mount();
-  const scene = { value: { weather: { kind: 'rain' } } };
-  const bridge = sceneBridge(scene);
-  const storage = fakeStore({ rain: { name: 'дождь.mp3', blob: { arrayBuffer: async () => new ArrayBuffer(8) } } });
-  const engine = fakeEngine();
-  const settings = { weatherSound: { enabled: true, volume: 40 } };
-  // в jsdom нет Web Audio: подменяем разбор записи, чтобы дойти до проигрывателя
-  m.win.AudioContext = class { async decodeAudioData() { return { duration: 60 }; } close() {} };
-  const undo = startWeatherSound(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge, storage, createEngine: () => engine });
-  try {
-    await wait(30);
-    bridge.emit();
-    await wait(30);
-    assert.deepEqual(engine.log.filter(item => item[0] === 'play'), [['play', 'rain']]);
-    const button = m.document.querySelector(`.${SOUND_BUTTON_CLASS}`);
-    assert.ok(button, 'кнопка в шторке');
-    click(m, button);
-    await wait(20);
-    assert.ok(engine.log.some(item => item[0] === 'stop'));
-    assert.equal(m.document.querySelector(`.${SOUND_BUTTON_CLASS}`).textContent, '🔇');
-    click(m, m.document.querySelector(`.${SOUND_BUTTON_CLASS}`));
-    scene.value = { weather: { kind: 'clear' } };
-    bridge.emit();
-    await wait(30);
-    assert.equal(engine.current(), null, 'для ясной погоды файла нет: тишина');
-    // выключили
-    bridge.soundPanel.setEnabled(false);
-    await wait(20);
-    assert.equal(m.document.querySelector(`.${SOUND_BUTTON_CLASS}`), null);
-  } finally { undo(); m.done(); }
-  assert.ok(engine.log.some(item => item[0] === 'destroy'));
-});
-
-test('звуки погоды: файл выбирается и убирается через панель окна календаря, слишком большой отклоняется', async () => {
-  const m = mount();
-  const storage = fakeStore();
-  const bridge = sceneBridge({ value: { weather: null } });
-  const undo = startWeatherSound(m.document, { context: m.context, settings: {}, save() {}, shared: m.shared, bridge, storage, createEngine: () => fakeEngine() });
-  try {
-    await wait(20);
-    const panel = bridge.soundPanel;
-    assert.ok(panel, 'панель отдана мосту');
-    assert.equal(m.tabs.sounds, undefined, 'вкладки «Звуки погоды» в настройках больше нет');
-    assert.ok(panel.view().kinds.some(item => item.kind === 'rain' && !item.file));
-    await panel.pick('rain', { name: 'дождь.ogg', size: 1000 });
-    assert.equal(storage.files.rain.name, 'дождь.ogg');
-    assert.equal(panel.view().kinds.find(item => item.kind === 'rain').file, 'дождь.ogg');
-    await panel.pick('storm', { name: 'гроза.wav', size: 90 * 1024 * 1024 });
-    assert.equal(storage.files.storm, undefined);
-    assert.match(panel.view().status, /слишком большой/);
-    await panel.remove('rain');
-    assert.equal(storage.files.rain, undefined);
-  } finally { undo(); m.done(); }
-  assert.equal(bridge.soundPanel, null, 'при остановке модуля панель снимается');
-});
-
-test('график отношений: вкладка рисует линию, закрепление виджетом и в шторке, открепление', () => {
-  const { id, state } = graphState();
-  const m = mount();
-  const scene = {
-    value: { heat: 0 },
-    lines: relationLines(state),
-    scales: state.config.scales,
-    series: (lineId, scaleId) => scaleSeries(state, lineId, scaleId),
-  };
-  const settings = { relGraph: { scaleIds: ['trust', 'love'] } };
-  const bridge = sceneBridge(scene);
-  const undo = startRelGraph(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge });
-  try {
-    const pane = m.tabs.relgraph;
-    assert.ok(pane.querySelector('svg.pud-relchart path'), 'линия графика');
-    assert.match(pane.textContent, /Аня → Сатору/);
-    click(m, pane.querySelector('[data-act="widget"]'));
-    assert.equal(settings.relGraph.pinned.length, 1);
-    const widget = m.document.querySelector(`.${WIDGET_CLASS}`);
-    assert.ok(widget && widget.querySelector('svg path'));
-    assert.match(widget.querySelector('.pud-relw-title').textContent, /Аня → Сатору/);
-    click(m, pane.querySelector('[data-act="rail"]'));
-    assert.equal(settings.relGraph.pinned[0].place, 'rail');
-    assert.equal(m.document.querySelector(`.${WIDGET_CLASS}`), null, 'виджет ушёл, остался мини-график в шторке');
-    bridge.emit();
-    assert.equal(settings.relGraph.pinned.length, 1);
-    click(m, pane.querySelector('[data-act="widget"]'));
-    click(m, m.document.querySelector(`.${WIDGET_CLASS} .pud-relw-x`));
-    assert.equal(settings.relGraph.pinned.length, 0);
-    assert.equal(m.document.querySelector(`.${WIDGET_CLASS}`), null);
-    assert.ok(id);
-  } finally { undo(); m.done(); }
-});
-
 test('все новые вкладки без моста Кулис не падают (старый запуск без Закулисья)', () => {
   const m = mount();
-  const settings = { moods: { stripsReset: true } };
+  const settings = {};
   const undos = [
-    startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge: null }),
     startRelGraph(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge: null }),
-    startWeatherSound(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge: null, storage: fakeStore(), createEngine: () => fakeEngine() }),
   ];
   try {
-    assert.ok(m.tabs.mood && m.tabs.relgraph);
+    assert.ok(m.tabs.relgraph);
     assert.match(m.tabs.relgraph.textContent, /Модуль Кулис не подключён/);
   } finally { undos.forEach(fn => fn()); m.done(); }
-  for (const id of ['mood', 'relgraph']) assert.equal(m.document.querySelector(`[data-pane="${id}"]`), null);
+  for (const id of ['relgraph']) assert.equal(m.document.querySelector(`[data-pane="${id}"]`), null);
 });
 
 test('график отношений: шкалы линии выбираются значками (⚙), название в подсказке; без значка берётся первая буква', () => {
@@ -722,25 +479,6 @@ test('отношения: страница показывает сводку с�
   } finally { undo(); m.done(); }
 });
 
-test('настроения: свои значки у встроенных и свои настроения попадают в список, плашки, промпт и разбор ответа', () => {
-  const config = normalizeMoodConfig({ icons: { calm: '🍵', happy: '😊', nope: 'x' }, custom: [{ label: 'Тихо ревнует', emoji: '🫥', en: 'quietly jealous', color: '#336699' }, { label: '' }] });
-  assert.deepEqual(config.icons, { calm: '🍵' }, 'совпавшее со стандартным и чужие id отбрасываются');
-  assert.equal(config.custom.length, 1);
-  assert.match(config.custom[0].id, /^c-/);
-  const list = moodList(config);
-  assert.equal(list.length, MOODS.length + 1);
-  assert.equal(moodOf('calm', list).emoji, '🍵');
-  const own = config.custom[0].id;
-  const moods = setMood({}, 'Гето', own, 1, list);
-  assert.equal(moods['Гето'].mood, own);
-  assert.match(moodsBlock(moods, null, list), /Гето is quietly jealous/);
-  assert.equal(moodsBlock(moods, null), '', 'без своего списка чужое настроение молчит');
-  assert.deepEqual(parseMoodAnswer(`{"Гето":"${own}"}`, ['Гето'], list), { 'Гето': own });
-  assert.deepEqual(parseMoodAnswer(`{"Гето":"${own}"}`, ['Гето']), {});
-  assert.deepEqual(normalizeMoods({ 'Гето': { mood: own } }, list)['Гето'].mood, own);
-  assert.equal(normalizeMoodConfig({ custom: Array.from({ length: 30 }, (_, i) => ({ label: `м${i}` })) }).custom.length, 12);
-});
-
 test('отношения: у каждой линии свой набор шкал, линию можно скрыть и закрепить наверху', () => {
   const n = normalizeRelGraph({ hidden: ['a', 'a', 3], top: ['b'], lineScales: { x: ['trust', 'trust', 'love'], y: 'нет' } });
   assert.deepEqual(n.hidden, ['a']);
@@ -788,63 +526,36 @@ test('отношения: ⚙ у линии даёт ей свой набор ш
   } finally { undo(); m.done(); }
 });
 
-test('настроение: в большой настройке эмодзи ставится выбором настроения + палитрой или полем, добавляются свои настроения', async () => {
-  const m = mount({ extraBody: chipsHtml });
-  const settings = { moods: { strips: true, stripsReset: true } };
-  const undo = startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge: sceneBridge({ value: { heat: 0, time: '', cast: ['Сатору', 'Гето'], weather: null } }) });
+test('отношения: когда Кулисы дают общий список скрытых линий, 🙈 в шторке и глазок в «Обзоре пар» пишут в него, а не в настройки модуля', async () => {
+  const m = mount();
+  const { id, state } = graphState();
+  const other = 'rel-other';
+  state.relationships[other] = { id: other, from: 'ent-b', to: 'ent-a', scales: { trust: 5, love: 70 } };
+  const scaleDefs = state.config.scales.map(item => ({ ...item, icon: '<svg class="pud-i"></svg>' }));
+  const bridge = sceneBridge({ value: { heat: 0 }, lines: relationLines(state), scales: scaleDefs, series: (a, b) => scaleSeries(state, a, b) });
+  bridge.scene.overview = ids => relationOverview(state, ids);
+  bridge.scene.shifts = limit => recentShifts(state, limit);
+  const chatHidden = [];
+  bridge.scene.hidden = () => [...chatHidden];
+  bridge.scene.setHidden = (lineId, hide) => { const at = chatHidden.indexOf(lineId); if (hide && at < 0) chatHidden.push(lineId); if (!hide && at >= 0) chatHidden.splice(at, 1); };
+  const settings = { relGraph: { scaleIds: ['trust'], stickers: { mode: 'bars' } } };
+  const undo = startRelGraph(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge });
   try {
-    await wait(120);
-    const pane = m.tabs.mood;
-    // без выбранного настроения поле эмодзи выключено
-    assert.equal(pane.querySelector('[data-emoji-shared]').disabled, true);
-    click(m, pane.querySelector('[data-pick="calm"] .pud-mood-tname'));
-    const shared = pane.querySelector('[data-emoji-shared]');
-    assert.equal(shared.disabled, false);
-    shared.value = '🍵';
-    shared.dispatchEvent(new m.win.Event('input', { bubbles: true }));
-    assert.equal(settings.moods.icons.calm, '🍵', 'применяется сразу, без ухода из поля');
-    assert.equal(pane.querySelector('[data-pick="calm"] .pud-mood-prev').textContent, '🍵', 'значок плитки обновился');
-    await wait(120);
-    assert.equal(m.document.querySelector('#ku-scene-chips .pud-mood-pill[data-mood="calm"]').textContent, '🍵', 'плашка в шторке со своим значком');
-    click(m, pane.querySelector('[data-pal="🥺"]'));
-    assert.equal(settings.moods.icons.calm, '🥺', 'палитра ставит эмодзи выбранному настроению');
-    click(m, pane.querySelector('[data-act="emoji-reset"]'));
-    assert.equal(settings.moods.icons.calm, undefined, 'пусто — стандартный значок');
-    // своё настроение
-    click(m, pane.querySelector('[data-act="mood-add"]'));
-    const label = pane.querySelector('.pud-mood-custom[data-cid] [data-cf="label"]');
-    label.value = 'Тихо ревнует';
-    label.dispatchEvent(new m.win.Event('input', { bubbles: true }));
-    const en = pane.querySelector('.pud-mood-custom[data-cid] [data-cf="en"]');
-    en.value = 'quietly jealous';
-    en.dispatchEvent(new m.win.Event('input', { bubbles: true }));
-    const own = settings.moods.custom[0];
-    assert.equal(own.label, 'Тихо ревнует');
-    click(m, pane.querySelector('.pud-mood-custom[data-cid] .pud-mood-fl'));
-    click(m, pane.querySelector('[data-pal="🥺"]'));
-    assert.equal(settings.moods.custom[0].emoji, '🥺', 'палитра работает и для своих');
-    await wait(120);
-    const pill = m.document.querySelector(`#ku-scene-chips .pud-mood-pill[data-mood="${own.id}"]`);
-    assert.ok(pill, 'своё настроение среди плашек');
-    click(m, pill);
-    assert.match(m.prompts['pud-moods'], /is quietly jealous/);
-    // «?» раскрывает пояснение
-    const dot = pane.querySelector('[data-help="icons"]');
-    const noteNode = pane.querySelector('[data-note="icons"]');
-    assert.equal(noteNode.hidden, true);
-    click(m, dot);
-    assert.equal(pane.querySelector('[data-note="icons"]').hidden, false);
-    click(m, pane.querySelector('[data-act="mood-del"]'));
-    assert.equal(settings.moods.custom.length, 0);
+    const pane = m.tabs.relgraph;
+    const shown = () => [...pane.querySelectorAll('.pud-rel-over > li [data-rel="hide"]')].map(item => item.dataset.id);
+    assert.ok(shown().includes(other));
+    // the eye of the Studio hid a line: the drawer does not show it and offers it back
+    chatHidden.push(other);
+    bridge.scene.subscribe?.(() => {});
+    click(m, pane.querySelector(`[data-rel="hide"][data-id="${id}"]`));
+    assert.deepEqual(chatHidden.sort(), [id, other].sort(), 'the drawer hides through the shared list');
+    assert.deepEqual(settings.relGraph.hidden, [], "the module's own list stays empty");
+    assert.ok(!shown().includes(id) && !shown().includes(other));
+    assert.match(pane.querySelector('.pud-rel-hidden summary').textContent, /Скрытые линии \(2\)/);
+    click(m, pane.querySelector(`[data-rel="show"][data-id="${other}"]`));
+    assert.deepEqual(chatHidden, [id]);
+    assert.ok(shown().includes(other));
   } finally { undo(); m.done(); }
-});
-
-
-test('настроение: модель читает и посты автора, и ответы; после поста автора тоже обновляется', async () => {
-  const msgs = buildMoodMessages({ chat: [{ name: 'Аня', text: 'Гето побледнел и отвернулся.', isUser: true }, { name: 'Рассказчик', text: 'Он промолчал.', isUser: false }], names: ['Гето'] });
-  assert.match(msgs[1].content, /\[пост автора, Аня\] Гето побледнел/);
-  assert.match(msgs[1].content, /\[ответ, Рассказчик\] Он промолчал/);
-  assert.match(msgs[0].content, /посты автора/);
 });
 
 test('повторы: галочки и массовая чистка — запретить выбранные, «все», снять выбранные и все запреты, вернуть в подсчёт', () => {
@@ -880,69 +591,13 @@ test('повторы: галочки и массовая чистка — зап
   } finally { undo(); m.done(); }
 });
 
-test('настроение: своя картинка вместо значка — нажатием на значок, вставкой, сбросом; плашка рисует её, а не эмодзи', async () => {
-  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
-  const m = mount({ extraBody: chipsHtml });
-  const settings = { moods: { strips: true, stripsReset: true } };
-  const undo = startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge: sceneBridge({ value: { heat: 0, time: '', cast: ['Сатору', 'Гето'], weather: null } }), imageFromFile: async file => { if (file.name === 'bad') throw new Error('не картинка'); return PNG; } });
-  try {
-    await wait(120);
-    const pane = m.tabs.mood;
-    // нажатие на сам значок открывает выбор файла
-    let opened = 0;
-    pane.querySelector('[data-mood-file]').click = () => { opened += 1; };
-    click(m, pane.querySelector('[data-pick="calm"] .pud-mood-prev'));
-    assert.equal(opened, 1, 'значок открывает выбор файла');
-    // вставка картинки на плитку (так вставляется стикер из Telegram)
-    const file = { name: 'sticker.webp', type: 'image/webp' };
-    const paste = new m.win.Event('paste', { bubbles: true, cancelable: true });
-    paste.clipboardData = { files: [file], items: [] };
-    pane.querySelector('[data-pick="calm"] .pud-mood-tname').dispatchEvent(paste);
-    await wait(60);
-    assert.equal(settings.moods.images.calm, PNG);
-    await wait(120);
-    const pill = m.document.querySelector('#ku-scene-chips .pud-mood-pill[data-mood="calm"]');
-    assert.ok(pill.querySelector('img.pud-mood-img'), 'на плашке картинка');
-    assert.equal(pill.textContent, '');
-    assert.ok(pane.querySelector('[data-pick="calm"] .pud-mood-prev img'), 'картинка на самом значке');
-    // сброс
-    click(m, pane.querySelector('[data-act="mood-img-clear"][data-mid="calm"]'));
-    assert.equal(settings.moods.images.calm, undefined);
-    await wait(120);
-    assert.equal(m.document.querySelector('#ku-scene-chips .pud-mood-pill[data-mood="calm"]').textContent, '😌');
-    // у своего настроения картинка пропадает вместе с ним
-    click(m, pane.querySelector('[data-act="mood-add"]'));
-    const own = settings.moods.custom[0].id;
-    const paste2 = new m.win.Event('paste', { bubbles: true, cancelable: true });
-    paste2.clipboardData = { files: [file], items: [] };
-    pane.querySelector('.pud-mood-custom[data-cid] [data-cf="label"]').dispatchEvent(paste2);
-    await wait(60);
-    assert.equal(settings.moods.images[own], PNG);
-    click(m, pane.querySelector('[data-act="mood-del"]'));
-    assert.equal(settings.moods.images[own], undefined);
-  } finally { undo(); m.done(); }
-});
-
-test('настроение: картинки в настройках проверяются — чужие ссылки и несуществующие настроения отбрасываются', () => {
-  const ok = 'data:image/png;base64,iVBORw0KGgo=';
-  const config = normalizeMoodConfig({ images: { calm: ok, happy: 'http://evil/x.png', nope: ok, angry: 'data:text/html;base64,AAAA' } });
-  assert.deepEqual(config.images, { calm: ok });
-  assert.equal(moodList(config).find(item => item.id === 'calm').image, ok);
-});
-
 import { migrateSettings } from '../src/pud/core/settings.js';
-test('настроение: плашки во вкладке «Кто» по умолчанию убраны, даже если раньше были включены; вернуть можно галочкой', async () => {
-  const m = mount({ extraBody: chipsHtml });
-  const settings = migrateSettings({ moods: { strips: true } });
-  const undo = startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge: sceneBridge({ value: { heat: 0, time: '', cast: ['Сатору', 'Гето'], weather: null } }) });
-  try {
-    await wait(120);
-    assert.equal(m.document.querySelectorAll('#ku-scene-chips .pud-mood-strip').length, 0, 'в шторке плашек нет');
-    assert.equal(settings.moods.strips, false);
-    assert.equal(settings.moods.stripsReset, true);
-  } finally { undo(); }
+test('убранные «Эмоции» и «Звуки погоды»: их старые настройки вычищаются', () => {
+  const settings = migrateSettings({ moods: { strips: true }, weatherSound: { enabled: true }, moodTheme: { enabled: true } });
+  assert.equal(settings.moods, undefined);
+  assert.equal(settings.weatherSound, undefined);
+  assert.equal(settings.moodTheme.enabled, true, 'тема по настроению осталась');
 });
-
 test('отношения: стикеры — значок в рамке, который заполняется цветом; свои цвета роста, падения и выше 90, у каждого значка тоже', async () => {
   const m = mount();
   const { state } = graphState();
@@ -980,58 +635,6 @@ test('отношения: стикеры — значок в рамке, кот�
     assert.ok(pane.querySelector('.pud-rel-line .pud-rel-bar'));
     click(m, pane.querySelector('[data-stk-mode="stickers"]'));
     assert.ok(pane.querySelector('.pud-rel-line .pud-sticker'));
-  } finally { undo(); m.done(); }
-});
-
-test('настроение: ответ модели ловит героев с АУ в имени, одно слово имени, русское название и обрезанный JSON', () => {
-  const names = ['Асидо Мина (АУ агентство)', 'Бакуго Кацуки (АУ агентство)', 'Джиро Кёка (АУ агентство)', 'Токоями Фумикаге (АУ агентство)'];
-  const answer = '{"Асидо Мина":"sad","Бакуго":"love","Джиро Кёка":"грустит","Токоями Фумикаге":"love"';
-  assert.deepEqual(parseMoodAnswer(answer, names), {
-    'Асидо Мина (АУ агентство)': 'sad',
-    'Бакуго Кацуки (АУ агентство)': 'love',
-    'Джиро Кёка (АУ агентство)': 'sad',
-    'Токоями Фумикаге (АУ агентство)': 'love',
-  });
-  // Уникальное слово имени узнаётся; общая фамилия у двух героев не угадывается: лучше пропустить, чем перепутать.
-  assert.deepEqual(parseMoodAnswer('{"Ран":"sad"}', ['Хайтани Ран', 'Хайтани Риндо']), { 'Хайтани Ран': 'sad' });
-  assert.deepEqual(parseMoodAnswer('{"Хайтани":"sad"}', ['Хайтани Ран', 'Хайтани Риндо']), {});
-});
-
-test('настроение: свайп ответа возвращает настроение к тому, что было до определения', async () => {
-  const m = mount({ extraBody: chipsHtml, chat: [{ name: 'Сатору', is_user: false, mes: 'Он смутился.' }, { name: 'Гето', is_user: false, mes: 'Он нахмурился.' }] });
-  m.context.ConnectionManagerRequestService.sendRequest = async () => ({ content: '{"Сатору":"angry"}' });
-  m.context.eventTypes.MESSAGE_RECEIVED = 'recv';
-  m.context.eventTypes.MESSAGE_SWIPED = 'swiped';
-  const bridge = sceneBridge({ value: { heat: 0, time: '', cast: ['Сатору', 'Гето'], weather: null } });
-  const settings = { peek: { commentProfile: 'p1' }, moods: { auto: true, autoEvery: 1 } };
-  writeMeta(m.context, 'moods', { Сатору: { mood: 'sad', at: 1 } });
-  const undo = startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge });
-  try {
-    for (const fn of m.handlers.recv) fn();
-    await wait(1700);
-    assert.equal(readMeta(m.context, 'moods')['Сатору'].mood, 'angry', 'определилось');
-    for (const fn of m.handlers.swiped) fn(1);
-    assert.equal(readMeta(m.context, 'moods')['Сатору'].mood, 'sad', 'свайп вернул прежнее');
-  } finally { undo(); m.done(); }
-});
-
-test('настроение: встроенное можно убрать из шаблонов (пропадает с плашек) и вернуть', async () => {
-  const m = mount({ extraBody: chipsHtml });
-  const settings = { moods: { strips: true, stripsReset: true } };
-  const undo = startMood(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge: sceneBridge({ value: { heat: 0, time: '', cast: ['Сатору', 'Гето'], weather: null } }) });
-  try {
-    await wait(120);
-    const editor = m.tabs.mood;
-    assert.ok(m.document.querySelector('#ku-scene-chips .pud-mood-pill[data-mood="calm"]'), 'плашка есть');
-    click(m, editor.querySelector('[data-act="mood-hide"][data-mid="calm"]'));
-    assert.deepEqual(settings.moods.hidden, ['calm']);
-    await wait(120);
-    assert.equal(m.document.querySelector('#ku-scene-chips .pud-mood-pill[data-mood="calm"]'), null, 'с плашек пропала');
-    assert.ok(editor.querySelector('.pud-mood-tile.off[data-pick="calm"]'), 'в редакторе осталась, приглушённая');
-    click(m, editor.querySelector('[data-act="mood-show"][data-mid="calm"]'));
-    assert.deepEqual(settings.moods.hidden, []);
-    await wait(120);
-    assert.ok(m.document.querySelector('#ku-scene-chips .pud-mood-pill[data-mood="calm"]'), 'вернулась');
   } finally { undo(); m.done(); }
 });
 
@@ -1073,5 +676,18 @@ test('палитра отношений: «Подобрать» задаёт ц�
     assert.equal(settings.relGraph.stickers.colors.grow, '#66cc99');
     assert.equal(settings.relGraph.stickers.colors.fall, '#cc6677');
     assert.match(pane.textContent, /подобрано цветов — 2/);
+  } finally { undo(); m.done(); }
+});
+
+test('отношения: закрепления, сделанные раньше виджетом на экране, при запуске сбрасываются, закрепления в шторке остаются', () => {
+  const m = mount();
+  const { id, state } = graphState();
+  const scaleDefs = state.config.scales.map(item => ({ ...item, icon: '<svg class="pud-i"></svg>' }));
+  const bridge = sceneBridge({ value: { heat: 0 }, lines: relationLines(state), scales: scaleDefs, series: (a, b) => scaleSeries(state, a, b) });
+  const settings = { relGraph: { scaleIds: ['trust'], pinned: [{ lineId: id, scaleIds: ['trust'], place: 'widget' }, { lineId: 'other', scaleIds: ['trust'], place: 'rail' }] } };
+  const undo = startRelGraph(m.document, { context: m.context, settings, save() {}, shared: m.shared, bridge });
+  try {
+    assert.deepEqual(settings.relGraph.pinned.map(item => item.place), ['rail']);
+    assert.equal(m.document.querySelector('.pud-relw'), null);
   } finally { undo(); m.done(); }
 });

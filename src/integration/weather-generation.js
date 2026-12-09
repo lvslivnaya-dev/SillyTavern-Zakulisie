@@ -40,7 +40,7 @@ export async function generateClimate(context, { description, id }) {
 const DAYS_SYSTEM = `You write a day-by-day weather forecast for a roleplay. Output ONLY valid JSON:
 {"days":[{"parts":[{"from":"00:00","kind":"clear","temp":18,"text":"солнечное утро"},{"from":"16:00","kind":"rain","temp":14,"text":"к вечеру дождь"}]}]}
 - Exactly one item in "days" for every date of the list you are given, in the same order.
-- parts: 1 to 3 stretches of that day, each starting at "from" (HH:MM, the first one is always "00:00", later ones are later in the day). The weather does NOT have to change every day: a calm day is ONE part. Change it inside a day only when it is natural (a front coming in, fog clearing, a storm in the afternoon), and let days follow each other in believable spells (rain for two or three days, then it clears), not a random shuffle.
+- parts: 3 or 4 stretches of every day (night, morning, day, evening), each starting at "from" (HH:MM, the first one is always "00:00", later ones are later in the day), each with its own temperature, which moves through the day. The kind of weather changes inside a day when it is natural (a front coming in, fog clearing, a storm in the afternoon), and days follow each other in believable spells (rain for two or three days, then it clears), not a random shuffle.
 - kind is one of: ${WEATHER_KIND_IDS.join(', ')}. temp: the air temperature in °C for that stretch (a whole number): realistic for the place and the time of year; snow only near or below 0°C.
 - text: Russian, at most 60 characters, how it looks (what the characters see and feel), no dates.
 - Follow the real climate and season of a real place; for an invented place or a wish ("a week of cold autumn rain, then the first frost") follow the description.

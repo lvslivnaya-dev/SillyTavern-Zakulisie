@@ -10,10 +10,10 @@ const { freshGeneration, renderGeneratePane, renderSectionBar, runGeneration } =
 const { makeSection } = await import('../src/core/index.js');
 
 const draftOf = () => ({ sections: [
-  makeSection({ kind: 'basic', title: 'Basic Info', text: '' }),
-  makeSection({ kind: 'visual', title: 'Visual', text: 'старая внешность' }),
-  makeSection({ kind: 'voice', title: 'Voice', text: '' }),
-  makeSection({ kind: 'nsfw', title: 'NSFW module', text: '' }),
+  makeSection({ kind: 'basic', title: 'Базовая информация', text: '' }),
+  makeSection({ kind: 'visual', title: 'Внешность', text: 'старая внешность' }),
+  makeSection({ kind: 'voice', title: 'Голос', text: '' }),
+  makeSection({ kind: 'nsfw', title: 'Интим (NSFW)', text: '' }),
 ] });
 
 function deps(draft, gen, extra = {}) {
@@ -52,8 +52,8 @@ test('картинка пишет Visual, остальное пишется по
   await runGeneration(gen, { ...d, jobs, wishes: () => '', picture: { on: true, wishes: 'рост 150' } });
   assert.equal(calls.describe[0].wishes, 'рост 150');
   assert.equal(draft.sections[1].text, 'Рыжая, веснушки.');
-  assert.deepEqual(calls.generate[0].sections.map(section => section.title), ['Basic Info', 'Voice']);
-  assert.equal(calls.generate[0].others.find(item => item.title === 'Visual').text, 'Рыжая, веснушки.', 'следующие разделы видят внешность');
+  assert.deepEqual(calls.generate[0].sections.map(section => section.title), ['Базовая информация', 'Голос']);
+  assert.equal(calls.generate[0].others.find(item => item.title === 'Внешность').text, 'Рыжая, веснушки.', 'следующие разделы видят внешность');
   assert.equal(gen.backup.get(draft.sections[1].id), 'старая внешность');
   assert.equal(gen.running, false);
 });
@@ -66,7 +66,7 @@ test('«с нуля» не отдаёт модели прежний текст, 
   await runGeneration(gen, { ...d, jobs: [{ section: visual, fresh: true }], wishes: () => 'ниже ростом', picture: { on: false } });
   assert.equal(calls.generate[0].sections[0].text, '');
   assert.equal(calls.generate[0].sections[0].wishes, 'ниже ростом');
-  assert.equal(visual.text, 'новый Visual');
+  assert.equal(visual.text, 'новый Внешность');
   gen.backup = null;
   visual.text = 'моя правка';
   await runGeneration(gen, { ...d, jobs: [{ section: visual, fresh: false }], wishes: () => '', picture: { on: false } });
@@ -118,7 +118,7 @@ test('голос по картинке: только по галочке, пиш
   assert.equal(calls.describe[0].voice, true);
   assert.equal(calls.describe[0].voiceWishes, 'низкий');
   assert.equal(voice.text, 'Низкий, чуть хриплый.');
-  assert.deepEqual(calls.generate[0].sections.map(section => section.title), ['Basic Info']);
+  assert.deepEqual(calls.generate[0].sections.map(section => section.title), ['Базовая информация']);
   const without = freshGeneration(draft, { hasPicture: true });
   const second = deps(draft, without);
   await runGeneration(without, { ...second.deps, jobs: [], wishes: () => '', picture: { on: true, wishes: '' } });
@@ -139,7 +139,7 @@ test('раздел ложится в черновик сразу, как тол�
   });
   const jobs = draft.sections.filter(section => ['basic', 'voice'].includes(section.kind)).map(section => ({ section, fresh: false }));
   await runGeneration(gen, { ...d, jobs, wishes: () => '', picture: { on: false } });
-  assert.ok(seen.some(texts => texts[0] === 'новый Basic Info' && texts[2] === ''), 'первый раздел виден, пока второй ещё пишется');
-  assert.equal(draft.sections[2].text, 'новый Voice');
+  assert.ok(seen.some(texts => texts[0] === 'новый Базовая информация' && texts[2] === ''), 'первый раздел виден, пока второй ещё пишется');
+  assert.equal(draft.sections[2].text, 'новый Голос');
   assert.equal(gen.picked.has(draft.sections[0].id), false);
 });

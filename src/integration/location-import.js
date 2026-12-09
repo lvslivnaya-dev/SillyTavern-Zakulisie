@@ -1,8 +1,7 @@
 /**
  * Turning outside material into location drafts for the library (see addDrafts):
- *   - entries of a SillyTavern lorebook (any book, no Obsidian needed);
  *   - Markdown notes, e.g. an Obsidian folder picked in the browser.
- * Pure functions: reading files and books is the caller's job.
+ * Pure functions: reading files is the caller's job.
  */
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -11,43 +10,18 @@ function clip(value, max) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-/** Entries of a lorebook a user can pick from: [{ uid, name, keys, preview, disabled }]. */
-export function listLorebookEntries(book) {
-  return Object.entries(book?.entries ?? {}).map(([uid, entry]) => {
-    const keys = (Array.isArray(entry?.key) ? entry.key : []).map(key => clip(key, 60)).filter(Boolean);
-    return {
-      uid: String(entry?.uid ?? uid),
-      name: clip(entry?.comment, 120) || keys[0] || `Запись ${uid}`,
-      keys,
-      preview: clip(entry?.content, 160),
-      disabled: Boolean(entry?.disable),
-    };
-  }).filter(entry => entry.preview || entry.keys.length);
-}
-
-/** Drafts from the chosen entries (all enabled ones when `uids` is not given). */
-export function draftsFromLorebook(book, uids = null) {
-  const wanted = uids ? new Set(uids.map(String)) : null;
-  const entries = book?.entries ?? {};
-  return listLorebookEntries(book)
-    .filter(entry => (wanted ? wanted.has(entry.uid) : !entry.disabled))
-    .map(entry => {
-      const raw = Object.values(entries).find(item => String(item?.uid) === entry.uid) ?? entries[entry.uid] ?? {};
-      return {
-        name: entry.name,
-        aliases: entry.keys.filter(key => key.toLocaleLowerCase('ru-RU') !== entry.name.toLocaleLowerCase('ru-RU')),
-        description: markdownToText(String(raw.content ?? '')),
-      };
-    });
-}
-
 /** A minimal YAML front matter reader: `key: value`, `key: [a, b]`, and `key:` + `- item` lines. */
 export function readFrontMatter(text) {
   const match = /^﻿?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(String(text ?? ''));
   if (!match) return { data: {}, body: String(text ?? '') };
   const data = {};
   let listKey = '';
-  const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+  // a value in double quotes may carry \" and \\ (the export writes it so): read it as JSON, and just strip the quotes when it is not
+  const unquote = value => {
+    const text = value.trim();
+    if (text.length > 1 && text.startsWith('"') && text.endsWith('"')) { try { return String(JSON.parse(text)).trim(); } catch { /* not JSON: strip below */ } }
+    return text.replace(/^(["'])(.*)\1$/, '$2').trim();
+  };
   for (const line of match[1].split(/\r?\n/)) {
     const item = /^\s+-\s+(.*)$/.exec(line);
     if (item && listKey) { data[listKey].push(unquote(item[1])); continue; }

@@ -39,30 +39,32 @@ test('спрайт: своя картинка встаёт на место ри�
 test('вкладка «Иконки»: подпись про авторское право, плитки обоих наборов, сброс одной и всех', () => {
   const { document } = new JSDOM('<body></body>').window;
   injectSprite(document);
-  const settings = { icons: { pud: { gear: PNG }, studio: { chevron: PNG } } };
+  const settings = { icons: { pud: { gear: PNG }, studio: { chevron: PNG }, chat: { 'tile-kick': PNG } } };
   let saved = 0;
   const pane = document.createElement('div');
   const hub = { addTab: () => ({ pane, remove() {} }) };
   const undo = startIconStudio(document, { settings, save: () => { saved += 1; }, hub });
   assert.ok(pane.textContent.includes(ICON_COPYRIGHT.slice(0, 40)), 'авторское право упомянуто');
   assert.ok(pane.querySelectorAll('.pud-icotile').length > 80, 'иконки Закулисья и окна Кулис');
-  assert.equal(pane.querySelectorAll('.pud-icotile.own').length, 2);
+  assert.equal(pane.querySelectorAll('.pud-icotile.own').length, 3);
+  assert.ok(pane.querySelector('.pud-icowhere')?.textContent.length > 10, 'у иконки написано, где она стоит');
+  assert.ok([...pane.querySelectorAll('.pud-iconame')].some(node => node.textContent === 'Пнуть'), 'кнопки шторки в списке');
   assert.match(document.getElementById('pud-i-gear').innerHTML, /<image/, 'своя иконка сразу в спрайте');
   pane.querySelector('[data-reset="pud:gear"]').click();
   assert.equal(settings.icons.pud.gear, undefined);
   assert.equal(saved, 1);
   assert.ok(!document.getElementById('pud-i-gear').innerHTML.includes('<image'));
   pane.querySelector('[data-reset-all]').click();
-  assert.deepEqual(settings.icons, { pud: {}, studio: {} });
+  assert.deepEqual(settings.icons, { pud: {}, studio: {}, chat: {} });
   undo();
 });
 
-test('вкладка «Иконки»: иконки спрятаны в две шторки', () => {
+test('вкладка «Иконки»: иконки спрятаны в четыре шторки', () => {
   const { document } = new JSDOM('<body></body>').window;
   injectSprite(document);
   const pane = document.createElement('div');
   const hub = { addTab: () => ({ pane, remove() {} }) };
-  const undo = startIconStudio(document, { settings: { icons: { pud: {}, studio: {} } }, save() {}, hub, shared: { visual: {} } });
-  assert.deepEqual([...pane.querySelectorAll('details[data-fold] > summary')].map(node => node.textContent), ['Панели и окна Закулисья', 'Окна отношений, мира и библиотек']);
+  const undo = startIconStudio(document, { settings: { icons: { pud: {}, studio: {}, chat: {} } }, save() {}, hub, shared: { visual: {} } });
+  assert.deepEqual([...pane.querySelectorAll('details[data-fold] > summary')].map(node => node.textContent), ['Шторка сцены (кнопки в рейке)', 'Пометки под ответами в чате', 'Панели и окна Закулисья', 'Окна отношений, мира и библиотек']);
   undo();
 });

@@ -28,5 +28,5 @@ export function weatherOnDate({ world, plan, climates = [], calendar }, iso) {
   const day = dayOfDate(calendar, iso);
   if (!day) return null;
   const today = world?.clock?.day ?? 0;
-  return weatherFor({ world: { clock: world?.clock, weather: day === today ? world?.weather ?? null : null } }, { plan, climates, date: iso, day, part: 'day', time: day === today ? undefined : '', ...weatherCalendar(calendar) });
+  return weatherFor({ world: { clock: world?.clock, weather: day === today ? world?.weather ?? null : null } }, { plan, climates, date: iso, day, part: 'day', time: day === today ? undefined : '13:00', ...weatherCalendar(calendar) });
 }

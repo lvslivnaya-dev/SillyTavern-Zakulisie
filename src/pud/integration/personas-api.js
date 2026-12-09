@@ -38,15 +38,13 @@ export const personaApi = {
     loading ??= Promise.all([
       import('../../../../../../../script.js'),
       import('../../../../../../personas.js'),
-      import('../../../../../../world-info.js'),
-    ]).then(([script, personas, world]) => { mods = { script, personas, world }; });
+    ]).then(([script, personas]) => { mods = { script, personas }; });
     await loading;
   },
   power,
   current: () => mods?.personas.user_avatar ?? '',
   defaultAvatar: () => power().default_persona ?? '',
   allowMulti: () => Boolean(power().persona_allow_multi_connections),
-  worldNames: () => [...(mods?.world.world_names ?? [])],
   connection: () => mods?.personas.getCurrentConnectionObj() ?? null,
   imageUrl: avatar => `User Avatars/${encodeURIComponent(avatar)}${imageChangedAt ? `?t=${imageChangedAt}` : ''}`,
   /** Метка последней смены картинки (0 — с запуска страницы не менялись). */
@@ -139,7 +137,8 @@ export const personaApi = {
    */
   async setImage(avatar, dataUrl) {
     await personaApi.ready();
-    await personaApi.upload(avatar, dataUrl);
+    // Пусто = убрать картинку: у персоны таверны вовсе без картинки не бывает, остаётся стандартная (как у только что созданной).
+    await personaApi.upload(avatar, dataUrl || mods.script.default_user_avatar);
     imageChangedAt = Date.now();
     await mods.personas.getUserAvatars(true, avatar);
   },
@@ -177,27 +176,5 @@ export const personaApi = {
     transfer.items.add(file);
     input.files = transfer.files;
     input.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
-  },
-
-  openLorebook(name) { return mods.world.openWorldInfoEditor?.(name); },
-
-  // ── дополнительные лорбуки персонажа и лорбук чата (как глобус и паспорт в родной панели) ──
-  /** Доп. лорбуки таверна держит в world_info.charLore по имени файла персонажа без расширения. */
-  extraBooks(avatar) {
-    const file = String(avatar ?? '').replace(/\.[^/.]+$/, '');
-    return [...(mods?.world.world_info?.charLore?.find(item => item.name === file)?.extraBooks ?? [])];
-  },
-  setExtraBooks(avatar, books) {
-    mods.world.charSetAuxWorlds(String(avatar ?? '').replace(/\.[^/.]+$/, ''), books);
-  },
-  chatBook: () => String(live()?.chatMetadata?.[mods?.world.METADATA_KEY ?? 'world_info'] ?? ''),
-  hasChat: () => Boolean(live()?.getCurrentChatId?.()),
-  async setChatBook(doc, name) {
-    const ctx = live();
-    if (!ctx?.getCurrentChatId?.()) throw new Error('чат не открыт');
-    const key = mods.world.METADATA_KEY;
-    if (name) ctx.chatMetadata[key] = name; else delete ctx.chatMetadata[key];
-    for (const buttonEl of doc.querySelectorAll('.chat_lorebook_button')) buttonEl.classList.toggle('world_set', Boolean(name));
-    await ctx.saveMetadata();
   },
 };

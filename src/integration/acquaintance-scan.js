@@ -1,6 +1,6 @@
 /**
- * Lorebook scan for acquaintances: which characters already know each other
- * before the story, by the lore. The model proposes pairs with evidence; the
+ * Scan for acquaintances: which characters already know each other
+ * before the story, by their cards. The model proposes pairs with evidence; the
  * caller shows them for confirmation and journals only what is not set by hand.
  */
 import { parseModelObject, requestStructured } from './analyzer.js';
@@ -31,7 +31,7 @@ export function parseAcquaintanceScan(raw, entityIds) {
 export async function scanAcquaintances(context, state, { loreContext = '', cardText = '' } = {}) {
   const roster = Object.values(state.entities ?? {}).map(entity => ({ id: entity.id, name: entity.name, aliases: entity.aliases ?? [] }));
   if (roster.length < 2) return [];
-  if (!loreContext.trim() && !cardText.trim()) throw new Error('Нет лора для скана: подключите лорбук во вкладке «Лорбуки» или привяжите книгу к карточке.');
+  if (!loreContext.trim() && !cardText.trim()) throw new Error('Нечего сканировать: включите в чате карточки героев (окно «Библиотека персонажей»).');
   const personaId = state.ui?.personaId || '';
   const prompt = [
     `Character registry:\n${JSON.stringify(roster)}`,
@@ -45,7 +45,7 @@ export async function scanAcquaintances(context, state, { loreContext = '', card
     return await requestStructured(context, {
       prompt: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }],
       trimNames: false,
-      busyLabel: 'скан лорбука: кто с кем знаком…',
+      busyLabel: 'скан карточек: кто с кем знаком…',
     }, raw => parseAcquaintanceScan(raw, entityIds));
   } catch (error) {
     console.error('[Kulisy] Acquaintance scan failed.', error);

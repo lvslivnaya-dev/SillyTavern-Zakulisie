@@ -1,6 +1,6 @@
 /**
  * Мессенджер ассистента: маленькое окошко-чат, как смс на телефоне. Кнопка стоит справа от строки ввода, нажатие открывает чат
- * с ассистентом (его выбирают в настройках Закулисья, вкладка «Ассистенты»). Всё, что здесь написано, остаётся вне игрового чата.
+ * с Сиестой (её настройки: вкладка «Сиеста» окна Закулисья). Всё, что здесь написано, остаётся вне игрового чата.
  * Когда автор с ассистентом к чему-то пришли, под перепиской появляется плашка «Вывод» с кнопками Да / Нет / Ещё не всё.
  * Данные и ответы модели идут через bridge.assistant (index.js): здесь только окно.
  */
@@ -14,7 +14,7 @@ export const MESSENGER_ID = 'pud-msgr';
 const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
 /** Картинка ассистента: своя из настроек или нарисованная по умолчанию. */
-export const avatarOf = view => view?.settings?.avatars?.[view?.assistant?.id] || assistantAvatar(view?.assistant?.id);
+export const avatarOf = () => assistantAvatar();
 
 /**
  * @param {Document} doc
@@ -58,7 +58,7 @@ export function startMessenger(doc, { bridge, shared = {}, settings = null, save
     <header class="pud-msgr-head">
       <button type="button" class="pud-msgr-back" data-act="min" title="Свернуть чат"><span aria-hidden="true">‹</span><span>Сообщ.</span></button>
       <div class="pud-msgr-who"><img class="pud-msgr-ava" alt=""><b class="pud-msgr-name"></b></div>
-      <button type="button" class="pud-msgr-gear" data-act="settings" title="Ассистент: кто это, картинка, API">${icon('gear')}</button>
+      <button type="button" class="pud-msgr-gear" data-act="settings" title="Сиеста: обращения, карточка автора, API">${icon('gear')}</button>
     </header>
     <div class="pud-msgr-notes"></div>
     <div class="pud-msgr-thread" role="log" aria-live="polite"></div>
@@ -74,15 +74,16 @@ export function startMessenger(doc, { bridge, shared = {}, settings = null, save
   const input = win.querySelector('.pud-msgr-input');
   const sendButton = win.querySelector('.pud-msgr-send');
 
-  // ── место кнопки: справа от строки ввода, а если не помещается, над ней у правого края ──
+  // ── место кнопки: правый нижний угол экрана, а если рядом со строкой ввода нет места, над ней у правого края ──
   const place = () => {
     const rect = (doc.getElementById('form_sheld') ?? form).getBoundingClientRect();
     const size = 44;
     const rail = Number.parseFloat(doc.documentElement.style.getPropertyValue('--ku-rail-right')) || 0;
     const roomRight = view.innerWidth - rect.right - rail;
     if (rect.width && roomRight >= size + 16) {
-      button.style.left = `${Math.round(rect.right + 10)}px`;
-      button.style.top = `${Math.round(rect.bottom - size - 6)}px`;
+      // в самом углу экрана
+      button.style.left = `${Math.round(view.innerWidth - size - 12 - rail)}px`;
+      button.style.top = `${Math.round(view.innerHeight - size - 12)}px`;
     } else {
       button.style.left = `${Math.max(8, Math.round(view.innerWidth - size - 12 - rail))}px`;
       button.style.top = `${Math.max(8, Math.round((rect.top || view.innerHeight) - size - 10))}px`;
@@ -119,7 +120,7 @@ export function startMessenger(doc, { bridge, shared = {}, settings = null, save
 
   // ── отрисовка ──
   const renderHead = () => {
-    win.querySelector('.pud-msgr-name').textContent = data.assistant?.name ?? 'Ассистент';
+    win.querySelector('.pud-msgr-name').textContent = data.assistant?.name ?? 'Сиеста';
     const face = avatarOf(data);
     if (face !== shownFace) { shownFace = face; win.querySelector('.pud-msgr-ava').src = face; button.querySelector('img').src = face; }
     button.title = `Чат: ${data.assistant?.name ?? 'ассистент'}`;
@@ -136,10 +137,10 @@ export function startMessenger(doc, { bridge, shared = {}, settings = null, save
         ${data.messages.length ? '<button type="button" class="pud-msgr-clear" data-act="clear">Очистить переписку (договорённости останутся)</button>' : ''}</div>` : ''}`;
   };
   const renderThread = () => {
-    const name = data.assistant?.name ?? 'Ассистент';
+    const name = data.assistant?.name ?? 'Сиеста';
     const lastUser = (() => { for (let i = data.messages.length - 1; i >= 0; i--) if (data.messages[i].role === 'user') return i; return -1; })();
     const bubbles = data.messages.map((message, index) => `<div class="pud-msgr-msg ${message.role}"><span>${escapeHtml(message.text)}</span>${index === lastUser ? `<small>${data.busy ? 'Доставлено' : 'Прочитано'}</small>` : ''}</div>`).join('');
-    const hint = data.messages.length ? '' : `<p class="pud-msgr-hint">Это чат с «${escapeHtml(name)}», а не с героями: писать «OOC» не нужно. Ассистент видит последние сообщения игры и поможет разобраться, что и как вести дальше. В игровой чат отсюда ничего не попадает.</p>`;
+    const hint = data.messages.length ? '' : `<p class="pud-msgr-hint">Это чат с «${escapeHtml(name)}», а не с героями: писать «OOC» не нужно. Сиеста видит последние сообщения игры и поможет разобраться, что и как вести дальше. В игровой чат отсюда ничего не попадает.</p>`;
     const waited = data.busy && busySince ? Math.round((Date.now() - busySince) / 1000) : 0;
     const typing = data.busy ? `<div class="pud-msgr-msg assistant typing"><span><i></i><i></i><i></i></span>${waited > 5 ? `<small>думает уже ${waited} с</small>` : ''}</div>` : '';
     const plaque = data.proposal ? `<div class="pud-msgr-plaque" role="group" aria-label="Вывод ассистента"><b>Вывод</b><p>${escapeHtml(data.proposal)}</p><p class="pud-tech">Отправляем в инъекцию? После «Да» это будет уходить рассказчику с каждым запросом, пока вы не выключите пункт в «Договорённостях».</p><div class="pud-msgr-row"><button type="button" class="menu_button" data-act="yes">Да</button><button type="button" class="menu_button" data-act="no">Нет</button><button type="button" class="menu_button" data-act="more">Ещё не всё</button></div></div>` : '';

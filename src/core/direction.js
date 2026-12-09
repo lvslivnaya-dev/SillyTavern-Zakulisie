@@ -11,11 +11,12 @@
 
 import { EVENT_GENRES } from './event-genres.js';
 import { duePlans, normalizePlans } from './event-plan.js';
+import { STORY_LIMITS, charsLabel, normalizeLength } from './story.js';
 
 export { EVENT_GENRES };
 
-export const CUE_KINDS = Object.freeze(['enter', 'react', 'custom', 'factor', 'secret', 'hold', 'focus', 'call', 'leave', 'event', 'scene', 'note', 'recall', 'dice', 'quest']);
-export const DIRECTION_LIMITS = Object.freeze({ cues: 20, text: 400, sceneText: 1200, place: 120, cast: 20, wait: 9, favorites: 30, favorite: 200, notes: 30, pins: 10, everyMax: 99 });
+export const CUE_KINDS = Object.freeze(['enter', 'react', 'custom', 'factor', 'secret', 'hold', 'focus', 'call', 'leave', 'event', 'scene', 'story', 'note', 'recall', 'dice', 'quest']);
+export const DIRECTION_LIMITS = Object.freeze({ cues: 20, text: 400, place: 120, cast: 20, wait: 9, favorites: 30, favorite: 200, notes: 30, pins: 10, everyMax: 99 });
 /** How much story time a new scene skips (the narrator's words; the chronicler moves the clock). */
 export const SCENE_SKIPS = Object.freeze({ none: '', hour: 'an hour later', evening: 'later that evening', nextday: 'the next day', week: 'a week later' });
 
@@ -32,6 +33,11 @@ const clip = (value, max) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 };
+
+/** What she writes in «Новый кадр»: no limit, the lines stay as typed. */
+const frameText = value => String(value ?? '').replace(/\r/g, '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+/** The kinds made by «Новый кадр». */
+const FRAMES = new Set(['event', 'scene', 'story']);
 
 function normalizeCue(raw, knownIds) {
   if (!raw || typeof raw !== 'object' || !CUE_KINDS.includes(raw.kind)) return null;
@@ -54,7 +60,7 @@ function normalizeCue(raw, knownIds) {
     // 'out': the factor is from the kicked one's own line (moments that move them).
     if (raw.side === 'out') cue.side = 'out';
   }
-  if (raw.kind === 'scene') {
+  if (raw.kind === 'scene' || raw.kind === 'story') {
     // A new scene: optional text, time skip, place (a chat place's id, or words) and who is in it.
     if (Object.hasOwn(SCENE_SKIPS, raw.skip) && raw.skip !== 'none') cue.skip = raw.skip;
     const place = clip(raw.place, DIRECTION_LIMITS.place);
@@ -63,7 +69,14 @@ function normalizeCue(raw, knownIds) {
     const cast = Array.isArray(raw.castIds) ? [...new Set(raw.castIds.filter(known))].slice(0, DIRECTION_LIMITS.cast) : [];
     if (cast.length) cue.castIds = cast;
   }
-  const text = clip(raw.text, raw.kind === 'scene' ? DIRECTION_LIMITS.sceneText : DIRECTION_LIMITS.text);
+  if (raw.kind === 'story') {
+    // A story: the stages it goes through, in order, and its own frame of length.
+    const steps = (Array.isArray(raw.steps) ? raw.steps : []).map(frameText).filter(Boolean).slice(0, STORY_LIMITS.steps);
+    if (steps.length) cue.steps = steps;
+    const length = normalizeLength(raw.length);
+    if (length) cue.length = length;
+  }
+  const text = FRAMES.has(raw.kind) ? frameText(raw.text) : clip(raw.text, DIRECTION_LIMITS.text);
   if (['custom', 'factor', 'secret', 'note', 'recall'].includes(raw.kind) && !text) return null;
   if (text) cue.text = text;
   if (raw.label) cue.label = clip(raw.label, 120);
@@ -246,7 +259,8 @@ export function armCue(direction, raw, knownIds = null) {
   if (!cue) throw new Error('Пинок не понят: не хватает персонажа или текста.');
   const clash = old => {
     if (old.kind === 'focus' && cue.kind === 'focus') return true;
-    if (old.kind === 'scene' && cue.kind === 'scene') return true; // one new scene per reply
+    const frame = kind => kind === 'scene' || kind === 'story';
+    if (frame(old.kind) && frame(cue.kind)) return true; // one new scene (or story) per reply
     if (old.kind === 'dice' && cue.kind === 'dice') return true; // one roll per reply
     // The same thing to recall is armed once; different ones add up.
     if (old.kind === 'recall' && cue.kind === 'recall') return old.text === cue.text;
@@ -351,7 +365,7 @@ export function presenceAfterReply(direction) {
   for (const cue of activeCues(direction)) {
     if (cue.kind === 'call') add.push(cue.entityId);
     if (cue.kind === 'leave') remove.push(cue.entityId);
-    if (cue.kind === 'scene') {
+    if (cue.kind === 'scene' || cue.kind === 'story') {
       if (cue.castIds?.length) cast = [...cue.castIds];
       if (cue.placeId || cue.place) place = { location: cue.place ?? '', ...(cue.placeId ? { locationId: cue.placeId } : {}) };
     }
@@ -375,6 +389,7 @@ export function cueLabel(cue, nameOf) {
     case 'leave': return `${name} уходит`;
     case 'event': return cue.text ? `событие: ${clip(cue.text, 40)}` : 'событие';
     case 'scene': return `новая сцена${cue.text ? `: ${clip(cue.text, 40)}` : ''}`;
+    case 'story': return `рассказ${cue.steps?.length ? ` · этапов ${cue.steps.length}` : ''}${cue.length ? ` · ${charsLabel(cue.length.min)}–${charsLabel(cue.length.max)} зн.` : ''}${cue.text ? `: ${clip(cue.text, 40)}` : ''}`;
     case 'note': return `рассказчику: ${clip(cue.text, 40)}`;
     case 'recall': return `вспомнить: ${clip(cue.text, 40)}`;
     case 'dice': return `кубик: ${clip(cue.text, 60)}`;
@@ -385,7 +400,7 @@ export function cueLabel(cue, nameOf) {
 
 /** Badge shown on a character's chip for their armed or active cue. */
 export function cueBadge(cue) {
-  return { enter: '👟', react: '💬', custom: '✍', factor: '❤', secret: '🔒', hold: '🤐', focus: '🎯', call: '🚪', leave: '🚪', event: '⚡', scene: '🎬', note: '📝', recall: '📌', dice: '🎲', quest: '🧭' }[cue.kind] ?? '👟';
+  return { enter: '👟', react: '💬', custom: '✍', factor: '❤', secret: '🔒', hold: '🤐', focus: '🎯', call: '🚪', leave: '🚪', event: '⚡', scene: '🎬', story: '📖', note: '📝', recall: '📌', dice: '🎲', quest: '🧭' }[cue.kind] ?? '👟';
 }
 
 function cueLine(cue, nameOf, presentSet) {
@@ -422,6 +437,19 @@ function cueLine(cue, nameOf, presentSet) {
         cue.place ? `Place: ${cue.place}.` : '',
         cast.length ? `In the scene: ${cast.join(', ')}.` : '',
         'Open it properly — where and when, who is there and what they are doing, the mood — with a clean break from the previous scene; do not recap it.',
+      ].filter(Boolean).join(' ');
+    }
+    case 'story': {
+      const when = SCENE_SKIPS[cue.skip] ?? '';
+      const cast = (cue.castIds ?? []).map(nameOf).filter(Boolean);
+      const steps = cue.steps ?? [];
+      return [
+        `This reply is a STORY: one long, continuous piece of narration that carries the events forward on its own${when ? `, starting ${when}` : ''}.`,
+        cue.text ? `What it is about: ${cue.text}` : '',
+        cue.place ? `Place: ${cue.place}.` : '',
+        cast.length ? `In the story: ${cast.join(', ')}.` : '',
+        steps.length ? `Its stages, in exactly this order, every one of them told in full, nothing past the last one:\n${steps.map((step, index) => `  ${index + 1}. ${step.replace(/\n+/g, ' ')}`).join('\n')}\nTell them as one flowing story: no headings, no stage numbers, no summaries.` : '',
+        'Do not stop to wait for {{user}} and do not hand the turn over midway. {{user}} does nothing new in it (they may be asleep or elsewhere): no actions, words, thoughts or decisions of {{user}}.',
       ].filter(Boolean).join(' ');
     }
     case 'note': return `Note for the narrator: ${cue.text}`;

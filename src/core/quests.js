@@ -7,7 +7,7 @@
  *   steps: [{ id, text, done }],         — список шагов (галочками)
  *   secret?, knownByIds?[],              — скрытый квест: знают только названные
  *   participantIds?[],                   — кого касается (для подсказок и «на сцене ли»)
- *   dueDay?,                             — день истории, к которому надо успеть
+ *   fromDay?, dueDay?,                   — день истории, с которого квест начинается, и к которому надо успеть
  *   reward?: { text, shifts[] }, penalty?: { text, shifts[] }  — что будет при успехе / провале;
  *                                          shifts: [{ relationshipId, scaleId, value }] (scale.delta)
  *   outcome?, startedDay?, closedDay?
@@ -106,6 +106,10 @@ function applyFields(next, world, quest, fields) {
   if (fields.participantIds != null) {
     const ids = idList(fields.participantIds, next);
     if (ids.length) quest.participantIds = ids; else delete quest.participantIds;
+  }
+  if (fields.fromDay !== undefined) {
+    const day = dayNumber(fields.fromDay);
+    if (day) quest.fromDay = day; else delete quest.fromDay;
   }
   if (fields.dueDay !== undefined) {
     const day = dayNumber(fields.dueDay);
@@ -235,6 +239,14 @@ export function dueText(quest, today) {
   return left > 0 ? `осталось ${left} ${word(left)}` : `просрочен на ${-left} ${word(left)}`;
 }
 
+/** «начнётся через 2 дня»; '' once the day has come or without a clock. */
+export function startText(quest, today) {
+  const left = quest?.fromDay && today ? quest.fromDay - today : 0;
+  if (left <= 0) return '';
+  const word = left % 10 === 1 && left % 100 !== 11 ? 'день' : [2, 3, 4].includes(left % 10) && ![12, 13, 14].includes(left % 100) ? 'дня' : 'дней';
+  return `начнётся через ${left} ${word}`;
+}
+
 /** Quests grouped for the page: { active, paused, done, failed }. */
 export function groupQuests(state) {
   const groups = { active: [], paused: [], done: [], failed: [] };
@@ -269,6 +281,7 @@ export function buildQuestsPrompt(state, { presentIds = [] } = {}) {
     if (quest.text) parts.push(quest.text);
     const due = dueText(quest, today);
     if (due) parts.push(due);
+    if (quest.fromDay && today && quest.fromDay > today) parts.push(`begins in ${quest.fromDay - today} day(s): not yet, it may only be prepared or foreshadowed`);
     if (progress.total) parts.push(`steps ${progress.done}/${progress.total}`);
     if (step) parts.push(`now: ${step.text}`);
     const doneSteps = (quest.steps ?? []).filter(item => item.done).map(item => item.text);

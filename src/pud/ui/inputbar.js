@@ -5,16 +5,13 @@
  * Кнопка палочки уходит в скрытый контейнер (таверна сама показывает и прячет её через inline-стиль).
  */
 import { report } from '../core/guard.js';
-import { personaApi } from '../integration/personas-api.js';
-import { openChatLore } from './chat-lore.js';
 
 export const MENU_HEAD_ID = 'pud-optext-head';
 const STASH_ID = 'pud-stash';
 // пункты, которые открывают своё подменю: после них меню не закрываем (как у таверны)
 const KEEP_OPEN = '#roll_dice, #sd_gen';
 
-export const CHAT_LORE_ID = 'pud-opt-chatlore';
-export function startInputBar(doc, { lore = personaApi, shared = {}, openLore = openChatLore, chronicleHidden = () => 0 } = {}) {
+export function startInputBar(doc, { shared = {}, chronicleHidden = () => 0 } = {}) {
   const view = doc.defaultView;
   const undo = [];
   let done = false;
@@ -74,24 +71,6 @@ export function startInputBar(doc, { lore = personaApi, shared = {}, openLore = 
       refreshCounter();
       optionsButton.addEventListener('click', refreshCounter);
       undo.push(() => optionsButton.removeEventListener('click', refreshCounter));
-
-      // «Лорбуки чата»: все лорбуки открытого чата, через кого подключены, и правка тут же
-      const chatLore = doc.createElement('a');
-      chatLore.id = CHAT_LORE_ID;
-      chatLore.innerHTML = '<i class="fa-lg fa-solid fa-book-atlas"></i><span>Лорбуки чата</span>';
-      optionsContent.append(chatLore);
-      undo.push(() => chatLore.remove());
-      const label = chatLore.querySelector('span');
-      const refreshLabel = async () => {
-        try {
-          await lore.ready();
-          const name = lore.hasChat() ? lore.chatBook() : '';
-          label.textContent = name ? `Лорбуки чата · свой: ${name}` : 'Лорбуки чата';
-        } catch (error) { report('лорбук чата', error); }
-      };
-      optionsButton.addEventListener('click', refreshLabel);
-      undo.push(() => optionsButton.removeEventListener('click', refreshLabel));
-      chatLore.addEventListener('click', () => Promise.resolve(openLore(doc, { shared })).catch(error => report('лорбуки чата', error)));
 
       // меню расширений — внутрь меню чата
       const head = doc.createElement('div');

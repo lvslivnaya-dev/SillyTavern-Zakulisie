@@ -144,22 +144,6 @@ export function forgetPersona(settings, avatar) {
   settings.archive.personas = settings.archive.personas.filter(item => item !== avatar);
 }
 
-/** Статистика для окошка «Статистика». */
-export function personaStats(list, settings) {
-  const archived = new Set(settings.archive.personas);
-  return {
-    total: list.length,
-    archived: list.filter(persona => archived.has(persona.avatar)).length,
-    favorites: settings.favorites.personas.filter(avatar => list.some(persona => persona.avatar === avatar)).length,
-    withDescription: list.filter(persona => persona.description.trim()).length,
-    withLorebook: list.filter(persona => persona.lorebook).length,
-    linked: list.filter(persona => persona.connections.length).length,
-    unlinked: list.filter(persona => !persona.connections.length).length,
-    folders: settings.folders.personas.length,
-    words: list.reduce((sum, persona) => sum + (persona.description.match(/\S+/g)?.length ?? 0), 0),
-  };
-}
-
 /**
  * Привязка персоны к персонажу или группе.
  * Если несколько персон на одного персонажа нельзя, привязка снимается с остальных (как делает таверна).

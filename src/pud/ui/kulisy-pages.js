@@ -11,7 +11,7 @@ export { MOVED_SECTIONS, MOVED_TABS };
 /** id вкладки окна → какая страница Кулис в ней живёт (tab; sections — какие разделы настроек показывать). */
 export const KULISY_PAGES = [
   { id: 'k-names', title: 'Имена', icon: 'tag', spec: { tab: 'names' } },
-  { id: 'k-modules', title: 'Модули', icon: 'grid', spec: { tab: 'settings', section: 'modules', sections: ['modules', 'behaviour', 'relations', 'scene', 'chronicle', 'loregate'] } },
+  { id: 'k-modules', title: 'Модули', icon: 'grid', spec: { tab: 'settings', section: 'modules', sections: ['modules', 'behaviour', 'relations', 'scene', 'chronicle', 'loregate', 'encyclopedia'] } },
   { id: 'k-journal', title: 'История', icon: 'list', spec: { tab: 'journal' } },
   { id: 'k-diagnostics', title: 'Диагностика', icon: 'chart', spec: { tab: 'settings', section: 'diagnostics', sections: ['diagnostics'] } },
   { id: 'k-checks', title: 'Проверка ответов', icon: 'check', spec: { tab: 'leaks' } },
@@ -19,6 +19,7 @@ export const KULISY_PAGES = [
   { id: 'k-prompt', title: 'Что получает модель', icon: 'doc', spec: { tab: 'settings', section: 'prompt', sections: ['prompt'] } },
   { id: 'k-data', title: 'Данные', icon: 'archive', spec: { tab: 'settings', section: 'data', sections: ['data'] } },
   { id: 'k-dice', title: 'Кубик', icon: 'swap', spec: { tab: 'dice' } },
+  { id: 'k-layout', title: 'Расположение', icon: 'gallery', spec: { tab: 'settings', section: 'layout', sections: ['layout'] } },
 ];
 
 /**

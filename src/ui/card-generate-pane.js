@@ -231,7 +231,7 @@ export function renderGeneratePane({ gen, draft, card, entryId, hasPicture, redr
         Object.assign(element('input', { type: 'checkbox', checked: gen.voice, disabled: gen.running, 'aria-label': 'Описать голос' }), { onchange: event => { gen.voice = event.target.checked; redraw(); } }),
         element('span', {}, [
           element('strong', { text: 'Описать и голос' }),
-          element('span', { className: 'ku-hint', text: 'Запишется в раздел «Voice»: только звучание (тембр, высота, темп) и как оно может действовать на окружающих. Без фраз, словечек и придуманных привычек. Раздел «Voice» из списка ниже тогда не пишется отдельно.' }),
+          element('span', { className: 'ku-hint', text: 'Запишется в раздел «Voice»: только звучание (тембр, высота, темп). Без впечатления на окружающих, фраз, словечек и придуманных привычек. Раздел «Voice» из списка ниже тогда не пишется отдельно.' }),
         ]),
       ]),
       ...(gen.voice ? [text('Пожелания к голосу', gen.voiceWishes, 'низкий, с хрипотцой', value => { gen.voiceWishes = value; })] : []),

@@ -1,3 +1,4 @@
+import { resolveLedger } from '../core/ledger.js';
 import { applyOperation, createEntity, createOperation, isDead, relationshipId, uniqueId } from '../core/index.js';
 import { coupledDeltas } from './coupling.js';
 import { materializeKnowledge } from './knowledge-analysis.js';
@@ -119,6 +120,65 @@ export function describeProposedChanges(state, operations, threshold) {
  * options.linkedScales: false disables spills into related scales.
  * options.allowNewPair(subjectId, objectId): false skips everything that would create a new line.
  * options.tempo: the chat's tempo (TEMPOS), applied before each line's pace. */
+/**
+ * The memories of an analysis become milestones of a relationship (core/milestones.js): an event with a mark `bond`.
+ * When the chronicler of this same reply has already written the happening as an event that all of them saw, the mark goes on
+ * that event instead of a second record. A milestone already written with the same text is not repeated.
+ */
+export function writeMilestones(memories, { add, resolveId, state, isDead: dead = () => false, fresh = [], when = () => '' }) {
+  const same = text => String(text ?? '').trim().toLocaleLowerCase();
+  for (const item of memories) {
+    let ids;
+    if (Array.isArray(item.participantIds)) {
+      ids = [...new Set(item.participantIds.map(resolveId).filter(Boolean))].sort();
+      if (!ids.length || ids.length !== item.participantIds.length) continue;
+    } else {
+      const subjectId = resolveId(item.subjectId);
+      const objectId = resolveId(item.objectId);
+      if (!subjectId || !objectId || subjectId === objectId || dead(subjectId)) continue;
+      ids = [subjectId, objectId].sort();
+    }
+    const events = state().knowledge?.events ?? [];
+    if (events.some(event => event.bond && same(event.text) === same(item.text))) continue;
+    const bond = { ids, intensity: item.intensity ?? 3 };
+    const thisReply = new Set(fresh.filter(operation => operation.type === 'event.add').map(operation => operation.payload?.item?.id));
+    const twin = [...events].reverse().find(event => thisReply.has(event.id) && !event.bond && ids.every(id => event.witnessIds.includes(id)));
+    if (twin) {
+      add('event.update', { eventId: twin.id, changes: { bond } }, `Веха пары: ${item.text}`);
+      continue;
+    }
+    const witnessIds = [...new Set([...(item.knownBy ?? []).map(resolveId).filter(Boolean), ...ids])];
+    add('event.add', { item: { id: uniqueId('event'), text: item.text, witnessIds, bond, ...(when() ? { when: when() } : {}), createdAt: new Date().toISOString() } }, `Веха пары: ${item.text}`);
+  }
+}
+
+/**
+ * What the analyzer proposes about the records already kept, to be asked under the reply (nothing is changed here):
+ * a headcanon that changed or stopped being true, a tension the scene resolved.
+ * → [{ kind: 'headcanon-update', key, itemId, oldText, text, why } | { kind: 'tension-close', owner, text, note }]
+ */
+export function recordProposals(state, result) {
+  const proposals = [];
+  const headcanonOf = new Map();
+  for (const [key, entry] of Object.entries(state.ui?.headcanons ?? {})) for (const item of entry.items ?? []) headcanonOf.set(item.id, { key, item });
+  for (const update of result.headcanonUpdates ?? []) {
+    const found = headcanonOf.get(update.id);
+    if (!found || found.item.enabled === false || update.text === found.item.text) continue;
+    proposals.push({ kind: 'headcanon-update', key: found.key, itemId: found.item.id, oldText: found.item.text, text: update.text ?? '', why: update.why ?? '' });
+  }
+  const tensionOf = new Map();
+  for (const item of state.records?.tensions ?? []) tensionOf.set(item.id, { item, owner: { shared: true, itemId: item.id } });
+  for (const relation of Object.values(state.relationships ?? {})) {
+    for (const item of relation.tensions ?? []) tensionOf.set(item.id, { item, owner: { relationshipId: relation.id, itemId: item.id } });
+  }
+  for (const resolved of result.resolvedTensions ?? []) {
+    const found = tensionOf.get(resolved.id);
+    if (!found || found.item.disabled || proposals.some(proposal => proposal.owner?.itemId === resolved.id)) continue;
+    proposals.push({ kind: 'tension-close', owner: found.owner, text: found.item.text, note: resolved.note ?? '' });
+  }
+  return proposals;
+}
+
 export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCharacters = [], options = {}) {
   let next = state;
   const personaId = state.ui?.personaId || '';
@@ -210,7 +270,8 @@ export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCha
         `Связанная шкала (${change.metric} ${delta > 0 ? '+' : ''}${delta})`);
     }
   }
-  for (const [collection, type] of [['memories', 'memory.add'], ['tensions', 'tension.add']]) {
+  // Memories are milestones among the events now: written after the chronicler's events (writeMilestones below).
+  for (const [collection, type] of [['tensions', 'tension.add']]) {
     for (const item of result[collection] ?? []) {
       if (Array.isArray(item.participantIds)) {
         const participants = [...new Set(item.participantIds.map(resolveId).filter(Boolean))].sort();
@@ -243,28 +304,39 @@ export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCha
     const knownBy = [...new Set((item.knownBy ?? []).map(resolveId).filter(Boolean))];
     if (allowedHeadcanons.has(key)) headcanons.push({ key, text: item.text, ...(knownBy.length ? { knownBy } : {}) });
   }
+  const records = recordProposals(next, result);
   // The chroniclers: same metadata, so a swipe takes scene, events, learning, time,
   // clothes and things back too. Order: place → clock → who is on stage → the rest,
   // so someone walking in "three days later" may have changed clothes.
-  const api = { state: () => next, add, resolveId, messageIndex: metadata.messageIndex ?? null, loreTitles: options.loreTitles ?? null, library: options.library ?? null, wardrobe: options.wardrobe ?? null };
+  // when it is in the story now (after this reply's clock): new events carry it
+  const when = () => { try { return String(options.storyWhen?.(next) ?? ''); } catch { return ''; } };
+  const api = { state: () => next, add, resolveId, when, text: options.text ?? '', reply: options.reply ?? options.text ?? '', messageIndex: metadata.messageIndex ?? null, library: options.library ?? null, wardrobe: options.wardrobe ?? null, places: options.places ?? [] };
   const world = options.trackWorld === false ? null : result.world;
   const beforeWorld = next;
-  const locationId = world ? materializePlace(world, api) : undefined;
+  // a place marked by hand in the drawer is not moved by the chronicler
+  const locationId = world && !options.lockPlace ? materializePlace(world, api) : undefined;
   if (world) { materializeClock(world, api); materializeWeather(world, api); materializeHeat(world, api); }
   let leaks = [];
   let deaths = [];
   let reveals = [];
   let secrets = [];
+  let sceneMoves = null;
   if (result.knowledge && options.trackKnowledge !== false) {
-    ({ leaks, deaths = [], reveals = [], secrets = [] } = materializeKnowledge(result.knowledge, { ...api, locationId }));
+    // With the chronicle on, events and milestones come from the scene's list when the scene is closed (scene-events.js):
+    // the reply's own reading keeps the scene, the clock, who learned what — never a second record of the same happening.
+    const knowledge = options.eventsFromChronicle ? { ...result.knowledge, events: [] } : result.knowledge;
+    ({ leaks, deaths = [], reveals = [], secrets = [], sceneMoves = null } = materializeKnowledge(knowledge, { ...api, locationId }));
   } else if (locationId) {
     materializeSceneLocation(api, locationId);
   }
   if (world) materializeWorldRest(world, api, locationId ?? next.knowledge?.scene?.locationId);
+  if (!options.eventsFromChronicle) writeMilestones(result.memories ?? [], { add, resolveId, state: () => next, isDead: id => isDead(next, id), fresh: operations, when });
   if (options.triangleEcho !== false) triangleEcho(api, operations, options);
   const slips = world ? confirmSlips(world, api, beforeWorld) : [];
   // Quests are only proposed: the plaque under the reply asks, nothing is written before.
   // The intimate stage is a proposal of the same kind (the plaque asks); it travels with the quests.
   const quests = world ? [...questProposals(world, api), ...stageProposals(world, api)] : [];
-  return { state: next, operations, headcanons, leaks, deaths, reveals, secrets, slips, quests };
+  // Where everyone is and what the absent are up to: not journaled, they live in the note of the reply.
+  const named = lines => (lines ?? []).map(line => ({ ...line, entityId: resolveId(line.entityId) })).filter(line => line.entityId);
+  return { state: next, operations, headcanons, records, leaks, deaths, reveals, secrets, slips, quests, sceneMoves, ledger: resolveLedger(world?.ledger, resolveId), positions: named(world?.positions), offstage: named(world?.offstage), thoughts: named(world?.thoughts).filter(line => line.entityId !== next.ui?.personaId) };
 }

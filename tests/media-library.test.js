@@ -177,12 +177,10 @@ test('плеер: рядом с открытой шторкой стоит у е
   dock.destroy();
 });
 
-test('подбор: настроение сцены из героев на сцене, погоды и времени; ссылка подходит по словам своего поля', async () => {
-  const { sceneMoods, suggestMedia, MOODS_LIST } = await import('../src/core/index.js').then(async core => ({ ...core, MOODS_LIST: (await import('../src/pud/core/moods.js')).MOODS }));
-  const list = MOODS_LIST;
-  const moods = { Сатору: { mood: 'scared' }, Гето: { mood: 'tense' }, Нанами: { mood: 'happy' } };
-  const scene = sceneMoods({ moods, present: ['Сатору', 'Гето'], list, weather: 'storm', time: '23:40' });
-  assert.deepEqual(scene.map(item => item.id).slice(0, 2), ['scared', 'tense'], 'Нанами не на сцене — её радость не считается');
+test('подбор: настроение сцены из погоды и времени; ссылка подходит по словам своего поля', async () => {
+  const { sceneMoods, suggestMedia } = await import('../src/core/index.js');
+  const scene = sceneMoods({ weather: 'storm', time: '23:40' });
+  assert.deepEqual(scene.map(item => item.id).slice(0, 2).sort(), ['scared', 'tense'], 'гроза — тревога и страх');
   assert.ok(scene.some(item => item.id === 'tired'), 'ночь добавляет усталость');
   let library = emptyMedia();
   library = addMediaItem(library, { url: 'https://youtu.be/a', title: 'Утро', mood: 'радость, свет' }).library;
@@ -193,8 +191,8 @@ test('подбор: настроение сцены из героев на сц�
   assert.equal(suggestMedia(library, scene, { playing: chase.item.id }), null, 'то, что играет, не предлагаем; а «Утро» не подходит');
   assert.equal(suggestMedia(library, scene, { dismissed: [chase.item.id] }), null, 'отклонённое не возвращается');
   assert.equal(suggestMedia(library, []), null, 'нет настроения — нет предложения');
-  const calm = sceneMoods({ moods: { Нанами: { mood: 'happy' } }, present: [], list });
-  assert.equal(suggestMedia(library, calm).item.title, 'Утро', 'без списка присутствующих считаются все известные');
+  const sunny = sceneMoods({ weather: 'sunny' });
+  assert.equal(suggestMedia(library, sunny).item.title, 'Утро', 'солнце — радость');
 });
 
 test('вкладка «Медиа» шторки: строка «подходит» включается и отклоняется', async () => {

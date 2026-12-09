@@ -56,6 +56,10 @@ export function createOverviewPage(ctx) {
     const container = element('div', { style: { display: 'grid', gap: '16px' } });
     const characterCount = (ctx.snapshot.characters || []).length;
     container.append(fold('characters', 'Персонажи', `· ${characterCount}`, renderCharacterManager()));
+    container.append(element('div', { className: 'ku-row' }, [button('Взять из карточек', 'btn small', async () => {
+      try { await facade.invoke('onSeedFromCards'); render(); }
+      catch (error) { setStatus(error?.message || 'Не удалось взять отношения из карточек', true); }
+    }, 'Модель читает раздел «Отношения» и подписи «Связанных карточек» и предлагает стартовые чувства каждой пары; вы отмечаете, что записать. Выставленное вручную не трогает')]));
     const pairs = ctx.snapshot.pairs || [];
     if (!pairs.length) {
       container.append(element('p', { className: 'empty', text: 'Пока нет связей: выберите пару в левой панели или запустите анализ истории.' }));
@@ -82,7 +86,7 @@ export function createOverviewPage(ctx) {
   function renderPairCards(pairs) {
     const grid = element('div', { className: 'relationship-cards', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,350px),1fr))', gap: '16px' } });
     for (const pair of pairs) {
-      const hiddenFromWidget = (ctx.snapshot.ui?.hiddenRelationshipIds ?? []).includes(pairId(pair));
+      const hiddenFromDrawer = (ctx.snapshot.ui?.hiddenRelationshipIds ?? []).includes(pairId(pair));
       const editingScales = scaleEditorPairId === pairId(pair);
       const hiddenCount = (pair.hiddenScales ?? []).length;
       const strangerKey = [pairSource(pair), pairTarget(pair)].sort().join('|');
@@ -98,10 +102,10 @@ export function createOverviewPage(ctx) {
         if (selectInput.checked) selectedPairs.add(pairId(pair)); else selectedPairs.delete(pairId(pair));
         render();
       });
-      // Corner icons: the eye is crossed out while the line is hidden from the widget.
-      const eye = button('👁', `icon eye-toggle${hiddenFromWidget ? ' off' : ''}`, () => act('onToggleWidgetPair', { relationshipId: pairId(pair) }, 'widget-pair-toggle'),
-        hiddenFromWidget ? 'Не показывается в виджете — показать' : 'Показывается в виджете — скрыть');
-      eye.setAttribute('aria-pressed', String(!hiddenFromWidget));
+      // Corner icons: the eye is crossed out while the line is hidden from the drawer's pair overview (шторка → «Связи»).
+      const eye = button('👁', `icon eye-toggle${hiddenFromDrawer ? ' off' : ''}`, () => act('onToggleLineHidden', { relationshipId: pairId(pair) }, 'line-hidden-toggle'),
+        hiddenFromDrawer ? 'Скрыта в обзоре пар шторки — показать' : 'Показывается в обзоре пар шторки — скрыть');
+      eye.setAttribute('aria-pressed', String(!hiddenFromDrawer));
       const gearOpen = scaleEditorPairId === pairId(pair);
       const hiddenCount0 = (pair.hiddenScales ?? []).length;
       const gear = element('button', { type: 'button', className: `icon gear-toggle${gearOpen ? ' on' : ''}`, 'aria-expanded': String(gearOpen), 'aria-label': 'Настройки линии: факторы роста, темп, какие шкалы показывать', title: `Настройки линии: факторы роста, темп, шкалы${hiddenCount0 ? ` (скрыто ${hiddenCount0})` : ''}` }, [icon('gear')]);

@@ -4,7 +4,7 @@
  * description. Used only for the wording of trope factors. A guess fills only
  * an empty gender; whatever was chosen in the dossier is never changed.
  */
-import { canonKeys, keysIntersect } from './lorebooks.js';
+import { canonKeys, keysIntersect } from './name-match.js';
 
 const FEMALE = /(?<![\p{L}])(она|её|ее|ей|ею|неё|нее|ней|родилась|девушка|девочка|женщина|сестра|дочь|she|her|hers|herself)(?![\p{L}])/giu;
 const MALE = /(?<![\p{L}])(он|его|ему|него|нём|нем|родился|парень|мальчик|мужчина|брат|сын|he|him|his|himself)(?![\p{L}])/giu;

@@ -45,7 +45,7 @@ export const WORLD_OPERATION_TYPES = Object.freeze([
 ]);
 
 /** Kinds of a lasting feature of someone's looks. */
-export const FEATURE_KINDS = Object.freeze(['scar', 'tattoo', 'piercing', 'hair', 'eyes', 'body', 'other']);
+export const FEATURE_KINDS = Object.freeze(['name', 'scar', 'tattoo', 'piercing', 'hair', 'eyes', 'body', 'other']);
 
 export const DAY_PARTS = Object.freeze(['morning', 'day', 'evening', 'night']);
 /** What kind of scene it is now; 'calm' is the default and is not stored. */
@@ -127,6 +127,22 @@ function wardrobeOf(world, entityId) {
 }
 
 /** A parent link that exists and does not make a loop (a place cannot be inside itself). */
+/** A name taken in the story is one more name of the character, so it is recognised under it. */
+function knowByName(entity, feature) {
+  const value = feature.text.slice(0, 100);
+  const same = other => String(other).trim().toLocaleLowerCase('ru-RU') === value.toLocaleLowerCase('ru-RU');
+  if (!entity || same(entity.name) || (entity.aliases ?? []).some(same)) return;
+  entity.aliases = [...(entity.aliases ?? []), value];
+  feature.alias = value;
+}
+
+/** The change of name is corrected or taken back: so is the name it added. */
+function forgetName(entity, feature) {
+  if (!feature?.alias) return;
+  if (entity) entity.aliases = (entity.aliases ?? []).filter(alias => alias !== feature.alias);
+  delete feature.alias;
+}
+
 function validParent(world, locationId, parentId) {
   let current = String(parentId ?? '');
   const visited = new Set([locationId]);
@@ -390,22 +406,27 @@ export function applyWorldMutation(next, operation) {
         id, text, kind: FEATURE_KINDS.includes(item.kind) ? item.kind : 'other',
         ...(day ? { sinceDay: day } : {}), ...(item.locked ? { locked: true } : {}),
       });
+      if (entry.features.at(-1).kind === 'name') knowByName(next.entities[entityId], entry.features.at(-1));
       break;
     }
     case 'feature.update': {
       const feature = world.wardrobe[payload.entityId]?.features?.find(candidate => candidate.id === payload.featureId);
       if (!feature) break;
       const changes = payload.changes ?? {};
+      const named = next.entities[payload.entityId];
+      forgetName(named, feature);
       if (changes.text != null) {
         const text = String(changes.text).replace(/\s+/g, ' ').trim().slice(0, WORLD_LIMITS.featureText);
         if (text) feature.text = text;
       }
       if (changes.kind != null && FEATURE_KINDS.includes(changes.kind)) feature.kind = changes.kind;
       if (changes.locked != null) { if (changes.locked) feature.locked = true; else delete feature.locked; }
+      if (feature.kind === 'name' && named) knowByName(named, feature);
       break;
     }
     case 'feature.remove': {
       const entry = world.wardrobe[payload.entityId];
+      forgetName(next.entities[payload.entityId], entry?.features?.find(feature => feature.id === payload.featureId));
       if (entry?.features) entry.features = entry.features.filter(feature => feature.id !== payload.featureId);
       break;
     }

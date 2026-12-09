@@ -35,10 +35,11 @@ function page(extra = {}) {
   return { calls, studio, shadow, byText };
 }
 
-test('the top of the page: small buttons, the search of heroes in lorebooks is here', () => {
+test('the top of the page: small buttons', () => {
   const { studio, byText, shadow } = page();
   try {
-    for (const label of ['+ Персонаж', 'Из карточек', 'Герои из лорбуков', 'Знакомства', 'Секреты', 'Другие имена']) assert.ok(byText(label), label);
+    for (const label of ['+ Персонаж', 'Из карточек', 'Знакомства']) assert.ok(byText(label), label);
+    for (const label of ['Герои из лорбуков', 'Другие имена']) assert.ok(!byText(label), `no more «${label}»`);
     assert.ok(shadow.querySelector('.ku-castbar'));
   } finally { studio.destroy(); }
 });
@@ -77,6 +78,7 @@ test('a long hint folds into a round «?» that unfolds it; a short one stays', 
   box.innerHTML = '<h3>Раздел</h3><p class="ku-hint">Это длинное объяснение, которое занимает много места и не нужно на виду, пока о нём не спросят.</p><p class="ku-hint">Коротко.</p>';
   collapseHints(box);
   const dot = box.querySelector('h3 .ku-info-dot');
+  assert.ok(dot.parentElement.classList.contains('ku-glue') && /\S/.test(dot.parentElement.textContent.replace('?', '')), 'the «?» is tied to the last word of the title');
   assert.ok(dot, 'the dot stands at the title');
   const note = box.querySelector('p.ku-hint');
   assert.equal(note.hidden, true);

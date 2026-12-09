@@ -1,6 +1,8 @@
 import { button, element } from '../helpers.js';
-import { QUEST_LABELS, currentStep, dueText, progressOf } from '../../core/quests.js';
-import { EVENT_KINDS, INTENSITIES } from '../../core/calendar.js';
+import { QUEST_LABELS, currentStep, dueText, progressOf, startText } from '../../core/quests.js';
+import { EVENT_KINDS, INTENSITIES, dateOfDay } from '../../core/calendar.js';
+import { dayOfDate } from '../../core/weather-days.js';
+import { questFocus } from '../wardrobe-focus.js';
 
 /**
  * «Квесты» (Мир → Квесты): нити истории. Список по статусам, шаги галочками, срок, скрытность,
@@ -31,14 +33,18 @@ export function createQuestsPages(ctx) {
 
   // ---- Editor -------------------------------------------------------------------------
 
+  const calendarOfChat = () => snapshot().calendar ?? { anchor: '', events: [] };
+  /** Dates are offered when the story has a date; else the days of the story. */
+  const dated = () => Boolean(calendarOfChat().anchor && ctx.calendarDateInput);
+
   function blankDraft() {
-    return { id: '', name: '', text: '', steps: '', dueIn: '', dueDay: 0, secret: false, knownByIds: [], participantIds: [], reward: { text: '', shifts: [] }, penalty: { text: '', shifts: [] } };
+    return { id: '', name: '', text: '', steps: '', dueIn: '', fromDay: 0, from: '', until: '', push: false, dueDay: 0, secret: false, knownByIds: [], participantIds: [], reward: { text: '', shifts: [] }, penalty: { text: '', shifts: [] } };
   }
 
   function draftFrom(quest) {
     return {
       id: quest.id, name: quest.name, text: quest.text ?? '', steps: (quest.steps ?? []).map(step => step.text).join('\n'),
-      stepsRaw: quest.steps ?? [], dueIn: '', dueDay: quest.dueDay ?? 0, secret: Boolean(quest.secret),
+      stepsRaw: quest.steps ?? [], dueIn: '', fromDay: quest.fromDay ?? 0, from: dateOfDay(calendarOfChat(), quest.fromDay ?? 0), until: dateOfDay(calendarOfChat(), quest.dueDay ?? 0), push: false, dueDay: quest.dueDay ?? 0, secret: Boolean(quest.secret),
       knownByIds: [...(quest.knownByIds ?? [])], participantIds: [...(quest.participantIds ?? [])],
       reward: { text: quest.reward?.text ?? '', shifts: (quest.reward?.shifts ?? []).map(shift => ({ ...shift })) },
       penalty: { text: quest.penalty?.text ?? '', shifts: (quest.penalty?.shifts ?? []).map(shift => ({ ...shift })) },
@@ -82,8 +88,40 @@ export function createQuestsPages(ctx) {
     return element('div', { className: 'ku-q-outcome' }, [element('strong', { text: title }), text, shiftRows(block)]);
   }
 
-  function renderEditor() {
-    const draft = editor;
+  /** The first and the last day of the quest: two dates, or two numbers of story days. */
+  function spanRow(draft) {
+    const field = (label, key) => {
+      if (dated()) {
+        const node = ctx.calendarDateInput(draft[key], { 'aria-label': label });
+        for (const type of ['input', 'change']) node.addEventListener(type, () => { draft[key] = node.value; });
+        return node;
+      }
+      const dayKey = key === 'from' ? 'fromDay' : 'dueDay';
+      const node = element('input', { type: 'number', min: '1', value: draft[dayKey] || '', placeholder: 'день', 'aria-label': label });
+      node.addEventListener('input', () => { draft[dayKey] = Math.max(0, Math.round(Number(node.value)) || 0); });
+      return node;
+    };
+    return element('div', { className: 'row ku-q-span' }, [
+      element('span', { text: dated() ? 'С даты' : 'С дня' }), field('Начало квеста', 'from'),
+      element('span', { text: dated() ? 'по дату' : 'по день' }), field('Конец квеста', 'until'),
+    ]);
+  }
+
+  /** The days the draft asks for; throws on a date before the story and on an end before the start. */
+  function daysOf(draft) {
+    const read = (date, label) => {
+      if (!date) return 0;
+      const day = dayOfDate(calendarOfChat(), date);
+      if (!day) throw new Error(`${label}: эта дата раньше первого дня истории.`);
+      return day;
+    };
+    const from = dated() ? read(draft.from, 'Начало квеста') : draft.fromDay;
+    const due = Number(draft.dueIn) > 0 && today() ? today() + Math.round(Number(draft.dueIn)) : dated() ? read(draft.until, 'Конец квеста') : draft.dueDay;
+    if (from && due && due < from) throw new Error('Квест кончается раньше, чем начинается.');
+    return { fromDay: from || 0, dueDay: due || 0 };
+  }
+
+  function renderEditor(draft = editor, { done = () => { editor = null; }, cancel = () => { editor = null; } } = {}) {
     const name = element('input', { value: draft.name, placeholder: 'Название: например, «Найти пропавшую сестру»', maxlength: '120', 'aria-label': 'Название квеста' });
     name.addEventListener('input', () => { draft.name = name.value; });
     const text = element('textarea', { rows: 3, maxlength: '400', placeholder: 'Суть для модели: что случилось, чего хотят, что стоит на кону', 'aria-label': 'Суть квеста' });
@@ -101,9 +139,10 @@ export function createQuestsPages(ctx) {
     const card = element('div', { className: 'card ku-q-editor' }, [
       element('h3', { text: draft.id ? 'Правка квеста' : 'Новый квест' }),
       name, text, steps,
+      spanRow(draft),
       element('div', { className: 'row' }, [
-        element('span', { text: 'Срок: через' }), dueIn, element('span', { text: 'дн. истории' }),
-        ...(draft.dueDay ? [button('Убрать срок', 'btn small', () => { draft.dueDay = 0; draft.dueIn = ''; ctx.render(); })] : []),
+        element('span', { text: 'или срок: через' }), dueIn, element('span', { text: 'дн. истории' }),
+        ...(draft.dueDay || draft.until ? [button('Убрать срок', 'btn small', () => { draft.dueDay = 0; draft.dueIn = ''; draft.until = ''; ctx.render(); })] : []),
       ]),
       element('p', { className: 'muted ku-small', text: `${dueNow} ${today() ? `Сегодня день ${today()}.` : 'Время истории не задано, срок станет считаться, когда оно появится.'}` }),
       element('label', { className: 'ku-names-opt' }, [element('span', {}, [element('strong', { text: 'Скрытый квест' }), element('small', { className: 'muted', text: 'Знают только отмеченные ниже. Модель получает его, только когда кто-то из них на сцене; персона и остальные о нём не знают.' })]), secret]),
@@ -123,13 +162,20 @@ export function createQuestsPages(ctx) {
         knownByIds: draft.secret ? draft.knownByIds : [], participantIds: draft.participantIds,
         reward: draft.reward, penalty: draft.penalty,
       };
-      const due = Number(draft.dueIn) > 0 && today() ? today() + Math.round(Number(draft.dueIn)) : draft.dueDay;
-      if (draft.id) await act('onUpdateQuest', { questId: draft.id, changes: { ...payload, dueDay: due || 0 } }, 'quest-update');
-      else await act('onAddQuest', { ...payload, dueDay: due || 0 }, 'quest-add');
-      editor = null;
+      const days = daysOf(draft);
+      let id = draft.id;
+      if (id) await act('onUpdateQuest', { questId: id, changes: { ...payload, ...days } }, 'quest-update');
+      else id = await act('onAddQuest', { ...payload, ...days }, 'quest-add');
+      if (!draft.id && draft.push && id) await act('onQuestPush', { questId: id }, 'quest-push');
+      done({ id, ...payload, ...days });
       ctx.render();
     }, draft.id ? 'Квест сохранён' : 'Квест добавлен'));
-    card.append(element('div', { className: 'row', style: { marginTop: '10px' } }, [save, button('Отмена', 'btn', () => { editor = null; ctx.render(); })]));
+    if (!draft.id) {
+      const push = element('input', { type: 'checkbox', className: 'set-switch', checked: draft.push, 'aria-label': 'Сразу пнуть этим квестом' });
+      push.addEventListener('change', () => { draft.push = push.checked; });
+      card.append(element('label', { className: 'ku-names-opt' }, [element('span', {}, [element('strong', { text: 'Сразу пнуть этим квестом' }), element('small', { className: 'muted', text: 'Следующий ответ подаст первый шаг через сюжет.' })]), push]));
+    }
+    card.append(element('div', { className: 'row', style: { marginTop: '10px' } }, [save, button('Отмена', 'btn', () => { cancel(); ctx.render(); })]));
     return card;
   }
 
@@ -166,7 +212,7 @@ export function createQuestsPages(ctx) {
   function renderQuest(quest) {
     const progress = progressOf(quest);
     const step = currentStep(quest);
-    const due = dueText(quest, today());
+    const due = [startText(quest, today()), dueText(quest, today())].filter(Boolean).join(' · ');
     const late = due.startsWith('просрочен');
     const head = element('div', { className: 'ku-q-head' }, [
       element('h3', { text: quest.name, style: { margin: 0 } }),
@@ -231,6 +277,7 @@ export function createQuestsPages(ctx) {
   }
 
   function renderQuests() {
+    if (questFocus.fresh) { editor = { ...blankDraft(), ...questFocus.fresh }; questFocus.fresh = null; }
     const view = element('div', { className: 'records-view ku-quests' });
     const all = snapshot().quests ?? [];
     view.append(element('div', { className: 'card' }, [
@@ -257,7 +304,7 @@ export function createQuestsPages(ctx) {
     return view;
   }
 
-  return { renderQuests };
+  return { renderQuests, questEditor: renderEditor, questDraft: fields => ({ ...blankDraft(), ...fields }) };
 }
 
 export const QUESTS_STYLE = `
@@ -278,6 +325,7 @@ export const QUESTS_STYLE = `
 .ku-q-section summary{cursor:pointer;font-weight:700;margin:6px 0}
 .ku-q-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .ku-q-editor>input,.ku-q-editor>textarea{margin:0 0 8px}
+.ku-q-span input,.ku-q-span .ku-cal-date{width:auto;flex:0 1 auto}
 .ku-q-outcome{display:flex;flex-direction:column;gap:6px;margin:10px 0}
 .ku-q-shifts{display:flex;flex-direction:column;gap:6px}
 .ku-q-shift{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.4fr) 72px auto;gap:6px;align-items:center}

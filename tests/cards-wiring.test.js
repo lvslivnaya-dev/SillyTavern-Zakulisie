@@ -1,4 +1,4 @@
-/** The cards inside the whole extension (a stub SillyTavern): the narrator gets the sheet, the lorebook's copy of it does not go out. */
+/** The cards inside the whole extension (a stub SillyTavern): the narrator gets the sheet. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -16,7 +16,7 @@ const { linkCards } = await import('../src/integration/card-links.js');
 const folder = addFolder(emptyLibrary(), { name: 'Бонтен' });
 const made = addLibraryCharacter(folder.library, { folderId: folder.folder.id, name: 'Майки', aliases: ['Manjiro Sano'] });
 const library = updateLibraryCharacter(made.library, made.character.id, {
-  sections: made.character.sections.map(section => (section.title === 'Voice' ? { ...section, text: 'Говорит лениво и тихо.' } : section.title === 'Basic Info' ? { ...section, text: 'Лидер Бонтена.' } : section)),
+  sections: made.character.sections.map(section => (section.title === 'Голос' ? { ...section, text: 'Говорит лениво и тихо.' } : section.title === 'Базовая информация' ? { ...section, text: 'Лидер Бонтена.' } : section)),
 });
 let state = applyOperations(createDefaultState(), [
   createOperation('entity.upsert', { id: 'me', name: 'Иоко' }),
@@ -42,7 +42,7 @@ const base = {
 const context = new Proxy(base, { get: (t, k) => (k in t ? t[k] : noop) });
 globalThis.SillyTavern = { getContext: () => context };
 
-test('the sheet of an attached card goes to the narrator, and the lorebook\'s own sheet of the same person does not', async () => {
+test('the sheet of an attached card goes to the narrator', async () => {
   const errors = [];
   const original = console.error;
   console.error = (...args) => { errors.push(args.map(item => item?.stack || String(item)).join(' ')); };
@@ -52,14 +52,9 @@ test('the sheet of an attached card goes to the narrator, and the lorebook\'s ow
     assert.ok(controller);
     const sent = prompts.get('kulisy-cards') ?? '';
     assert.match(sent, /\[CHARACTER SHEETS/);
-    assert.match(sent, /## Майки\n### Basic Info\nЛидер Бонтена\.[\s\S]*### Voice\nГоворит лениво и тихо\./);
+    assert.match(sent, /## Майки\n### Базовая информация\nЛидер Бонтена\.[\s\S]*### Голос\nГоворит лениво и тихо\./);
     assert.deepEqual(controller.getState().ui.cards, { [library.characters[0].id]: 'mikey' });
 
-    // SillyTavern is about to scan the lorebooks: the card's character loses their sheet there, the rest stays.
-    const entry = (comment, key) => ({ uid: comment, comment, key: [key], content: 'text' });
-    const lists = { characterLore: [entry('[ Майки ] - Voice', 'майки'), entry('[ Санзу ] - Voice', 'санзу'), entry('Бонтен - Пентхаус', 'пентхаус')] };
-    handlers.get('WORLDINFO_ENTRIES_LOADED')(lists);
-    assert.deepEqual(lists.characterLore.map(item => item.comment), ['[ Санзу ] - Voice', 'Бонтен - Пентхаус']);
     controller.destroy();
     assert.equal(prompts.get('kulisy-cards'), '', 'switched off with the extension');
   } finally { console.error = original; }

@@ -1,13 +1,14 @@
 /**
- * Страницы шторки от Закулисья («Повторы», «Нити», «Эмоции», «График»): обычные вкладки рейки, как «Время» и «Погода».
+ * Страницы шторки от Закулисья («Повторы», «Нити», «Связи»): обычные вкладки рейки, как «Время» и «Погода».
  * Модули регистрируют их через shared.quick.register(panel); панель = { id, icon (значок-эмодзи), title, render(container) }.
  * render заполняет container (страница в шторке) и вешает свои обработчики (container.onclick / onchange);
  * при изменении данных модуль зовёт shared.quick.refresh(id). Сама шторка и реестр страниц живут в Кулисах (chat-overlay.js).
  * Здесь же боковая планка у края шторки: «пнуть» (нажимает спрятанную плитку Кулис) и звук погоды.
  */
 import { watchRail, RAIL_ID, sidebarOf } from './rail-extras.js';
+import { customIcon, onCustomIcons } from '../../shared/custom-icons.js';
 
-const TILE_NAMES = { repeats: 'Повторы', threads: 'Нити', mood: 'Эмоции', relgraph: 'Связи' };
+const TILE_NAMES = { repeats: 'Повторы', threads: 'Нити', relgraph: 'Связи' };
 
 /**
  * @param {Document} doc
@@ -29,12 +30,24 @@ export function startQuick(doc, { shared, bridge = null }) {
       kick = doc.createElement('button');
       kick.type = 'button';
       kick.className = 'pud-kick-btn';
-      kick.textContent = '▶';
+      paintKick(kick);
       kick.setAttribute('aria-label', 'Пнуть');
       sidebarOf(rail).append(kick);
     }
     kick.title = `Пнуть. ${kickTile.title ?? ''}`.trim();
   }
+  /** «▶», or her own picture of the slot «tile-kick» (Оформление → Иконки). */
+  function paintKick(kick) {
+    const own = customIcon('chat', 'tile-kick');
+    if (!own) { kick.textContent = '▶'; return; }
+    const image = doc.createElement('img');
+    image.src = own;
+    image.alt = '';
+    image.draggable = false;
+    image.style.cssText = 'width:1.1em;height:1.1em;object-fit:contain;vertical-align:middle';
+    kick.replaceChildren(image);
+  }
+  const stopIcons = onCustomIcons(() => { for (const kick of doc.querySelectorAll('.pud-kick-btn')) paintKick(kick); });
   const stopRail = watchRail(doc, decorate, bridge?.scene);
 
   const onClick = event => {
@@ -55,15 +68,16 @@ export function startQuick(doc, { shared, bridge = null }) {
       return () => { panes.delete(panel.id); own.delete(panel.id); redraw(); };
     },
     /** Страница показывается сейчас: перерисовать её. */
-    refresh(id) { if (hooks.current?.() === id) redraw(); },
+    refresh(id) { if (hooks.shows ? hooks.shows(id) : hooks.current?.() === id) redraw(); },
     /** Открыть страницу: нажать её плитку в рейке. */
     open(id) { hooks.show ? hooks.show(id) : doc.querySelector(`#ku-scene-chips .ku-tile[data-pane="${id}"]`)?.click(); },
     close() {},
-    isOpen: id => hooks.current?.() === id,
+    isOpen: id => (hooks.shows ? hooks.shows(id) : hooks.current?.() === id),
   };
 
   return () => {
     stopRail();
+    stopIcons();
     doc.removeEventListener('click', onClick, true);
     for (const id of own) panes?.delete(id);
     for (const node of doc.querySelectorAll('.pud-kick-btn')) node.remove();

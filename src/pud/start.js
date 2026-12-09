@@ -7,6 +7,7 @@ import { startTheme } from './ui/theme.js';
 import { startChat } from './ui/chat.js';
 import { startInputBar } from './ui/inputbar.js';
 import { startHider } from './ui/hider.js';
+import { startComposer } from './ui/composer.js';
 import { startWandMenu } from './ui/wand-menu.js';
 import { startIconStudio } from './ui/icon-studio.js';
 import { startMessenger } from './ui/messenger.js';
@@ -20,22 +21,18 @@ import { startPalette } from './ui/palette.js';
 import { startPrompts } from './ui/prompts.js';
 import { startHome } from './ui/home.js';
 import { startPersonas } from './ui/personas.js';
-import { startPersonaSwitch } from './ui/persona-switch.js';
 import { startPersonaEntry } from './ui/persona-entry.js';
 import { startCharacters } from './ui/characters.js';
 import { startExtensions } from './ui/extensions.js';
-import { startLorebooks } from './ui/lorebooks.js';
-import { startLoreEditor } from './ui/lore-editor.js';
-import { startLoreTrace } from './ui/lore-trace.js';
 import { startPeek } from './ui/peek.js';
 import { startQuick } from './ui/quick.js';
 import { startMoodTheme } from './ui/mood-theme.js';
 import { startRepeats } from './ui/repeats.js';
 import { startThreads } from './ui/threads.js';
-import { startMood } from './ui/mood.js';
-import { startWeatherSound } from './ui/weather-sound.js';
 import { startRelGraph } from './ui/relgraph.js';
+import { startHelpWindow } from './ui/help-window.js';
 import { startVisualPresets } from './ui/visual-presets.js';
+import { startOrnament } from './ui/ornament.js';
 
 const FONT_BASE = new URL('../../assets/fonts/', import.meta.url);
 
@@ -47,6 +44,7 @@ const MODULES = [
   { name: 'чат', start: () => startChat(document) },
   { name: 'кнопки поля ввода', start: ({ shared, bridge }) => startInputBar(document, { shared, chronicleHidden: () => bridge?.chronicleHidden?.() ?? 0 }) },
   { name: 'скрыть сообщения', start: ({ context }) => startHider(document, { context }) },
+  { name: 'карточка персоны и телефон у поля ввода', start: ({ context, bridge }) => startComposer(document, { context, bridge }) },
   { name: 'котик при стриминге', start: ({ context }) => startWalkCat(document, { context }) },
   {
     name: 'окно Закулисья',
@@ -94,15 +92,11 @@ const MODULES = [
   },
   {
     name: 'персоны',
-    start: ({ context, settings, bridge, shared }) => startPersonas(document, { context, settings, save: () => context.saveSettingsDebounced?.(), bridge, shared }),
-  },
-  {
-    name: 'быстрая смена персоны',
-    start: ({ context, settings }) => startPersonaSwitch(document, { context, settings }),
+    start: ({ bridge, shared }) => startPersonas(document, { bridge, shared }),
   },
   {
     name: 'выбор персоны при входе в чат',
-    start: ({ context }) => startPersonaEntry(document, { context }),
+    start: ({ context, bridge }) => startPersonaEntry(document, { context, bridge }),
   },
   {
     name: 'персонажи',
@@ -113,19 +107,7 @@ const MODULES = [
     start: ({ context, settings }) => startExtensions(document, { context, settings, save: () => context.saveSettingsDebounced?.() }),
   },
   {
-    name: 'лорбуки',
-    start: ({ context, settings, shared }) => startLorebooks(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared }),
-  },
-  {
-    name: 'редактор лорбука',
-    start: ({ context, settings, shared, bridge }) => startLoreEditor(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared, bridge }),
-  },
-  {
-    name: 'что сработало из лорбуков',
-    start: ({ context, settings, shared }) => startLoreTrace(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared }),
-  },
-  {
-    name: 'Слива выглядывает',
+    name: 'Сиеста выглядывает',
     start: ({ context, settings, shared }) => startPeek(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared }),
   },
   {
@@ -141,20 +123,20 @@ const MODULES = [
     start: ({ context, settings, shared }) => startThreads(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared }),
   },
   {
-    name: 'настроение',
-    start: ({ context, settings, shared, bridge }) => startMood(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared, bridge }),
-  },
-  {
     name: 'тема по настроению',
     start: ({ context, settings, shared, bridge }) => startMoodTheme(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared, bridge }),
   },
   {
-    name: 'звуки погоды',
-    start: ({ context, settings, shared, bridge }) => startWeatherSound(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared, bridge }),
-  },
-  {
     name: 'визуальные пресеты',
     start: ({ context, settings, shared }) => startVisualPresets(document, { context, settings, save: () => context.saveSettingsDebounced?.(), shared }),
+  },
+  {
+    name: 'узор на окнах',
+    start: ({ context, settings, shared }) => startOrnament(document, { settings, save: () => context.saveSettingsDebounced?.(), hub: shared.hub }),
+  },
+  {
+    name: 'справочник',
+    start: ({ settings, bridge, context }) => startHelpWindow(document, { settings, save: () => context.saveSettingsDebounced?.(), bridge }),
   },
   {
     name: 'график отношений',
@@ -175,7 +157,7 @@ export async function initPudrenitsa({ bridge = null } = {}) {
   const running = [];
   const failed = [];
   const stopAll = () => controller?.stop();
-  const shared = { kulisyLore: bridge?.lore ?? null };
+  const shared = {};
   if (settings.enabled) {
     for (const module of MODULES) {
       try {

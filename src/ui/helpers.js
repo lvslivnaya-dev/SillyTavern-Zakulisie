@@ -59,7 +59,7 @@ export function infoDot(note, label = 'Пояснение') {
 export function infoRow(title, text, tag = 'div') {
   const note = element('p', { className: 'ku-hint', text });
   const head = element(tag, { className: 'ku-inforow' }, [typeof title === 'string' ? element('span', { className: 'ku-inforow-title', text: title }) : title]);
-  head.append(infoDot(note, 'Пояснение'));
+  attachDot(head, infoDot(note, 'Пояснение'));
   return element('div', { className: 'ku-infowrap' }, [head, note]);
 }
 
@@ -86,6 +86,42 @@ function hintAnchor(note) {
   return null;
 }
 
+/** The «?» goes to the end of the anchor, tied to its last word (or last control), so a line never breaks between them. */
+function attachDot(anchor, dot) {
+  const doc = anchor.ownerDocument;
+  const style = doc.defaultView?.getComputedStyle?.(anchor);
+  let last = anchor.lastChild;
+  while (last && last.nodeType === 3 && !last.textContent.trim()) last = last.previousSibling;
+  if (!last) { anchor.append(dot); return; }
+  const glue = doc.createElement('span');
+  glue.className = 'ku-glue';
+  if (/flex|grid/.test(style?.display ?? '')) {
+    // a row of controls that may wrap: the last one and the «?» move together
+    if (style.flexWrap !== 'wrap' || last.nodeType !== 1) { anchor.append(dot); return; }
+    const own = doc.defaultView.getComputedStyle(last);
+    glue.classList.add('row');
+    glue.style.flex = `${own.flexGrow || 0} ${own.flexShrink || 1} ${own.flexBasis || 'auto'}`;
+    last.before(glue);
+    glue.append(last, dot);
+    return;
+  }
+  if (last.nodeType === 3) {
+    const found = /^([\s\S]*?)(\S+)\s*$/.exec(last.textContent);
+    last.textContent = found[1];
+    glue.append(found[2], dot);
+  } else {
+    last.before(glue);
+    glue.append(last, dot);
+  }
+  anchor.append(glue);
+}
+
+/** With no heading to stand at: the short title right above the note, or the row of buttons above it. */
+function neighbourAnchor(note) {
+  const before = note.previousElementSibling;
+  return before?.matches?.('strong,b,.ku-row,.row') && !before.querySelector('.ku-info-dot') ? before : null;
+}
+
 /**
  * Every long «.ku-hint» paragraph under `root` folds into a round «?»: the dot stands at the end of the heading above the text
  * (or alone, on a line of its own, when there is no heading). Short notes and the ones marked `.keep` stay as they are.
@@ -94,9 +130,9 @@ export function collapseHints(root, minLength = 60) {
   if (!root?.querySelectorAll) return;
   for (const note of root.querySelectorAll('p.ku-hint:not(.keep):not(.ku-info-note), p.muted.ku-small:not(.keep), p.muted[style*="font-size"]:not(.keep):not(.factors-status)')) {
     if (note.closest('.ku-info-note') || (note.textContent ?? '').trim().length < minLength) continue;
-    const anchor = hintAnchor(note);
+    const anchor = hintAnchor(note) ?? neighbourAnchor(note);
     const dot = infoDot(note, 'Пояснение');
-    if (anchor) anchor.append(dot);
+    if (anchor) attachDot(anchor, dot);
     else note.before(element('div', { className: 'ku-inforow alone' }, [dot]));
   }
 }
@@ -291,7 +327,6 @@ export function normalizeSnapshot(value = {}) {
   const metricDefinitions = value.metricDefinitions || value.config?.scales;
   const activePairId = value.activePairId || value.activeRelationshipId || value.ui?.activeRelationshipId || value.activePair?.id || '';
   const personaId = value.personaId || value.ui?.personaId || '';
-  const widgetSettings = value.widget || value.settings?.widget;
   return {
     ...value,
     characters,
@@ -300,12 +335,6 @@ export function normalizeSnapshot(value = {}) {
     metricDefinitions,
     activePairId,
     personaId,
-    widget: widgetSettings ? {
-      ...widgetSettings,
-      position: widgetSettings.position || (widgetSettings.x != null || widgetSettings.y != null
-        ? { x: widgetSettings.x, y: widgetSettings.y }
-        : undefined),
-    } : value.widget,
   };
 }
 

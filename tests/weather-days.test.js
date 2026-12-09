@@ -73,7 +73,7 @@ test('a day in stretches: the weather follows the hour, and what comes later tha
     { from: '22:30', kind: 'fog', temp: 12 },
     { from: '25:00', kind: 'storm' },
   ] });
-  assert.equal(plan.scenarios[0].parts.length, 3, 'at most three stretches, a broken hour is dropped');
+  assert.equal(plan.scenarios[0].parts.length, 3, 'a broken hour is dropped');
   assert.equal(plan.scenarios[0].manual, true);
   const at = time => weatherFor({ world: { clock: { day: 5, time } } }, { plan, day: 5, date: '2025-04-05', part: 'day', time });
   assert.equal(at('09:00').kind, 'clear');

@@ -3,23 +3,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { SETUP_STEPS, setupProgress, setupReminderDue, setupSteps } from '../src/core/index.js';
-import { NAV_TABS } from '../src/ui/layout.js';
+import { MOVED_TABS, NAV_TABS } from '../src/ui/layout.js';
 
 const states = steps => Object.fromEntries(steps.map(step => [step.id, step.done]));
 
 test('the steps follow the facts of the chat: two are required, the rest are for the better', () => {
-  const fresh = setupSteps({ enabled: true, personaId: '', characters: 0, libraryCards: 0, cardsOn: 0, lorebooks: 0, hasPlace: false, auxMode: 'off' });
+  const fresh = setupSteps({ enabled: true, personaId: '', characters: 0, libraryCards: 0, cardsOn: 0, hasPlace: false, auxMode: 'off' });
   assert.deepEqual(SETUP_STEPS.filter(step => step.required).map(step => step.id), ['persona', 'characters']);
-  assert.deepEqual(states(fresh), { persona: false, characters: false, lorebooks: false, place: false, weather: false, calendar: false, wardrobe: false, analysis: false, prompt: null });
+  assert.deepEqual(states(fresh), { persona: false, characters: false, place: false, weather: false, calendar: false, wardrobe: false, analysis: false, prompt: null });
   const progress = setupProgress(fresh);
   assert.deepEqual([progress.done, progress.total, progress.missing], [0, 2, ['persona', 'characters']]);
-  assert.equal(progress.optionalTotal, 6, 'the last step has nothing to tick, so it is not counted');
+  assert.equal(progress.optionalTotal, 5, 'the last step has nothing to tick, so it is not counted');
 
-  const set = setupSteps({ enabled: true, personaId: 'me', characters: 3, libraryCards: 12, cardsOn: 2, lorebooks: 1, hasPlace: true, hasWeather: true, hasCalendar: true, hasOutfits: true, auxMode: 'profile' });
-  assert.deepEqual(states(set), { persona: true, characters: true, lorebooks: true, place: true, weather: true, calendar: true, wardrobe: true, analysis: true, prompt: null });
+  const set = setupSteps({ enabled: true, personaId: 'me', characters: 3, libraryCards: 12, cardsOn: 2, hasPlace: true, hasWeather: true, hasCalendar: true, hasOutfits: true, auxMode: 'profile' });
+  assert.deepEqual(states(set), { persona: true, characters: true, place: true, weather: true, calendar: true, wardrobe: true, analysis: true, prompt: null });
   assert.deepEqual(setupProgress(set).missing, []);
   for (const step of set) assert.ok(step.how.length >= 2 && step.what && step.title && step.tab, `${step.id} tells what to do`);
-  assert.ok(set.every(step => step.tab === 'personas' || NAV_TABS.some(([id]) => id === step.tab)), 'every «Открыть» leads to a page of the menu or to the persona window');
+  assert.ok(set.every(step => step.tab === 'personas' || MOVED_TABS[step.tab] || NAV_TABS.some(([id]) => id === step.tab)), 'every «Открыть» leads to a page of the menu, of the settings window or to the persona window');
 });
 
 test('the reminder is due only while Kulisy is on, the setting is on, this chat did not switch it off and a required step is open', () => {
@@ -50,9 +50,9 @@ test('«Настройка» in the drawer: the steps of the guide, each one ope
   const overlay = mountChatOverlay({ onOpenStudio: tab => calls.push(['studio', tab]), onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {} });
   const setup = { due: true, done: 1, total: 2, chat: 'a', steps: [{ id: 'persona', title: 'Выберите свою персону', tab: 'personas', required: true, done: true }, { id: 'characters', title: 'Соберите персонажей', tab: 'characters', required: true, done: false }] };
   try {
-    overlay.render({ chips: true, cast: [{ id: 'z', name: 'Зоро', present: true }], leaks: [], setup, director: { open: true } });
+    overlay.render({ chips: true, cast: [{ id: 'z', name: 'Зоро', present: true }], leaks: [], setup, director: { open: true, techOpen: true } });
     assert.equal(document.getElementById('ku-setup-banner'), null, 'the reminder above the message box is gone');
-    const bar = document.getElementById('ku-scene-chips');
+    const bar = document.getElementById('ku-scene-tech');
     const tile = [...bar.querySelectorAll('.ku-tile')].find(item => item.textContent.includes('Настройка'));
     assert.match(tile.textContent, /1\/2/, 'the tile shows the progress');
     tile.click();
@@ -63,11 +63,11 @@ test('«Настройка» in the drawer: the steps of the guide, each one ope
     assert.deepEqual(calls.at(-1), ['studio', 'characters'], 'a step opens its own page');
     press('Подробно');
     assert.deepEqual(calls.at(-1), ['studio', 'setup']);
-  } finally { overlay.destroy?.(); overlay.unmount?.(); document.getElementById('ku-scene-chips')?.remove(); }
+  } finally { overlay.destroy?.(); overlay.unmount?.(); document.getElementById('ku-scene-chips')?.remove(); document.getElementById('ku-scene-tech')?.remove(); }
 });
 
 test('the page «Настройка чата»: progress, every step with what to press, «Открыть страницу» goes to its page', async () => {
-  const steps = setupSteps({ enabled: true, personaId: 'me', characters: 0, libraryCards: 3, cardsOn: 0, lorebooks: 0, hasPlace: false, auxMode: 'off' });
+  const steps = setupSteps({ enabled: true, personaId: 'me', characters: 0, libraryCards: 3, cardsOn: 0, hasPlace: false, auxMode: 'off' });
   const callbacks = new Proxy({}, { get: (target, name) => (typeof name === 'string' && name.startsWith('on') ? () => undefined : undefined) });
   const snapshot = () => ({
     entities: {}, pairs: [], dossiers: {}, leaks: [], slips: [], settings: {}, lorebooks: { available: [], selected: [], cardWorlds: [] }, characters: [],

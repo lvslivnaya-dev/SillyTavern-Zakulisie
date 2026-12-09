@@ -12,7 +12,6 @@ import {
 import { tavernApi } from '../integration/tavern.js';
 import { icon } from './icons.js';
 import { createWindow } from './window.js';
-import { EQ_SPOT } from './backstage.js';
 
 export const HOME_ID = 'pud-home';
 export const HOME_CLASS = 'pud-home-on';
@@ -64,13 +63,12 @@ export function startHome(doc, { context, settings, save, api = tavernApi, stora
     <aside class="pud-shelf">
       <h4>Полка</h4>
       <div class="pud-shelf-main"></div>
-      <button type="button" class="pud-shelf-it pud-open-chars" title="Все нарраторы: библиотека, папки, описание, лорбуки">${icon('card')}<span>Нарраторы</span></button>
+      <button type="button" class="pud-shelf-it pud-open-chars" title="Все нарраторы: библиотека, папки, описание">${icon('card')}<span>Нарраторы</span></button>
       <div class="pud-shelf-sub pud-shelf-tags-head">Фандомы</div>
       <div class="pud-shelf-tags"></div>
       <div class="pud-shelf-sub">Новый</div>
       <button type="button" class="pud-shelf-it pud-temp" title="Чат с ассистентом, который не сохраняется в файл">${icon('moon')}<span>Временный чат</span></button>
       <button type="button" class="pud-shelf-it pud-newchar" title="Новый нарратор: имя, папка, промпт из библиотеки">${icon('plus')}<span>Новый нарратор</span></button>
-      ${EQ_SPOT}
     </aside>
     <main class="pud-lib">
       <header class="pud-lib-head">
@@ -192,7 +190,7 @@ export function startHome(doc, { context, settings, save, api = tavernApi, stora
         <button type="button" class="pud-pola-btn" data-act="all" title="Все чаты">${icon('list')}</button>
         <button type="button" class="pud-pola-btn${pinned ? ' on' : ''}" data-act="pin" title="${pinned ? 'Открепить' : 'Закрепить наверху'}">${icon('pin')}</button>
         <button type="button" class="pud-pola-btn" data-act="archive" title="${archived ? 'Вернуть на полку' : 'Убрать в архив (файлы останутся)'}">${icon(archived ? 'redo' : 'archive')}</button>
-        ${entry.kind === 'char' ? `<button type="button" class="pud-pola-btn" data-act="edit" title="Править нарратора: имя, описание, лорбуки">${icon('pencil')}</button>` : ''}
+        ${entry.kind === 'char' ? `<button type="button" class="pud-pola-btn" data-act="edit" title="Править нарратора: имя, описание">${icon('pencil')}</button>` : ''}
       </div>
     </article>`;
   };

@@ -1,41 +1,24 @@
 /**
- * «Суфлёр лорбуков»: which lorebook entries about a character the coming reply needs.
+ * «Суфлёр»: the rules by which the sections of a character go out to the narrator, and the words they are found by.
  *
- * SillyTavern picks entries by key words. With long posts a generic secondary key
- * («голос», «тело») is always there, so every section of every named character goes
- * out. Kulisy knows who is on stage and what kind of scene it is, so for entries
- * titled «[ Name ] - Section» it decides itself:
+ * The rules (always / on entrance / pair / fight / intimacy / by keys / never, for someone on stage and for someone who is not) are the same
+ * for every section of a card (card-prompt.js).
  *
- *   force — the character is on stage and the section's rule holds: sent without keys;
- *   drop  — the rule does not hold: taken out before SillyTavern scans;
- *   keep  — left to SillyTavern's keys, as before.
- *
- * Entries with other titles, entries about nobody Kulisy knows, the persona's own
- * entries and everything when nobody is on stage are never touched (fail open).
- *
- * The rest of the lorebook (places, rules, items, factions…) goes by the chronicler's pick: after each
- * reply it names the notes the next one needs (state.knowledge.scene.lore). A note it picked is sent,
- * a note it did not pick is held back unless the user's fresh post names it by its own key words.
- * Until the chronicler has answered once, nothing of this kind is held back.
- *
- * Pure: no DOM, no SillyTavern. index.js feeds it the WORLDINFO_ENTRIES_LOADED lists.
+ * Pure: no DOM, no SillyTavern.
  */
-import { namesSoundAlike, normalizeAlias } from '../core/index.js';
-import { keyNames } from './name-sources.js';
-import { isSecretEntry } from '../core/lore-secrets.js';
 
 export const SCENE_MODE_LABELS = Object.freeze({ calm: 'Быт и разговор', fight: 'Бой', intim: 'Близость' });
 
 /** Sections of a character sheet, by the words of the entry title after the dash. */
 export const GATE_SECTIONS = Object.freeze({
-  basic: { label: 'Basic Info', match: /^(basic|основн|общ)/i },
-  character: { label: 'Character and psychology', match: /^(character|psycholog|personality|характер|психолог|личност)/i },
-  voice: { label: 'Voice', match: /^(voice|speech|голос|речь)/i },
-  visual: { label: 'Visual', match: /^(visual|appearance|looks|внешн)/i },
-  relationships: { label: 'Relationships', match: /^(relationship|relations|отношен|связи)/i },
-  skills: { label: 'Skills', match: /^(skill|abilit|combat|power|навык|способност|умени)/i },
-  nsfw: { label: 'NSFW module', match: /(nsfw|intima|sexual|18\+|интим|близост)/i },
-  other: { label: 'Остальные разделы (Biography, Public Info…)', match: null },
+  basic: { label: 'Базовая информация', match: /^(basic|базов|основн|общ)/i },
+  character: { label: 'Характер и психология', match: /^(character|psycholog|personality|характер|психолог|личност)/i },
+  voice: { label: 'Голос', match: /^(voice|speech|голос|речь)/i },
+  visual: { label: 'Внешность', match: /^(visual|appearance|looks|внешн)/i },
+  relationships: { label: 'Отношения', match: /^(relationship|relations|отношен|связи)/i },
+  skills: { label: 'Навыки', match: /^(skill|abilit|combat|power|навык|способност|умени)/i },
+  nsfw: { label: 'Интим (NSFW)', match: /(nsfw|intima|sexual|18\+|интим|близост)/i },
+  other: { label: 'Остальные разделы (биография, публичная информация…)', match: null },
 });
 
 /** When a section of someone ON STAGE is sent. */
@@ -63,22 +46,14 @@ export const GATE_NAMED = Object.freeze({
   absent: 'ничего особенного: как для тех, кого нет',
 });
 
-/** How the other entries of the lorebook (places, rules, items…) are chosen. */
-export const GATE_WORLD = Object.freeze({
-  chronicler: 'по выбору летописца: после каждого ответа он называет нужные записи',
-  keys: 'по ключам, как раньше',
-});
-
 export const DEFAULT_GATE = Object.freeze({
-  enabled: false,
   visualEvery: 6,
   named: 'core',
-  world: 'chronicler',
   sections: Object.freeze({
     basic: { when: 'always', absent: 'keys' },
     character: { when: 'always', absent: 'never' },
     voice: { when: 'always', absent: 'never' },
-    visual: { when: 'entrance', absent: 'never' },
+    visual: { when: 'always', absent: 'never' },
     relationships: { when: 'pair', absent: 'never' },
     skills: { when: 'fight', absent: 'never' },
     nsfw: { when: 'intim', absent: 'never' },
@@ -97,21 +72,13 @@ export function normalizeGate(raw) {
   }
   const every = Math.round(Number(raw?.visualEvery));
   return {
-    enabled: raw?.enabled === true,
     visualEvery: Number.isFinite(every) ? Math.max(1, Math.min(50, every)) : DEFAULT_GATE.visualEvery,
     named: Object.hasOwn(GATE_NAMED, raw?.named) ? raw.named : DEFAULT_GATE.named,
-    world: Object.hasOwn(GATE_WORLD, raw?.world) ? raw.world : DEFAULT_GATE.world,
     sections,
   };
 }
 
-/** «[ Manjiro Sano ] - Visual» → { name: 'Manjiro Sano', section: 'visual' }; null for any other title. */
-export function parseGateTitle(comment) {
-  const found = splitGateTitle(comment);
-  return found ? { name: found.name, section: found.section } : null;
-}
-
-/** The same, with the words of the section as they are written: «[ Manjiro Sano ] - Public Info» → { name, tail: 'Public Info', section: 'other' }. */
+/** «[ Manjiro Sano ] - Public Info» → { name: 'Manjiro Sano', tail: 'Public Info', section: 'other' }; null for any other title (the English part of a questionnaire note is written so). */
 export function splitGateTitle(comment) {
   const found = /^\s*\[\s*([^\]]+?)\s*\]\s*[-–—:]\s*(.+?)\s*$/.exec(String(comment ?? ''));
   if (!found) return null;
@@ -121,24 +88,6 @@ export function splitGateTitle(comment) {
 }
 
 const lower = value => String(value ?? '').toLocaleLowerCase('ru-RU');
-
-/**
- * Entries the chronicler may pick from: not a character's sheet, not a secret, not the persona's own,
- * not a constant (those are always sent), not switched off. [{ entry, title }].
- */
-export function worldEntries(lists) {
-  const persona = new Set(Array.isArray(lists?.personaLore) ? lists.personaLore : []);
-  const found = [];
-  for (const list of Object.values(lists ?? {})) {
-    if (!Array.isArray(list)) continue;
-    for (const entry of list) {
-      const title = String(entry?.comment ?? '').replace(/\s+/g, ' ').trim();
-      if (!entry || entry.disable || entry.constant || !title || persona.has(entry) || isSecretEntry(entry) || parseGateTitle(title)) continue;
-      found.push({ entry, title });
-    }
-  }
-  return found;
-}
 
 /** A lorebook key as SillyTavern writes it: «/regex/flags» or plain words. */
 function keyTest(key) {
@@ -198,19 +147,6 @@ export function namedInText(text, people, present = new Set()) {
   return found;
 }
 
-/** The one character an entry is about (by its title name, else by its name-like keys), or ''. */
-export function entityOf(entry, titleName, people) {
-  const byTitle = people.filter(entity => [entity.name, ...(entity.aliases ?? [])]
-    .some(name => normalizeAlias(name) === normalizeAlias(titleName) || namesSoundAlike(name, titleName)));
-  if (byTitle.length === 1) return byTitle[0].id;
-  if (byTitle.length > 1) return '';
-  const keys = new Set((Array.isArray(entry.key) ? entry.key : []).flatMap(keyNames).map(normalizeAlias));
-  if (!keys.size) return '';
-  const byKey = people.filter(entity => [entity.name, ...(entity.aliases ?? [])].some(name => keys.has(normalizeAlias(name))));
-  return byKey.length === 1 ? byKey[0].id : '';
-}
-
-
 /**
  * What happens to one section of one character, by its rule (the same for a lorebook entry and a library card).
  *   rule   — { when, absent } (GATE_WHEN / GATE_ABSENT);
@@ -261,120 +197,18 @@ export function buildAround(people, present, named, inReply, extraNames = () => 
   return around;
 }
 
-/** Whether the lower-cased text names anybody in `around` other than `selfId`. */
+// A card translated into English calls «Зарил» «Zaril», and the model spells one name differently («Lewi», «Lewy», «Lui»): both sides are brought to one rough form.
+const LATIN = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'j', з: 'z', и: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'iu', я: 'ia' };
+
+function roughName(word) {
+  return [...word].map(char => LATIN[char] ?? char).join('')
+    .replace(/sch/g, 'sh').replace(/zh|gh/g, 'j').replace(/age$/, 'aj').replace(/ph/g, 'f').replace(/c(?!h)/g, 'k')
+    .replace(/y/g, 'i').replace(/ew|ou|iu/g, 'u').replace(/ie/g, 'i').replace(/(.)\1+/g, '$1').replace(/(?<=..[^aeiou])e$/, '');
+}
+
+/** Whether the lower-cased text names anybody in `around` other than `selfId`: as written, or in Latin letters (whole words). */
 export function partnerNamed(content, selfId, around) {
-  return [...around].some(([otherId, words]) => otherId !== selfId && words.some(word => content.includes(word)));
-}
-
-/**
- * Decide every entry of the lists.
- *   lists      — the WORLDINFO_ENTRIES_LOADED payload ({ globalLore: [], … });
- *   presentIds — who is on stage (and who is being called in);
- *   mode       — 'calm' | 'fight' | 'intim';
- *   turn       — number of the user's posts so far (the same for a swipe of the reply);
- *   tracker    — Map entityId → turn when their «entrance» sections last went out (mutated);
- *   namedText  — the user's fresh post: whoever it names is spoken to or about;
- *   replyText  — the reply before it: whoever it names in two sentences or more acts nearby;
- *   skipIds    — characters whose sheet is a library card (card-prompt.js): their lorebook entries are not decided here.
- * → { decisions: Map entry → 'force' | 'drop', report }
- */
-export function planGate({ lists, state, config, presentIds = [], mode = 'calm', turn = 0, tracker = new Map(), namedText = '', replyText = '', skipIds = new Set() }) {
-  const gate = normalizeGate(config);
-  const decisions = new Map();
-  const report = { mode, forced: 0, dropped: 0, kept: 0, savedCharacters: 0, people: [] };
-  const present = new Set(presentIds);
-  const personaId = state?.ui?.personaId || '';
-  const people = Object.values(state?.entities ?? {}).filter(entity => entity.id !== personaId);
-  // Nobody known on stage: the scene is not tracked, so nothing is held back.
-  if (!gate.enabled || !people.some(entity => present.has(entity.id))) return { decisions, report };
-
-  // 1. Which entries are about whom.
-  const sheets = new Map(); // entityId → [{ entry, section }]
-  const cache = new Map();
-  for (const list of Object.values(lists ?? {})) {
-    if (!Array.isArray(list)) continue;
-    for (const entry of list) {
-      if (!entry || entry.disable) continue;
-      const title = parseGateTitle(entry.comment);
-      if (!title) continue;
-      if (!cache.has(title.name)) cache.set(title.name, entityOf(entry, title.name, people));
-      const id = cache.get(title.name);
-      if (!id || skipIds.has(id)) continue;
-      if (!sheets.has(id)) sheets.set(id, { titleNames: new Set(), items: [] });
-      sheets.get(id).titleNames.add(title.name);
-      sheets.get(id).items.push({ entry, section: title.section });
-    }
-  }
-
-  // 2. Who else is in the scene or named in the fresh post (for «pair»): the words their names are written with.
-  const named = namedInText(namedText, people, present);
-  const inReply = namedSentences(replyText, people, present);
-  for (const [id, count] of inReply) if (count >= 2) named.add(id);
-  const around = buildAround(people, present, named, inReply, id => sheets.get(id)?.titleNames ?? []);
-
-  // 3. The rules.
-  const sent = [];
-  const staged = new Set(present);
-  for (const [id, sheet] of sheets) {
-    // Named in the posts but not on stage: the reply will most likely write them, so the model needs who they are.
-    const isNamed = !present.has(id) && named.has(id) && gate.named !== 'absent';
-    const onStage = present.has(id) || (isNamed && gate.named === 'stage');
-    if (onStage) staged.add(id);
-    const last = tracker.get(id);
-    const entranceDue = last == null || turn <= last || turn - last >= gate.visualEvery;
-    const person = { id, name: state.entities[id]?.name ?? id, present: present.has(id), named: isNamed, parts: [] };
-    for (const { entry, section } of sheet.items) {
-      const rule = gate.sections[section];
-      const verdict = decideSection(rule, {
-        onStage, isNamed, mode, entranceDue, ago: turn - last,
-        partner: () => partnerNamed(lower(entry.content), id, around),
-      });
-      const { action, why } = verdict;
-      if (verdict.entrance) sent.push(id);
-      const characters = String(entry.content ?? '').length;
-      if (action !== 'keep') decisions.set(entry, action);
-      if (action === 'force') report.forced += 1;
-      else if (action === 'drop') { report.dropped += 1; report.savedCharacters += characters; }
-      else report.kept += 1;
-      person.parts.push({ section, label: GATE_SECTIONS[section].label, title: String(entry.comment ?? ''), action, why, characters });
-    }
-    report.people.push(person);
-  }
-  // 4. The rest of the lorebook, by the chronicler's pick.
-  const focus = state?.knowledge?.scene?.lore;
-  if (gate.world === 'chronicler' && Array.isArray(focus)) {
-    const chosen = new Set(focus.map(lower));
-    const world = { picked: focus, forced: 0, dropped: 0, kept: 0, savedCharacters: 0 };
-    for (const { entry, title } of worldEntries(lists)) {
-      if (chosen.has(lower(title))) { decisions.set(entry, 'force'); world.forced += 1; }
-      else if (entryKeysHit(entry, namedText)) world.kept += 1;
-      else { decisions.set(entry, 'drop'); world.dropped += 1; world.savedCharacters += String(entry.content ?? '').length; }
-    }
-    report.world = world;
-    report.forced += world.forced;
-    report.dropped += world.dropped;
-    report.savedCharacters += world.savedCharacters;
-    report.kept += world.kept;
-  }
-
-  // Whoever left the stage will get their entrance sections again when they come back.
-  for (const id of [...tracker.keys()]) if (!staged.has(id)) tracker.delete(id);
-  for (const id of sent) if (tracker.get(id) == null || turn - tracker.get(id) >= gate.visualEvery || turn < tracker.get(id)) tracker.set(id, turn);
-  report.people.sort((left, right) => Number(right.present) - Number(left.present) || Number(right.named) - Number(left.named) || left.name.localeCompare(right.name, 'ru-RU'));
-  return { decisions, report };
-}
-
-/**
- * Apply the decisions to the lists in place (SillyTavern keeps using the same arrays).
- * A forced entry is replaced by a constant copy, so the lorebook's own data is not touched.
- */
-export function applyGate(lists, decisions) {
-  for (const list of Object.values(lists ?? {})) {
-    if (!Array.isArray(list)) continue;
-    for (let index = list.length - 1; index >= 0; index -= 1) {
-      const action = decisions.get(list[index]);
-      if (action === 'drop') list.splice(index, 1);
-      else if (action === 'force') list[index] = { ...list[index], constant: true };
-    }
-  }
+  const latin = new Set((content.match(/[a-z]{3,}/g) ?? []).map(roughName));
+  return [...around].some(([otherId, words]) => otherId !== selfId && words.some(word => content.includes(word)
+    || (/^[а-яё]{3,}$/.test(word) && latin.has(roughName(word)))));
 }

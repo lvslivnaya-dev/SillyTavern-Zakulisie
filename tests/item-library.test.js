@@ -121,16 +121,13 @@ test('callbacks: things in folders, switched on by folder, saved from the chat, 
     getState: () => state,
     commitOperations: async operations => { state = applyOperations(state, operations); },
     confirm: async title => { asked.push(title); return true; },
-    listBooks: () => ['Мир'],
-    loadBook: async () => ({ entries: { 0: { uid: 0, comment: 'Кастет', key: ['кастет'], content: 'Латунный кастет.' } } }),
   });
   const folder = callbacks.onLibraryAddFolder({ name: 'ТР' });
   callbacks.onLibraryAddItem({ folderId: folder.id, name: 'Плащ Тосвы', ownerName: 'Майки' });
-  await callbacks.onLibraryImportLorebook({ book: 'Мир', folderId: folder.id, kind: 'items' });
-  assert.equal(settings.locationLibrary.items.length, 2);
-  assert.equal(settings.locationLibrary.locations.length, 0, 'imported as things, not places');
-  assert.equal(await callbacks.onLibraryLink({ folderId: folder.id, kind: 'items' }), 2);
-  assert.equal(callbacks.onLibraryGet().linkedItemIds.length, 2);
+  assert.equal(settings.locationLibrary.items.length, 1);
+  assert.equal(settings.locationLibrary.locations.length, 0, 'things, not places');
+  assert.equal(await callbacks.onLibraryLink({ folderId: folder.id, kind: 'items' }), 1);
+  assert.equal(callbacks.onLibraryGet().linkedItemIds.length, 1);
   state = applyOperations(state, [createOperation('item.add', { item: { id: 'note', name: 'Записка', importance: 'normal' } })]);
   const saved = await callbacks.onLibrarySaveItem({ itemId: 'note', folderId: folder.id });
   assert.equal(state.world.items.find(item => item.id === 'note').libraryId, saved.id);
@@ -139,7 +136,7 @@ test('callbacks: things in folders, switched on by folder, saved from the chat, 
   assert.ok(state.world.items.some(item => item.name === 'Токкофуку'), 'the open chat follows');
   assert.equal(await callbacks.onLibraryRemoveFolder({ folderId: folder.id }), true);
   assert.deepEqual(asked, ['Удалить папку']);
-  assert.equal(state.world.items.length, 3, 'chat items stay');
+  assert.equal(state.world.items.length, 2, 'chat items stay');
   assert.ok(state.world.items.every(item => !item.libraryId));
 });
 

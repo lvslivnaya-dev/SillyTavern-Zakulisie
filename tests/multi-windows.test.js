@@ -1,4 +1,4 @@
-/** Несколько окон сразу: панели по бокам чата, настройка включает и выключает, кнопки подсвечиваются. */
+/** Окна Закулисья: у каждой кнопки своё плавающее окно, они не закрывают друг друга, кнопки подсвечиваются. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -11,7 +11,7 @@ globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
 
 const noop = new Proxy(function () {}, { get: (t, k) => (k === 'then' ? undefined : noop), apply: () => undefined });
 const base = {
-  extensionSettings: { disabledExtensions: [], pudrenitsa: { enabled: false }, kulisy: { studioMulti: true } },
+  extensionSettings: { disabledExtensions: [], pudrenitsa: { enabled: false }, kulisy: { studioMulti: true, studio: { mode: 'dock', open: true } } },
   chat: [], chatMetadata: {}, characters: [], groups: [], name1: 'User', name2: 'Bot',
   eventSource: { on() {}, once() {}, removeListener() {}, makeLast() {}, makeFirst() {} },
   eventTypes: new Proxy({}, { get: (t, k) => String(k) }),
@@ -24,41 +24,25 @@ globalThis.SillyTavern = { getContext: () => context };
 
 const press = id => document.querySelector(`.ku-winbtn[data-window="${id}"] .drawer-icon`).click();
 const lit = () => [...document.querySelectorAll('.ku-winbtn')].filter(node => node.querySelector('.openIcon')).map(node => node.dataset.window);
-/** The docked panels that are open now: [{ window, side }] in the order of the page. */
-const openPanels = () => [...document.querySelectorAll('.kulisy-studio-host')]
-  .map(host => ({ root: host.shadowRoot, host }))
-  .filter(({ root }) => root.querySelector('.backdrop.docked') && !root.querySelector('.backdrop').hidden)
-  .map(({ root }) => ({ title: root.querySelector('.brand strong')?.textContent, left: root.querySelector('.backdrop').classList.contains('left') }));
+/** The titles of the floating windows that are open now. */
+const floating = () => [...document.querySelectorAll('.kulisy-studio-host')]
+  .filter(host => host.shadowRoot.querySelector('.backdrop.floating') && !host.shadowRoot.querySelector('.backdrop').hidden)
+  .map(host => host.shadowRoot.querySelector('.brand strong')?.textContent).sort();
 
-test('several windows: the first panel stands on the right, the second on the left, a third replaces the older, a second press closes', async () => {
+test('windows float; the old «panels beside the chat» settings are ignored', async () => {
   const module = await import('../index.js');
   const controller = await module.init();
   try {
+    assert.deepEqual(floating(), [], 'nothing opens by itself after a reload');
     press('scene');
-    assert.deepEqual(openPanels(), [{ title: 'Сцена', left: false }]);
+    assert.deepEqual(lit(), ['scene']);
     press('wardrobe');
-    const two = openPanels();
-    assert.equal(two.length, 2);
-    assert.deepEqual(two.map(item => item.title).sort(), ['Гардероб', 'Сцена']);
-    assert.deepEqual(two.find(item => item.title === 'Гардероб'), { title: 'Гардероб', left: true });
-    assert.deepEqual(lit().sort(), ['scene', 'wardrobe']);
-
+    assert.deepEqual(lit().sort(), ['scene', 'wardrobe'], 'a second window does not close the first');
     press('quests');
-    const three = openPanels();
-    assert.equal(three.length, 2, 'never more than two');
-    assert.deepEqual(three.map(item => item.title).sort(), ['Гардероб', 'Квесты'], 'the older one (the scene) gave way');
-    assert.deepEqual(lit().sort(), ['quests', 'wardrobe']);
-
-    press('wardrobe');
-    assert.deepEqual(openPanels().map(item => item.title), ['Квесты']);
-    assert.deepEqual(lit(), ['quests']);
-
-    // switched off: one window at a time again, the panels close
-    context.extensionSettings.kulisy.studioMulti = false;
+    assert.deepEqual(floating(), ['Гардероб', 'Квесты', 'Сцена']);
     press('scene');
-    assert.deepEqual(openPanels(), [], 'the side panels are closed');
-    assert.deepEqual(lit(), ['scene'], 'one window, in the main Studio');
-    press('wardrobe');
-    assert.deepEqual(lit(), ['wardrobe'], 'a second press replaces it');
+    assert.deepEqual(lit().sort(), ['quests', 'wardrobe'], 'a second press on a button closes its own window only');
+    press('scene');
+    assert.deepEqual(floating(), ['Гардероб', 'Квесты', 'Сцена'], 'and it opens again');
   } finally { controller.destroy(); }
 });

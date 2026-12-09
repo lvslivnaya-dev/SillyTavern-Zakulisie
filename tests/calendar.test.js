@@ -84,3 +84,11 @@ test('the generator\'s answer: only events with a month-day survive, fields are 
   assert.equal(template.events[1].ahead, 14);
   assert.equal(template.events[1].persona, true);
 });
+
+test('a new story gets a drawn date of the asked year and a time by five minutes', async () => {
+  const { randomStart } = await import('../src/core/calendar.js');
+  assert.deepEqual(randomStart({}, { year: 2026, random: () => 0 }), { date: '2026-01-01', time: '00:00' });
+  const late = randomStart({}, { year: 2026, random: () => 0.999 });
+  assert.match(late.date, /^2026-12-\d\d$/);
+  assert.equal(late.time, '23:55');
+});

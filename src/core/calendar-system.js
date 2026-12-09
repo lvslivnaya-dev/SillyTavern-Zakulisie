@@ -8,6 +8,7 @@
  *   months:   [{ name, of?, days, season }], 1..36; `of` is the form after a number («3 Тающих льдов»), default = name
  *   seasons:  [{ id, name, min, max, kinds }], the climate of a season: temperatures and the odds of each weather (core/weather.js kinds)
  *   leap?:    { every, month, extra }       every N-th year month #month (1-based) has `extra` more days
+ *   holidays?: [{ title, date: 'MM-DD', endDate?, note?, intensity?, ahead? }]   put into the chat with the calendar, every year
  * }
  *
  * A date is the same text as ever, 'Y-MM-DD': year, month number, day of the month. Everything that needs the
@@ -16,7 +17,7 @@
  */
 import { WEATHER_KIND_IDS } from './weather.js';
 
-export const SYSTEM_LIMITS = Object.freeze({ weekdays: [2, 14], months: [1, 36], days: [1, 99], seasons: 12, name: 40, systems: 30, maxYear: 9999 });
+export const SYSTEM_LIMITS = Object.freeze({ weekdays: [2, 14], months: [1, 36], days: [1, 99], seasons: 12, name: 40, systems: 30, maxYear: 9999, holidays: 200, note: 500 });
 const DAY_MS = 86400000;
 
 const clip = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -140,7 +141,26 @@ export function normalizeSystem(raw) {
   if (leap && Number(leap.every) >= 2 && Number(leap.extra) >= 1) {
     system.leap = { every: whole(leap.every, 2, 1000, 4), month: whole(leap.month, 1, months.length, months.length), extra: whole(leap.extra, 1, 30, 1) };
   }
+  const holidays = cleanHolidays(raw.holidays, months);
+  if (holidays.length) system.holidays = holidays;
   return system;
+}
+
+/** The days of the year ('MM-DD') that exist in these months; a holiday without a name or a day is dropped. */
+function cleanHolidays(raw, months) {
+  const day = value => {
+    const match = /^(\d{1,2})-(\d{1,2})$/.exec(String(value ?? '').trim());
+    const [month, date] = match ? [Number(match[1]), Number(match[2])] : [0, 0];
+    return month >= 1 && month <= months.length && date >= 1 && date <= months[month - 1].days ? `${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}` : '';
+  };
+  return (Array.isArray(raw) ? raw : []).map(item => {
+    const title = clip(item?.title, 120);
+    const date = day(item?.date);
+    if (!title || !date) return null;
+    const end = day(item.endDate);
+    const note = clip(item.note, SYSTEM_LIMITS.note);
+    return { title, date, ...(end > date ? { endDate: end } : {}), ...(note ? { note } : {}), ...(Number(item.intensity) ? { intensity: whole(item.intensity, 1, 3, 1) } : {}), ...(Number(item.ahead) > 0 ? { ahead: whole(item.ahead, 1, 14, 1) } : {}) };
+  }).filter(Boolean).slice(0, SYSTEM_LIMITS.holidays);
 }
 
 export function normalizeSystems(list) {

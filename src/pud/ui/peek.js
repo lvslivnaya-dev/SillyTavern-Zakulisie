@@ -1,23 +1,31 @@
 /**
- * «Слива выглядывает»: картинка-маскот иногда выезжает из-за верхнего края строки ввода и говорит в облачке.
+ * Сиеста живёт на экране всегда: стоит на верхнем краю строки ввода и ходит по всей ширине окна: сидит, гуляет, скучает (core/siesta-walk.js),
+ * а когда ей есть что сказать, останавливается и говорит в облачке.
  * Два источника реплик:
  *   - напоминания (отдых, еда, вода, сон, погода): когда говорить, решает core/peek.js, без модели;
  *   - комментарии моделью: она читает последние сообщения чата и шутит в своём характере (core/peek.js, PEEK_PERSONA).
- * Сама картинка не анимирована, только плавный выезд и уход. Настройки живут во вкладке «Слива» окна Закулисья.
+ * Настройки живут во вкладке «Комментарии Сиесты» окна Закулисья.
  */
 import { report } from '../core/guard.js';
 import {
-  PEEK_FACES, PEEK_KINDS, commentFace, defaultPeekSettings, decide, noteActivity, pickLine, holdMs, pruneMeals, clockParts, zoneOf,
+  PEEK_FACES, PEEK_KINDS, faceAnim, commentFace, defaultPeekSettings, decide, noteActivity, pickLine, holdMs, pruneMeals, clockParts, zoneOf,
   buildCommentMessages, cleanComment, commentDue, commentTokens, bubbleMaxWidth, countWords, tidyMessage, normalizeReminders, newReminder,
 } from '../core/peek.js';
-import { findPlace, currentWeather } from '../core/peek-weather.js';
+import {
+  BEHAVIORS, FRAME_MS, animFrameMs, behaviorAnim, behaviorAnims, behaviorHoldMs, behaviorMs, behaviorReady, behaviorStep, bubbleSide,
+  framePlan, pickBehavior, pickTarget, restMs, stepToward, poseStart, poseEnd, routeTo, easedMs,
+} from '../core/siesta-walk.js';
+import { findPlace, currentWeather, describeWeather } from '../core/peek-weather.js';
 import { askModel, listProfiles } from '../integration/peek-api.js';
 
 export const PEEK_ID = 'pud-peek';
 export const CITY_MIRROR_KEY = 'pud-peek-city';
-const FACE_BASE = new URL('../../../assets/peek/', import.meta.url);
-/** Пикселей на пиксель исходной картинки при размере 100%. */
-const SCALE = 0.42;
+const SIESTA_BASE = new URL('../../../assets/siesta/', import.meta.url);
+/** Пикселей на пиксель кадра при размере 100%. */
+const SCALE = 0.75;
+let atlasPromise = null;
+/** Описание атласов Сиесты (размеры кадров): читается один раз. */
+const loadAtlas = () => (atlasPromise ??= fetch(new URL('atlas.json', SIESTA_BASE)).then(r => r.json()).catch(() => ({})));
 const TICK_MS = 30 * 1000;
 const WEATHER_REFRESH_MS = 30 * 60 * 1000;
 const COMMENT_BACKOFF_MS = 10 * 60 * 1000;
@@ -39,27 +47,30 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
   if (!form) return () => {};
   const view = doc.defaultView;
   const cfg = () => (settings.peek ??= defaultPeekSettings());
-  const persist = () => { try { save(); } catch (error) { report('Слива: сохранение', error); } };
+  const persist = () => { try { save(); } catch (error) { report('Сиеста: сохранение', error); } };
   const liveContext = () => globalThis.SillyTavern?.getContext?.() ?? context;
 
   // ───────── картинка и облачко
   const root = doc.createElement('div');
   root.id = PEEK_ID;
-  root.dataset.side = cfg().side;
+  root.dataset.side = 'left';
   root.innerHTML = `
-    <div class="pud-peek-clip"><img class="pud-peek-img" alt="" draggable="false"></div>
+    <div class="pud-peek-clip"><div class="pud-peek-img" role="img" aria-label="Сиеста"></div><div class="pud-peek-ghost" aria-hidden="true"></div></div>
     <div class="pud-peek-bubble" role="status">
       <button type="button" class="pud-peek-x" data-do="close" title="Закрыть" aria-label="Закрыть облачко">×</button>
       <span class="pud-peek-emoji" aria-hidden="true"></span><span class="pud-peek-text"></span>
       <div class="pud-peek-menu" hidden>
         <button type="button" data-do="thanks">Спасибо!</button>
+        <button type="button" data-do="weather">Какая у меня погода?</button>
         <button type="button" data-do="later">Напомни через полчаса</button>
         <button type="button" data-do="quiet">Тихо на три часа</button>
         <button type="button" data-do="settings">Настройки</button>
       </div>
     </div>`;
-  form.append(root);
+  doc.body.append(root);
   const img = root.querySelector('.pud-peek-img');
+  // поверх картинки — прошлый кадр, который тает: кадры перетекают друг в друга, а не щёлкают
+  const ghost = root.querySelector('.pud-peek-ghost');
   const emoji = root.querySelector('.pud-peek-emoji');
   const textNode = root.querySelector('.pud-peek-text');
   const menu = root.querySelector('.pud-peek-menu');
@@ -78,26 +89,272 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
   let commentStatus = '';
   const timers = [];
 
-  const applyLook = () => {
-    const c = cfg();
-    root.dataset.side = c.side === 'right' || c.side === 'center' ? c.side : 'left';
-    root.style.setProperty('--peek-k', String(clamp(Number(c.size) || 100, 50, 160) / 100));
+  // ───────── Сиеста на экране: кадры атласа, ходьба по всему окну, занятия
+  // frame — позиция в цикле (у «туда-обратно» их больше, чем кадров в листе); play — как играется лист; afterHold — после замирания идти дальше
+  const pet = { anim: '', frame: 0, play: 'pingpong', afterHold: false, id: 'sit', step: 0, dir: -1, flip: false, kk: 1, x: -1, y: 0, tx: 0, ty: 0, until: 0, holdUntil: 0, talking: false, w: 0, h: 0, iw: 0, ih: 0, ms: FRAME_MS,
+    // pose — станция, где она сейчас (на коленях, стоит, в кресле…); queue — переходы, которые осталось проиграть до
+    // следующего листа; after — что начать, когда переходы кончатся; reverse — лист играется задом наперёд
+    pose: null, queue: [], after: null, transit: false, reverse: false };
+  let lastTouch = 0;
+  let atlasData = {};
+  let frameTimer = 0;
+  let disposed = false;
+  const sizeK = () => clamp(Number(cfg().size) || 100, 50, 160) / 100;
+  const bounds = () => {
+    const width = view.innerWidth || form.clientWidth || 800;
+    const half = pet.w / 2 + 8;
+    return { min: half, max: Math.max(half, width - half), width, minY: 0, maxY: Math.max(0, (view.innerHeight || 600) - pet.h - 8) };
   };
+  /** Пол в начале: верхний край строки ввода; дальше она ходит по всему окну, и вверх, и вниз. */
+  const floorBottom = () => {
+    const top = form.getBoundingClientRect?.().top;
+    return top > 0 ? Math.max(0, (view.innerHeight || 0) - top - 6) : 0;
+  };
+  const applyTransform = () => {
+    img.style.transform = [pet.kk !== 1 ? `scale(${pet.kk})` : '', pet.flip ? 'scaleX(-1)' : ''].filter(Boolean).join(' ');
+  };
+  /** Слой ghost (копия картинки со стилями css) становится видимым и тает за ms. */
+  const melt = (css, ms) => {
+    ghost.style.cssText = css;
+    ghost.style.transition = 'none';
+    ghost.style.opacity = '1';
+    void ghost.offsetWidth;
+    ghost.style.transition = `opacity ${Math.round(ms)}ms ease-in-out`;
+    ghost.style.opacity = '0';
+  };
+  /** Прошлый кадр ложится поверх нового и тает почти весь кадр. Ходьбу не трогает: там кадры слишком разные, ноги двоились бы. */
+  const fadeFrom = pos => {
+    if (pet.play === 'loop') return;
+    melt(img.style.cssText, Math.min(320, pet.ms * 0.85));
+    ghost.style.backgroundPosition = pos;
+  };
+  const paint = () => {
+    const a = atlasData[pet.anim];
+    if (!a) return;
+    const b = bounds();
+    pet.x = clamp(pet.x, b.min, b.max);
+    pet.y = clamp(pet.y, b.minY, b.maxY);
+    const idx = pet.cycle?.[pet.frame] ?? 0;
+    const pos = `${-(idx % a.cols) * pet.iw}px ${-Math.floor(idx / a.cols) * pet.ih}px`;
+    const was = img.style.backgroundPosition;
+    if (was !== pos) {
+      if (pet.fadeOk && was) fadeFrom(was);
+      img.style.backgroundPosition = pos;
+    }
+    pet.fadeOk = true;
+    root.classList.toggle('walking', pet.play === 'loop');
+    root.style.left = `${pet.x - pet.w / 2}px`;
+    root.style.bottom = `${pet.y}px`;
+    root.dataset.side = bubbleSide(pet.x, b.width) === 'right' ? 'left' : 'right';
+  };
+  const setAnim = (anim, ms, play = 'pingpong', blend = true, reverse = false) => {
+    const a = atlasData[anim];
+    if (!a) return false;
+    // смена позы: старая картинка остаётся поверх и тает, а не пропадает рывком
+    const oldCss = blend && img.style.backgroundImage ? img.style.cssText : '';
+    const oldLeft = parseFloat(img.style.left) || 0;
+    const oldW = pet.w || 0;
+    const k = SCALE * sizeK();
+    // рамка — размер клетки исходного листа; кадр стоит в ней ногами на полу. Масштаб листов выровнен ещё при нарезке
+    // (стоя — один рост, в кресле — одно кресло); a.k остался только для старых атласов
+    pet.play = play;
+    pet.afterHold = false;
+    pet.w = (a.cell?.[0] || a.w) * k;
+    pet.h = (a.cell?.[1] || a.h) * k;
+    pet.iw = a.w * k;
+    pet.ih = a.h * k;
+    pet.kk = Number(a.k) > 0 ? Number(a.k) : 1;
+    pet.ms = ms ?? animFrameMs(anim);
+    pet.anim = anim;
+    pet.frame = 0;
+    pet.holdUntil = 0;
+    // порядок кадров по смыслу: вступление (если есть) или кадр покоя, дальше движения с паузами
+    pet.reverse = reverse;
+    pet.plan = framePlan(anim, a.cols * a.rows, play, reverse);
+    pet.inSeq = play !== 'pingpong' || pet.plan.intro.length > 0;
+    pet.cycle = pet.plan.intro.length ? pet.plan.intro : play === 'pingpong' ? [pet.plan.rest] : pet.plan.seqs[0];
+    root.style.width = `${pet.w}px`;
+    root.style.height = `${pet.h}px`;
+    root.style.setProperty('--peek-h', `${pet.h}px`);
+    const left = (a.off?.[0] || 0) * k;
+    img.style.position = 'absolute';
+    img.style.left = `${left}px`;
+    img.style.bottom = '0';
+    img.style.width = `${pet.iw}px`;
+    img.style.height = `${pet.ih}px`;
+    img.style.transformOrigin = `${pet.w / 2 - left}px 100%`;
+    img.style.backgroundImage = `url("${new URL(`${anim}.webp`, SIESTA_BASE).href}")`;
+    img.style.backgroundSize = `${pet.iw * a.cols}px ${pet.ih * a.rows}px`;
+    pet.fadeOk = false;
+    applyTransform();
+    if (oldCss) {
+      // рамка стала другой ширины, а середина (pet.x) та же: старую картинку сдвигаем, чтобы она осталась на своём месте
+      melt(oldCss, 380);
+      ghost.style.left = `${oldLeft + (pet.w - oldW) / 2}px`;
+    } else {
+      ghost.style.transition = 'none';
+      ghost.style.opacity = '0';
+    }
+    return true;
+  };
+  const setFlip = on => { pet.flip = on; applyTransform(); };
+  /** Следующий переход из очереди: разово, вперёд или задом наперёд, на месте. */
+  const playTransit = () => {
+    const seg = pet.queue.shift();
+    if (!seg || !setAnim(seg.anim, seg.ms, 'once', true, seg.reverse)) { pet.queue = []; finishTransit(); return; }
+    pet.transit = true;
+    pet.pose = seg.to;
+    root.style.transition = 'none';
+    setFlip(Boolean(seg.flipLeft && pet.dir < 0));
+    paint();
+  };
+  const finishTransit = () => {
+    pet.transit = false;
+    const then = pet.after;
+    pet.after = null;
+    then?.();
+  };
+  /**
+   * Перед листом anim она сначала доходит до его станции переходами (сидела на коленях → встала → повернулась → пошла),
+   * а потом начинается then. Пути нет — сразу then, смена позы просто перетекает.
+   */
+  const goThen = (anim, then) => {
+    const route = routeTo(pet.pose, poseStart(anim), atlasData);
+    if (!route?.length) { pet.queue = []; pet.after = null; pet.transit = false; then(); return; }
+    pet.queue = route;
+    pet.after = then;
+    playTransit();
+  };
+  const startBehavior = (id, n = 0) => {
+    const item = behaviorStep(id, n);
+    if (!item) { if (id !== 'sit') startBehavior('sit'); return; }
+    const anim = behaviorAnim(id, Math.random, n, atlasData, pet.pose);
+    if (!atlasData[anim]) { if (id !== 'sit') startBehavior('sit'); return; }
+    if (n === 0 && BEHAVIORS[id]?.steps?.some(s => s.speed)) {
+      // куда идти, решается заранее: от этого зависит, в какую сторону она повернётся (лист 41)
+      const b = bounds();
+      const target = pickTarget(pet.x, pet.y, { minX: b.min, maxX: b.max, minY: b.minY, maxY: b.maxY });
+      pet.tx = target.tx;
+      pet.ty = target.ty;
+      pet.dir = target.tx < pet.x ? -1 : 1;
+    }
+    pet.id = id;
+    pet.step = n;
+    goThen(anim, () => {
+      // reverse: разовый шаг-переход (села боком, легла), если до него уже дошли, играется вперёд
+      if (!setAnim(anim, item.frameMs ?? animFrameMs(anim), item.play ?? 'pingpong')) { if (id !== 'sit') startBehavior('sit'); return; }
+      pet.id = id;
+      pet.step = n;
+      pet.pose = poseEnd(anim) ?? pet.pose;
+      pet.until = item.play === 'once' ? 0 : Date.now() + behaviorMs(id, Math.random, n);
+      // шаг растягивается на кадр, а не прыгает: иначе при ходьбе её дёргает
+      root.style.transition = item.speed ? `left ${pet.ms}ms linear, bottom ${pet.ms}ms linear` : 'none';
+      setFlip(Boolean(item.flipLeft && pet.dir < 0));
+      paint();
+    });
+  };
+  const nextBehavior = () => startBehavior(pickBehavior(pet.id, Math.random, atlasData));
+  const advance = () => { if (behaviorStep(pet.id, pet.step + 1)) startBehavior(pet.id, pet.step + 1); else nextBehavior(); };
+  /** Движение кончилось → покой на кадре rest (пауза); покой кончился → новое движение наугад. Пока говорит, паузы вдвое короче. */
+  const nextCycle = item => {
+    const plan = pet.plan;
+    pet.frame = 0;
+    if (pet.inSeq && plan.rest != null) {
+      pet.inSeq = false;
+      pet.cycle = [plan.rest];
+      const ms = restMs(plan, Math.random, Boolean(item?.calm) && !pet.talking);
+      if (ms) pet.holdUntil = Date.now() + (pet.talking ? ms / 2 : ms);
+      return;
+    }
+    pet.inSeq = true;
+    pet.cycle = plan.seqs[Math.floor(Math.random() * plan.seqs.length)] ?? [0];
+  };
+  const tick = () => {
+    if (doc.hidden || !cfg().enabled) return;
+    const a = atlasData[pet.anim];
+    if (!a) return;
+    if (pet.holdUntil) {
+      if (Date.now() < pet.holdUntil) { paint(); return; }
+      pet.holdUntil = 0;
+      // разовый переход отыгран и выдержан: следующий шаг
+      if (pet.afterHold && !pet.talking) { pet.afterHold = false; advance(); return; }
+    }
+    const item = behaviorStep(pet.id, pet.step);
+    pet.frame += 1;
+    if (pet.frame >= pet.cycle.length) {
+      // переход доигран (и пока она говорит тоже): следующий переход или то, ради чего шли
+      if (pet.transit) {
+        pet.frame = pet.cycle.length - 1;
+        if (pet.queue.length) playTransit(); else finishTransit();
+        return;
+      }
+      if (!pet.talking && pet.play === 'once') {
+        // разовый шаг: остаётся на последнем кадре (села, легла, упала) и замирает, потом дальше
+        pet.frame = pet.cycle.length - 1;
+        const hold = behaviorHoldMs(pet.id, Math.random, pet.step);
+        if (hold) { pet.holdUntil = Date.now() + hold; pet.afterHold = true; paint(); return; }
+        advance();
+        return;
+      }
+      // занятие меняется только в конце движения, чтобы поза не обрывалась на полуслове
+      if (!pet.talking && pet.until && Date.now() > pet.until) { advance(); return; }
+      nextCycle(item);
+    }
+    if (!pet.talking && !pet.transit) {
+      if (item?.speed) {
+        const step = stepToward(pet.x, pet.y, pet.tx, pet.ty, item.speed * sizeK(), pet.ms);
+        pet.x = step.x;
+        pet.y = step.y;
+        // дошла: шаг закончится в конце цикла кадров
+        if (step.arrived) pet.until = 1;
+      }
+    }
+    paint();
+  };
+  const schedule = () => {
+    if (disposed) return;
+    // у разовых листов крайние кадры дольше, средние быстрее: движение разгоняется и тормозит
+    const ms = easedMs(pet.ms || FRAME_MS, pet.frame, pet.cycle?.length ?? 0, pet.play);
+    frameTimer = view.setTimeout(() => { try { tick(); } catch (error) { report('Сиеста: кадр', error); } schedule(); }, ms);
+  };
+  /** Размер или «включена» поменялись: картинка пересчитывается, кадр и место остаются. */
+  const applyLook = () => {
+    root.hidden = !cfg().enabled;
+    if (!atlasData[pet.anim]) return;
+    const { frame, holdUntil, afterHold, cycle, inSeq } = pet;
+    setAnim(pet.anim, pet.ms, pet.play, false, pet.reverse);
+    Object.assign(pet, { frame, holdUntil, afterHold, cycle, inSeq });
+    paint();
+  };
+  const homeX = () => (view.innerWidth || form.clientWidth || 800) * ({ left: 0.18, center: 0.5, right: 0.82 }[cfg().side] ?? 0.18);
+  loadAtlas().then(data => {
+    if (disposed) return;
+    atlasData = data ?? {};
+    const preload = new Set([...behaviorAnims(), ...Object.values(PEEK_FACES).flatMap(item => item.anims)].filter(anim => atlasData[anim]));
+    for (const anim of preload) { try { new view.Image().src = new URL(`${anim}.webp`, SIESTA_BASE).href; } catch { /* картинки догрузятся сами */ } }
+    pet.x = homeX();
+    pet.y = floorBottom();
+    startBehavior('sit');
+    schedule();
+  });
+  const onResize = () => paint();
+  view.addEventListener('resize', onResize);
 
-  const setFace = face => {
-    const meta = PEEK_FACES[face] ?? PEEK_FACES.normal;
-    const name = PEEK_FACES[face] ? face : 'normal';
-    root.style.setProperty('--peek-w', `${meta.w * SCALE}px`);
-    root.style.setProperty('--peek-h', `${meta.h * SCALE}px`);
-    // ручки свешиваются за линию края: на столько картинка заходит на панель
-    root.style.setProperty('--peek-over', `${(meta.h - meta.ledge) * SCALE}px`);
-    return new Promise(resolve => {
-      let done = false;
-      const finish = () => { if (!done) { done = true; resolve(); } };
-      img.onload = finish;
-      img.onerror = finish;
-      img.src = new URL(`${name}.webp`, FACE_BASE).href;
-      view.setTimeout(finish, 1500);
+  /** Сиеста играет анимацию лица на месте, пока говорит. */
+  const setFace = async face => {
+    atlasData = Object.keys(atlasData).length ? atlasData : (await loadAtlas()) ?? {};
+    pet.talking = true;
+    pet.id = 'talk';
+    // лицо — из той позы, где она сейчас; если такого нет, сначала переходит (а не телепортируется)
+    const anim = faceAnim(face, Math.random, atlasData, pet.pose);
+    root.style.transition = 'none';
+    pet.until = 0;
+    goThen(anim, () => {
+      if (!pet.talking || !setAnim(anim, animFrameMs(anim))) return;
+      pet.id = 'talk';
+      pet.pose = poseEnd(anim) ?? pet.pose;
+      setFlip(false);
+      paint();
     });
   };
 
@@ -108,21 +365,23 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
     if (!shown) return;
     shown = false;
     root.classList.remove('on');
+    pet.talking = false;
+    nextBehavior();
   };
   const armHide = ms => {
     clearHold();
     hideTimer = view.setTimeout(hide, ms);
   };
 
-  /** Показывает маскота: spec = { kind } (из PEEK_KINDS) или { face, text, emoji }. */
+  /** Сиеста говорит: spec = { kind } (из PEEK_KINDS) или { face, text, emoji }. */
   const show = async spec => {
     try {
+      if (!cfg().enabled) return;
       const kind = PEEK_KINDS[spec.kind];
       const face = spec.face ?? kind?.face ?? 'normal';
       const text = spec.text ?? pickLine(spec.kind, cfg(), Math.random, { t: spec.temp ?? '' });
       if (!text) return;
-      if (shown) { root.classList.remove('on'); shown = false; await new Promise(resolve => view.setTimeout(resolve, 350)); }
-      applyLook();
+      if (shown) { root.classList.remove('on'); shown = false; await new Promise(resolve => view.setTimeout(resolve, 200)); }
       textNode.textContent = text;
       emoji.textContent = spec.emoji ?? kind?.emoji ?? '';
       // чем длиннее реплика, тем шире облачко (до предела)
@@ -130,12 +389,10 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       await setFace(face);
       menu.hidden = true;
       shown = true;
-      // следующий кадр: чтобы переход сработал, а не применился сразу
-      view.requestAnimationFrame?.(() => root.classList.add('on'));
-      if (!view.requestAnimationFrame) root.classList.add('on');
+      root.classList.add('on');
       armHide(holdMs(cfg(), text));
     } catch (error) {
-      report('Слива: показ', error);
+      report('Сиеста: показ', error);
     }
   };
 
@@ -149,13 +406,22 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       if (action === 'quiet') c.snoozeUntil = Date.now() + 3 * 60 * 60 * 1000;
       if (action === 'later' || action === 'quiet') persist();
       hide();
+      if (action === 'weather') askWeather();
       if (action === 'settings') shared.hub?.open?.('peek');
       return;
     }
-    if (event.target.closest?.('.pud-peek-clip, .pud-peek-bubble')) {
+    // просьба Ани 12-08: смущается, когда в неё тычут (а не от наведения); погода — из меню облачка и из настроек
+    if (event.target.closest?.('.pud-peek-clip')) { menu.hidden = true; poke(); return; }
+    if (event.target.closest?.('.pud-peek-bubble')) {
       menu.hidden = !menu.hidden;
       if (!menu.hidden) clearHold(); else armHide(4000);
     }
+  };
+  /** В неё ткнули: смущается. Пока говорит или уже смущается — не перебивает; не чаще раза в 3 секунды. */
+  const poke = () => {
+    if (pet.talking || pet.id === 'touch' || Date.now() - lastTouch < 3000 || !behaviorReady('touch', atlasData)) return;
+    lastTouch = Date.now();
+    try { startBehavior('touch'); } catch (error) { report('Сиеста: касание', error); }
   };
   const onOver = () => { if (shown && menu.hidden) clearHold(); };
   const onOut = () => { if (shown && menu.hidden) armHide(3500); };
@@ -188,10 +454,39 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       weatherError = '';
     } catch (error) {
       weatherError = String(error?.message ?? error);
-      report('Слива: погода', error);
+      report('Сиеста: погода', error);
     }
     paintStatus();
   };
+
+  /** «Какая у меня погода?»: asked by her, so it is answered even when Sliva is told not to speak of the weather on her own. */
+  const askWeather = async () => {
+    const c = cfg();
+    try {
+      if (!c.city) {
+        await show({ face: 'normal', emoji: '🏙️', text: 'Я не знаю, где ты. Впиши свой город во вкладке «Комментарии Сиесты» и нажми «Найти».' });
+        shared.hub?.open?.('peek');
+        return;
+      }
+      if (!c.place) {
+        c.place = await findPlace(c.city, undefined, view);
+        if (!c.place) { await show({ face: 'normal', emoji: '🏙️', text: `Город «${c.city}» не нашёлся. Напиши его по-другому во вкладке «Комментарии Сиесты».` }); return; }
+        persist();
+        writeMirror();
+      }
+      weather = await currentWeather(c.place, undefined, view);
+      weatherAt = Date.now();
+      weatherError = '';
+      paintStatus();
+      await show({ face: 'normal', emoji: '🌦️', text: describeWeather(weather, c.place) });
+    } catch (error) {
+      weatherError = String(error?.message ?? error);
+      report('Сиеста: погода по просьбе', error);
+      await show({ face: 'normal', emoji: '📡', text: 'Погоду узнать не вышло: сервис Open-Meteo не ответил. Проверь интернет.' });
+    }
+  };
+  const onAsk = () => { askWeather(); };
+  doc.addEventListener('zk-ask-weather', onAsk);
 
   // ───────── напоминания
   const evaluate = () => {
@@ -209,7 +504,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       persist();
       show(choice);
     } catch (error) {
-      report('Слива: проверка', error);
+      report('Сиеста: проверка', error);
     }
   };
 
@@ -240,7 +535,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       const raw = await askModel(ctx, c.commentProfile, buildCommentMessages({ chat, maxWords, author: ctx.name1 }), commentTokens(maxWords));
       const text = cleanComment(raw, maxWords);
       // чат успели сменить или Сливе уже сказали замолчать: не показываем
-      if (!text) { commentStatus = String(raw ?? '').trim() ? 'Модель выдала рассуждения вместо реплики, поэтому Слива промолчала. Возьмите профиль без «режима размышлений» (reasoning) или поднимите ему лимит токенов.' : 'Модель ответила пусто.'; return; }
+      if (!text) { commentStatus = String(raw ?? '').trim() ? 'Модель выдала рассуждения вместо реплики, поэтому Сиеста промолчала. Возьмите профиль без «режима размышлений» (reasoning) или поднимите ему лимит токенов.' : 'Модель ответила пусто.'; return; }
       if (liveContext().chatId !== chatId && !force) { commentStatus = ''; return; }
       commentStatus = `Последний комментарий: ${countWords(text)} слов.`;
       persist();
@@ -248,7 +543,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
     } catch (error) {
       commentBackoffUntil = Date.now() + COMMENT_BACKOFF_MS;
       commentStatus = `Не вышло: ${String(error?.message ?? error)}`;
-      report('Слива: комментарий', error);
+      report('Сиеста: комментарий', error);
     } finally {
       commenting = false;
       paintStatus();
@@ -265,7 +560,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       counters[type] = 0;
       comment();
     } catch (error) {
-      report('Слива: когда комментировать', error);
+      report('Сиеста: когда комментировать', error);
     }
   };
 
@@ -288,7 +583,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
   const timer = view.setInterval(evaluate, TICK_MS);
 
   // ───────── вкладка настроек
-  const tab = shared.hub?.addTab?.('peek', 'Слива', 'heart');
+  const tab = shared.hub?.addTab?.('peek', 'Комментарии Сиесты', 'heart');
   const pane = tab?.pane;
   const num = (path, value, min, max, step = 1) => `<input type="number" data-path="${path}" value="${escapeHtml(value)}" min="${min}" max="${max}" step="${step}">`;
   const check = (path, label, on) => `<label class="pud-opt"><span>${label}</span><input type="checkbox" data-path="${path}"${on ? ' checked' : ''}></label>`;
@@ -316,7 +611,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
     if (cs) cs.textContent = commentStatus;
   }
 
-  const FACE_NAMES = { normal: 'обычная', sleepy: 'сонная', happy: 'радостная', cold: 'мёрзнет', hungry: 'голодная', wink: 'подмигивает', sad: 'грустная', stern: 'строгая', shy: 'смущается', smug: 'ехидничает', approve: 'одобряет (табличка)', love: 'сердечки в глазах', pout: 'надулась', grumpy: 'недовольная', scared: 'испуганная', panic: 'в панике' };
+  const FACE_NAMES = { normal: 'обычная', sleepy: 'сонная', happy: 'радостная', cold: 'мёрзнет', hungry: 'голодная', wink: 'подмигивает', sad: 'грустная', stern: 'строгая', shy: 'смущается', smug: 'ехидничает', approve: 'одобряет', love: 'сердечки в глазах', pout: 'надулась', grumpy: 'недовольная', scared: 'испуганная', panic: 'в панике' };
   let remHelp = false;
   function render() {
     if (!pane) return;
@@ -332,21 +627,21 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       ...(c.commentProfile && c.commentProfile !== 'main' && !profiles.some(item => item.id === c.commentProfile) ? [`<option value="${escapeHtml(c.commentProfile)}">Профиль не найден</option>`] : []),
     ].join('');
     pane.innerHTML = `
-      <h3>Слива</h3>
-      <p class="pud-hint">Маскот выглядывает из-за строки ввода и напоминает про отдых, еду, воду, сон и погоду, а ещё читает чат и ехидно его комментирует. Картинка не двигается, только плавно выезжает и уходит. Клик по ней открывает меню «отложить».</p>
+      <h3>Сиеста</h3>
+      <p class="pud-hint">Сиеста всегда на экране: стоит на верхнем крае строки ввода, сидит и шевелит ушками, ходит, прыгает, скучает. Когда ей есть что сказать, она останавливается и говорит в облачке: напоминает про отдых, еду, воду, сон и погоду, а ещё читает чат и ехидно его комментирует. Клик по облачку открывает меню «отложить».</p>
       <div class="pud-card pud-card-col">
-        ${check('enabled', '<b>Слива выглядывает</b>', c.enabled)}
-        ${check('whileWaiting', 'Выглядывать и пока жду ответа от чата', c.whileWaiting)}
+        ${check('enabled', '<b>Сиеста на экране</b>', c.enabled)}
+        ${check('whileWaiting', 'Говорить и пока жду ответа от чата', c.whileWaiting)}
         <div class="pud-peek-fields">
-          <label>Где<select data-path="side"><option value="left">слева</option><option value="center">по центру</option><option value="right">справа</option></select></label>
+          <label>Где появляется<select data-path="side"><option value="left">слева</option><option value="center">по центру</option><option value="right">справа</option></select></label>
           <label>Размер, %${num('size', c.size, 50, 160, 5)}</label>
           <label>Напоминания не чаще, чем раз в (мин)${num('minGapMin', c.minGapMin, 1, 600)}</label>
           <label>Облачко держится (сек)${num('showSec', c.showSec, 3, 120)}</label>
         </div>
       </div>
       <div class="pud-card pud-card-col">
-        <b>Комментарии: Слива читает чат</b>
-        <p class="pud-hint">Слива берёт последние сообщения чата, отправляет их выбранной модели и показывает её реплику. Характер у неё один и тот же: хитрая, ехидная, с пошлыми шуточками, сентиментальная и чувственная. Текст чата уходит выбранной вами модели, поэтому по умолчанию выключено.</p>
+        <b>Комментарии: Сиеста читает чат</b>
+        <p class="pud-hint">Сиеста берёт последние сообщения чата, отправляет их выбранной модели и показывает её реплику. Характер у неё один и тот же: хитрая, ехидная, с пошлыми шуточками, сентиментальная и чувственная. Текст чата уходит выбранной вами модели, поэтому по умолчанию выключено.</p>
         ${check('commentEnabled', '<b>Комментировать чат</b>', c.commentEnabled)}
         <div class="pud-peek-fields">
           <label>Чем писать<select data-path="commentProfile">${profileOptions}</select></label>
@@ -357,7 +652,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
         </div>
         ${check('commentWaiting', 'Пока жду ответа: комментировать то, что только что написано', c.commentWaiting)}
         ${check('commentReply', 'После ответа: комментировать его', c.commentReply)}
-        <p class="pud-hint">Предел длины Слива знает заранее и сама подбирает такую мысль, которая в него укладывается, так что фраза не обрывается. Чем длиннее реплика, тем шире облачко, но не шире предела. «Модель чата» не подходит, пока чат печатает ответ: лучше отдельный профиль подключения, он работает параллельно.</p>
+        <p class="pud-hint">Предел длины Сиеста знает заранее и сама подбирает такую мысль, которая в него укладывается, так что фраза не обрывается. Чем длиннее реплика, тем шире облачко, но не шире предела. «Модель чата» не подходит, пока чат печатает ответ: лучше отдельный профиль подключения, он работает параллельно.</p>
         <div class="pud-peek-city"><button type="button" class="menu_button" data-act="comment-now">Прокомментировать сейчас</button><span class="pud-hint" data-comment-status></span></div>
       </div>
       <div class="pud-card pud-card-col">
@@ -378,13 +673,13 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       </div>
       <div class="pud-card pud-card-col">
         <b>Погода по городу</b>
-        <p class="pud-hint">Название города уйдёт на open-meteo.com (бесплатный сервис погоды, ключ не нужен), чтобы найти место и узнать погоду. Больше ничего не отправляется. Город запоминается; если после обновления настройки сбросятся, Слива вернёт его из браузера и скажет об этом. Пустое поле: сеть не используется.</p>
+        <p class="pud-hint">Название города уйдёт на open-meteo.com (бесплатный сервис погоды, ключ не нужен), чтобы найти место и узнать погоду. Больше ничего не отправляется. Город запоминается; если после обновления настройки сбросятся, Сиеста вернёт его из браузера и скажет об этом. Пустое поле: сеть не используется.</p>
         <div class="pud-peek-city"><input type="text" data-path="city" value="${escapeHtml(c.city)}" placeholder="Например: Казань"><button type="button" class="menu_button" data-act="find">Найти</button></div>
         <div class="pud-hint" data-status></div>
       </div>
       <div class="pud-card pud-card-col">
         <div class="pud-inforow"><b>Свои напоминания</b><button type="button" class="pud-info-dot" data-rhelp aria-expanded="${remHelp}" title="Пояснение" aria-label="Пояснение">?</button></div>
-        <p class="pud-hint pud-info-note" data-rnote${remHelp ? '' : ' hidden'}>Слива напомнит вашими словами. «Каждый день в» принимает одно время или несколько через запятую (09:00, 21:30): напомнит один раз в день, когда вы в чате, в течение полутора часов после этого времени. «Каждые N минут» повторяет, пока вы сидите в чате. Время считается по часам из блока выше, тихие часы напоминания не пропускают.</p>
+        <p class="pud-hint pud-info-note" data-rnote${remHelp ? '' : ' hidden'}>Сиеста напомнит вашими словами. «Каждый день в» принимает одно время или несколько через запятую (09:00, 21:30): напомнит один раз в день, когда вы в чате, в течение полутора часов после этого времени. «Каждые N минут» повторяет, пока вы сидите в чате. Время считается по часам из блока выше, тихие часы напоминания не пропускают.</p>
         ${(c.reminders ?? []).map(item => `<div class="pud-rem" data-rid="${escapeHtml(item.id)}">
           <label class="pud-opt pud-rem-on" title="Включено"><input type="checkbox" data-rf="on"${item.on ? ' checked' : ''} aria-label="Включено"></label>
           <input type="text" class="pud-rem-text" data-rf="text" maxlength="200" value="${escapeHtml(item.text)}" placeholder="Что напомнить, например: Выпить таблетки" aria-label="Текст напоминания">
@@ -405,7 +700,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       </div>
       <details class="pud-card pud-card-col">
         <summary><b>Свои фразы для напоминаний</b></summary>
-        <p class="pud-hint">По одной фразе в строке. Они добавляются к встроенным, и Слива выбирает случайную. В фразах про погоду можно написать {t}: подставится температура.</p>
+        <p class="pud-hint">По одной фразе в строке. Они добавляются к встроенным, и Сиеста выбирает случайную. В фразах про погоду можно написать {t}: подставится температура.</p>
         ${Object.entries(PEEK_KINDS).map(([kind, item]) => `<label class="pud-peek-own">${escapeHtml(item.title)}<textarea rows="2" data-phrase="${kind}" placeholder="свои фразы">${escapeHtml(own(kind))}</textarea></label>`).join('')}
       </details>`;
     for (const key of ['side', 'tz', 'commentProfile']) {
@@ -456,6 +751,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
     applyLook();
     paintStatus();
     if (path === 'enabled' && !value) hide();
+    if (path === 'side') { pet.x = homeX(); pet.y = floorBottom(); paint(); }
   };
   const onPaneClick = async event => {
     if (event.target.closest?.('[data-rhelp]')) {
@@ -497,7 +793,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       await refreshWeather(true);
       paintStatus();
     } catch (error) {
-      report('Слива: поиск города', error);
+      report('Сиеста: поиск города', error);
       if (status) status.textContent = 'Не удалось связаться с Open-Meteo. Проверьте интернет.';
     }
   };
@@ -522,21 +818,25 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       timers.push(view.setTimeout(() => {
         cfg().cityHintShown = true;
         persist();
-        show({ face: 'wink', emoji: '🏙️', text: 'Впиши свой город во вкладке «Слива», и я буду говорить про погоду.' });
+        show({ face: 'wink', emoji: '🏙️', text: 'Впиши свой город во вкладке «Комментарии Сиесты», и я буду говорить про погоду.' });
       }, 20000));
     }
   }
   refreshWeather(true);
 
-  shared.peek = { show, hide, preview: kind => show({ kind }), comment };
+  shared.peek = { show, hide, preview: kind => show({ kind }), comment, askWeather };
 
   return () => {
     view.clearInterval(timer);
+    disposed = true;
+    view.clearTimeout(frameTimer);
+    view.removeEventListener('resize', onResize);
     for (const id of timers) view.clearTimeout(id);
     clearHold();
     for (const [type, fn] of listeners) events?.removeListener?.(type, fn);
     textarea?.removeEventListener('input', onTyping);
     doc.removeEventListener('pointerdown', onDocDown, true);
+    doc.removeEventListener('zk-ask-weather', onAsk);
     paneObserver?.disconnect();
     pane?.removeEventListener('change', onChange);
     pane?.removeEventListener('click', onPaneClick);

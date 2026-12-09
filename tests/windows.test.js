@@ -33,13 +33,13 @@ test('every tab of the Studio lives in exactly one window', () => {
   assert.ok(!WINDOWS.some(win => win.id === 'settings'), 'the window «Настройки Закулисья» is gone');
 });
 
-test('the scene window shows its tabs only (lorebooks and the setup of the chat among them); one-tab windows have no menu', () => {
+test('the scene window shows its tabs only (the setup of the chat among them, no lorebooks: they live in the settings); one-tab windows have no menu', () => {
   let studio;
   try {
     studio = createRelationshipStudio({ store: { getSnapshot: sample }, open: true, layout: { mode: 'window', tab: 'scene' } });
     const root = studio.element.shadowRoot;
     const labels = () => [...root.querySelectorAll('.nav button:not(.nav-fold) .nav-label')].map(node => node.textContent);
-    assert.deepEqual(labels(), ['Сейчас', 'Персонажи', 'Хроника', 'События', 'Секреты', 'Настройка чата', 'Лорбуки']);
+    assert.deepEqual(labels(), ['Сейчас', 'Персонажи', 'Хроника', 'События', 'Секреты', 'Настройка чата']);
     assert.equal(studio.scopeId(), 'scene');
     assert.ok(!root.querySelector('.studio').classList.contains('single'));
 
@@ -60,10 +60,13 @@ test('top bar: one button per window, the open one is lit, a second press goes t
   const bar = mountWindowButtons(WINDOWS, { onOpen: id => pressed.push(id) });
   try {
     const buttons = [...document.querySelectorAll('.ku-winbtn')];
-    assert.equal(buttons.length, WINDOWS.length);
+    const shown = WINDOWS.filter(win => !win.hidden);
+    assert.equal(buttons.length, shown.length, 'a hidden window (the old «Локации») has no button');
+    assert.ok(!buttons.some(node => node.dataset.window === 'places'));
+    assert.ok(buttons.some(node => node.dataset.window === 'encyclopedia'), 'the encyclopedia has its button');
     assert.equal(document.getElementById('persona-management-button').nextElementSibling, buttons[0], 'they stand after the persona button');
     buttons[1].querySelector('.drawer-icon').click();
-    assert.deepEqual(pressed, [WINDOWS[1].id]);
+    assert.deepEqual(pressed, [shown[1].id]);
     bar.setOpen('scene');
     assert.ok(buttons[0].querySelector('.drawer-icon').classList.contains('openIcon'));
     assert.ok(!buttons[1].querySelector('.drawer-icon').classList.contains('openIcon'));
@@ -103,7 +106,7 @@ test('embedded editor of a persona card: inline in the given place, a gear inste
 test('card of the library: closing with unsaved typing asks first; a clean card closes at once', async () => {
   const place = document.createElement('div');
   document.body.append(place);
-  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], sections: [{ id: 's1', kind: 'visual', title: 'Visual', text: 'Высокая.' }], records: [], words: [] };
+  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], sections: [{ id: 's1', kind: 'visual', title: 'Внешность', text: 'Высокая.' }], records: [], words: [] };
   const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
   let studio;
   try {
@@ -134,7 +137,7 @@ test('card of the library: closing with unsaved typing asks first; a clean card 
 test('card of the library: the birthday picks stay when only the day or only the month is chosen, and both go to the save', async () => {
   const place = document.createElement('div');
   document.body.append(place);
-  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], sections: [{ id: 's1', kind: 'visual', title: 'Visual', text: 'Высокая.' }], records: [], words: [] };
+  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], sections: [{ id: 's1', kind: 'visual', title: 'Внешность', text: 'Высокая.' }], records: [], words: [] };
   const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
   const saved = [];
   let studio;
@@ -179,7 +182,7 @@ test('card of the library: «очистить разделы» in the footer: ti
   const place = document.createElement('div');
   document.body.append(place);
   const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], records: [], words: [], sections: [
-    { id: 'a', kind: 'visual', title: 'Visual', text: 'Высокая.' }, { id: 'b', kind: 'voice', title: 'Voice', text: 'Тихо.' }, { id: 'c', kind: 'other', title: 'Public Info', text: 'Известна.' }] };
+    { id: 'a', kind: 'visual', title: 'Внешность', text: 'Высокая.' }, { id: 'b', kind: 'voice', title: 'Голос', text: 'Тихо.' }, { id: 'c', kind: 'other', title: 'Публичная информация', text: 'Известна.' }] };
   const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
   let studio;
   try {
@@ -205,7 +208,7 @@ test('card of the library: «очистить разделы» in the footer: ti
 test('a card folded with «Свернуть»: the window goes, a pill with its name stays, a click brings the card back', async () => {
   const place = document.createElement('div');
   document.body.append(place);
-  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], records: [], words: [], sections: [{ id: 'a', kind: 'visual', title: 'Visual', text: 'Высокая.' }] };
+  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], records: [], words: [], sections: [{ id: 'a', kind: 'visual', title: 'Внешность', text: 'Высокая.' }] };
   const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
   let studio;
   try {
@@ -229,7 +232,7 @@ test('a card folded with «Свернуть»: the window goes, a pill with its 
 test('translation of a card: the card shows what is going on, and the pill of a folded window does too', async () => {
   const place = document.createElement('div');
   document.body.append(place);
-  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], records: [], words: [], sections: [{ id: 'a', kind: 'visual', title: 'Visual', text: 'Высокая.' }] };
+  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], records: [], words: [], sections: [{ id: 'a', kind: 'visual', title: 'Внешность', text: 'Высокая.' }] };
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
@@ -237,7 +240,7 @@ test('translation of a card: the card shows what is going on, and the pill of a 
   try {
     studio = createRelationshipStudio({
       store: { getSnapshot: () => snapshot },
-      callbacks: { onLibraryTranslateCard: async payload => { payload.onProgress?.(0, 2, 'Visual'); await gate; } },
+      callbacks: { onLibraryTranslateCard: async payload => { payload.onProgress?.(0, 2, 'Внешность'); await gate; } },
       container: place,
     });
     studio.showWindow('cards', 'cards');
@@ -245,9 +248,9 @@ test('translation of a card: the card shows what is going on, and the pill of a 
     root.querySelector('.ku-place-open').click();
     [...root.querySelectorAll('.ku-cstrip button')].find(node => node.textContent === 'Перевести на английский').click();
     await new Promise(resolve => setTimeout(resolve, 30));
-    assert.match(root.querySelector('.ku-genbadge')?.textContent ?? '', /Перевожу «Visual» \(1 из 2\)/, 'the card shows the step');
+    assert.match(root.querySelector('.ku-genbadge')?.textContent ?? '', /Перевожу «Внешность» \(1 из 2\)/, 'the card shows the step');
     root.querySelector('.ku-ctop-tools [aria-label="Свернуть"]').click();
-    assert.match(root.querySelector('.ku-pill').textContent, /Судзу.*Перевожу «Visual»/, 'the pill shows the translation, not just «открыта»');
+    assert.match(root.querySelector('.ku-pill').textContent, /Судзу.*Перевожу «Внешность»/, 'the pill shows the translation, not just «открыта»');
     release();
   } finally { studio?.destroy(); place.remove(); }
 });
@@ -256,7 +259,7 @@ test('selected text of a section: a plaque «Создать раздел», the 
   const place = document.createElement('div');
   document.body.append(place);
   const text = 'Первый абзац.\n\nВторой абзац про шрам.\n\nТретий абзац.';
-  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], records: [], words: [], sections: [{ id: 'a', kind: 'other', title: 'Public Info', text }] };
+  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], records: [], words: [], sections: [{ id: 'a', kind: 'other', title: 'Публичная информация', text }] };
   const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
   let studio;
   try {
@@ -274,7 +277,7 @@ test('selected text of a section: a plaque «Создать раздел», the 
     [...root.querySelectorAll('.ku-splitplaque button')][0].click();
     assert.equal(root.querySelector('#ku-card-text').value, piece, 'the new section is open with the piece');
     assert.equal(root.querySelector('.ku-ctitle-edit').value, 'Новый раздел');
-    const old = [...root.querySelectorAll('.ku-cnav')].find(node => node.textContent.includes('Public Info'));
+    const old = [...root.querySelectorAll('.ku-cnav')].find(node => node.textContent.includes('Публичная информация'));
     old.click();
     assert.equal(root.querySelector('#ku-card-text').value, 'Первый абзац.\n\nТретий абзац.', 'the piece is gone from the old section and the seam is closed');
   } finally { studio?.destroy(); place.remove(); }
@@ -355,5 +358,55 @@ test('names of a card: while the model picks the forms, the card says so (badge,
     root.querySelector('.ku-ctop-tools [aria-label="Свернуть"]').click();
     assert.match(root.querySelector('.ku-pill').textContent, /склонения/, 'the pill of the folded window says it too');
     release();
+  } finally { studio?.destroy(); place.remove(); }
+});
+
+test('a character card can be bound to a clan of the encyclopedia from the card itself, and unbound with a cross', async () => {
+  const place = document.createElement('div');
+  document.body.append(place);
+  const card = { id: 'pc2', folderId: 'f1', name: 'Эйдан', aliases: [], persona: true, avatar: 'a.png', sections: [], records: [], words: [] };
+  const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Персоны', persona: true }], locations: [], items: [], characters: [card] }, personaCards: { enabled: true, au: [], cards: [] } };
+  const encyclopedia = {
+    status: 'ready', load() {}, data: { worlds: [{ id: 'w1', name: 'Тарантрис' }], entries: [{ id: 'e1', worldId: 'w1', type: 'clan', name: 'Правящий род', sections: [] }, { id: 'e2', worldId: 'w1', type: 'city', name: 'Город', sections: [] }], members: [], links: [], edges: [], maps: [] },
+    apply(fn) { this.data = fn(this.data); },
+  };
+  let studio;
+  try {
+    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place, embedCard: true, encyclopedia });
+    studio.showCard('pc2');
+    const root = studio.element.shadowRoot;
+    const pick = root.querySelector('select[aria-label="Привязать персонажа к роду"]');
+    assert.ok(pick, 'the card has a list of clans to bind to');
+    assert.deepEqual([...pick.querySelectorAll('option')].map(option => option.textContent), ['＋ Привязать к роду…', 'Правящий род'], 'only clans, not other cards');
+    pick.value = 'e1';
+    pick.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.deepEqual(encyclopedia.data.members.map(member => [member.clanId, member.cardId]), [['e1', 'pc2']]);
+    assert.match(root.querySelector('.ku-cclans').textContent, /Род: Правящий род/);
+    [...root.querySelectorAll('.ku-cclan button')].find(node => node.textContent === '✕').click();
+    assert.deepEqual(encyclopedia.data.members, []);
+  } finally { studio?.destroy(); place.remove(); }
+});
+
+test('card of the library: a birthday is told in the calendar of the card’s world, with its months, and the calendar goes to the save', async () => {
+  const place = document.createElement('div');
+  document.body.append(place);
+  const card = { id: 'c1', worldId: 'w1', folderId: 'f1', name: 'Эрлин', aliases: [], sections: [{ id: 's1', kind: 'visual', title: 'Внешность', text: 'Высокая.' }], records: [], words: [] };
+  const system = { id: 'yorlug-world', name: 'Йорлуг', weekdays: [{ name: 'a' }, { name: 'b' }], months: [{ name: 'Морвен', of: 'Морвена', days: 33 }, { name: 'Фолиан', of: 'Фолиана', days: 34 }] };
+  const snapshot = { ...sample(), calendarSystems: [system], locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
+  const saved = [];
+  let studio;
+  try {
+    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place, encyclopedia: { status: 'ready', load() {}, data: { worlds: [{ id: 'w1', name: 'Йорлуг', calendarId: 'yorlug-world' }], entries: [], members: [], links: [], edges: [], maps: [] }, apply() {} }, callbacks: { onLibraryUpdateCharacter: payload => { saved.push(payload); return Promise.resolve(); } } });
+    studio.showWindow('cards', 'cards');
+    const root = studio.element.shadowRoot;
+    root.querySelector('.ku-place-open')?.click();
+    const pick = (selector, value) => { const select = root.querySelector(selector); select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); };
+    assert.equal(root.querySelector('.ku-cbirth-cal'), null, 'the calendar is not chosen on the card');
+    assert.match(root.querySelector('.ku-cbirth-month').textContent, /Морвена.*Фолиана/s);
+    pick('.ku-cbirth-month', '2');
+    pick('.ku-cbirth-day', '34');
+    [...root.querySelectorAll('button')].find(button => button.textContent === 'Сохранить').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual([saved.at(-1).changes.birthday, saved.at(-1).changes.birthCalendar], ['02-34', 'yorlug-world']);
   } finally { studio?.destroy(); place.remove(); }
 });

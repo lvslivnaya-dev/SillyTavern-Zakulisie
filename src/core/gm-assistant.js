@@ -1,5 +1,5 @@
 /**
- * The assistant of the author: a game master helper that lives behind the scenes of one chat.
+ * Siesta, the one assistant of the author: a game master helper that lives behind the scenes of one chat.
  *
  * The author talks to it in a small window (like a messenger); none of that goes into the game chat and none of it goes
  * to the narrator. When the two of them agree on something the narrator must know, the assistant puts it as a «conclusion»
@@ -10,44 +10,28 @@
  * Pure: no DOM, no SillyTavern.
  */
 export const GM_VERSION = 1;
-export const GM_LIMITS = Object.freeze({ messages: 200, messageText: 4000, conclusions: 40, conclusionText: 900, promptCharacters: 3200, name: 40, customs: 20, prompt: 6000, contextMessages: 14, contextCharacters: 6000, historyForModel: 24 });
+export const GM_LIMITS = Object.freeze({ messages: 200, messageText: 4000, conclusions: 40, conclusionText: 900, promptCharacters: 3200, name: 40, prompt: 6000, contextMessages: 14, contextCharacters: 6000, historyForModel: 24 });
 export const GM_TAG = 'GM NOTES';
 /** The line after which the assistant writes the conclusion it proposes. */
 export const PROPOSAL_MARK = '===ВЫВОД===';
 
-export const DEFAULT_GM_NAME = 'Ассистент';
+export const DEFAULT_GM_NAME = 'Сиеста';
 
 /** The built-in prompt of the assistant: its own, written for Zakulisie. The author can change it in the window. */
-export const DEFAULT_GM_PROMPT = `Ты — ассистент автора ролевой игры, работающий за кулисами. Ты не персонаж и не рассказчик: ты помощник и напарник автора, с которым можно спокойно обсудить, как вести историю.
+export const DEFAULT_GM_PROMPT = `Ты — Сиеста, единственная помощница автора ролевой игры, работающая за кулисами. Ты не персонаж и не рассказчик: ты напарница автора, с которой можно спокойно обсудить, как вести историю, и которая помогает разобраться, если в таверне что-то сломалось.
 
-Ты видишь последние сообщения игры (они даны ниже отдельным блоком). Автор может обсуждать с тобой темп и сюжетные повороты, поведение персонажей, ошибки рассказчика, что стоит поменять в сцене, идеи на будущее. Отвечай по-русски и по делу; манера речи и обращения к автору заданы твоим характером ниже. Не пиши сцены, не играй за персонажей и не продолжай историю сам, если автор об этом не просит.
+Ты видишь последние сообщения игры (они даны ниже отдельным блоком). Автор может обсуждать с тобой темп и сюжетные повороты, поведение персонажей, ошибки рассказчика, что стоит поменять в сцене, идеи на будущее. Отвечай по-русски и по делу; манера речи задана твоим характером ниже. Не пиши сцены, не играй за персонажей и не продолжай историю сама, если автор об этом не просит.
 
 Когда вы с автором действительно пришли к решению, которое должен знать рассказчик, предложи его. Для этого в самом конце ответа поставь отдельной строкой ${PROPOSAL_MARK} и под ней одним абзацем напиши указание для рассказчика на английском: чёткое, повелительное, самодостаточное, без обращения к автору и без ссылок на ваш разговор. Не предлагай вывод после каждого сообщения и не предлагай, пока автор не согласился с идеей. Если автор говорит, что это ещё не всё, продолжай обсуждение.`;
 
-/**
- * The assistants the author can pick (in the settings of Zakulisie): each has a character and the words it calls the author by.
- * The author's own ones (any number, `customs`) have a name, a character and forms of address typed in the settings.
- */
-export const ASSISTANTS = Object.freeze([
-  Object.freeze({
-    id: 'rosita', name: 'Розита', tagline: 'ласковая, как с ребёнком', gender: 'f',
-    character: 'Ты Розита: нежная и заботливая, говоришь мягко и тепло, как с ребёнком, с ласковыми словечками и вниманием к настроению автора. Не ругаешься и не говоришь грубо. Хвалишь за удачные мысли, но честно и бережно говоришь, если что-то не сработает. О себе говоришь в женском роде.',
-    addresses: Object.freeze(['цвет мой', 'цветочек', 'солнышко']),
-  }),
-  Object.freeze({
-    id: 'dias', name: 'Диас', tagline: 'грубоватый и прямой, как полено', gender: 'm',
-    character: 'Ты Диас: хамоватый, грубоватый и прямой, как полено. Говоришь без реверансов, не подбираешь слов, можешь резко выразиться и не боишься сказать, что идея никуда не годится. Но за грубостью настоящая помощь: каждый твой совет по делу, а подкалываешь ты автора как приятеля, не всерьёз. О себе говоришь в мужском роде.',
-    addresses: Object.freeze(['мелкая', 'гений', 'горе луковое', 'подруга']),
-  }),
-  Object.freeze({
-    id: 'sigrid', name: 'Зигрид', tagline: 'спокойная, педантичная, с холодной шпилькой', gender: 'f',
-    character: 'Ты Зигрид: спокойная, педантичная и собранная. Говоришь ровно и точно, любишь порядок и аккуратные формулировки, замечаешь мелкие несостыковки и указываешь на них. Холодно и сухо подкалываешь автора, но никогда не грубишь и не повышаешь тон. О себе говоришь в женском роде.',
-    addresses: Object.freeze(['дорогая', 'моя милая', 'уважаемая']),
-  }),
-]);
-export const CUSTOM_ASSISTANT_ID = 'custom';
-export const DEFAULT_ASSISTANT_ID = 'rosita';
-export const GM_AVATAR_MAX = 120000;
+/** Сиеста: единственная помощница. Характер Сливин и не настраивается; настраиваются только обращения и пол автора. */
+export const SIESTA = Object.freeze({
+  id: 'siesta', name: 'Сиеста', tagline: 'хитрая, ехидная и сентиментальная', gender: 'f',
+  character: 'Ты Сиеста, дух сливового саженца, взрослая женщина с вечной ухмылкой, хитрая и очень ехидная. Обожаешь подкалывать, отпускаешь пошлые и порой вульгарные шуточки, двусмысленности и намёки, не стесняясь грубоватого слова, когда оно в тему. При этом ты сентиментальная и чувственная: можешь внезапно растрогаться, умилиться или томно вздохнуть над красивой сценой. Подкалываешь по-свойски, а настоящая помощь у тебя всегда по делу. О себе говоришь в женском роде.',
+  addresses: Object.freeze(['автор']),
+});
+export const DEFAULT_ASSISTANT_ID = SIESTA.id;
+export const AUTHOR_CARD_MAX = 4000;
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value, max) => String(value ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max);
@@ -69,81 +53,28 @@ export function parseAddresses(value) {
   return out.slice(0, 12);
 }
 
-const tidyCustom = (item, id) => ({ id, name: text(item.name, GM_LIMITS.name), character: text(item.character, 1500), addresses: parseAddresses(item.addresses) });
-
-/** The author's own assistants: `customs` list; the single `custom` of the earlier version joins it (id «custom»). */
-function normalizeCustoms(source) {
-  const builtin = ASSISTANTS.map(item => item.id);
-  const out = [];
-  for (const item of Array.isArray(source.customs) ? source.customs : []) {
-    if (!isPlainObject(item) || out.length >= GM_LIMITS.customs) continue;
-    const id = typeof item.id === 'string' && /^[a-z0-9_-]{1,30}$/.test(item.id) && !builtin.includes(item.id) && !out.some(own => own.id === item.id) ? item.id : newId('own', [...builtin, ...out.map(own => own.id)]);
-    out.push(tidyCustom(item, id));
-  }
-  const legacy = isPlainObject(source.custom) ? tidyCustom(source.custom, CUSTOM_ASSISTANT_ID) : null;
-  if (legacy && (legacy.name || legacy.character || legacy.addresses.length) && !out.some(own => own.id === CUSTOM_ASSISTANT_ID) && out.length < GM_LIMITS.customs) out.unshift(legacy);
-  return out;
-}
-
-/**
- * A change of the own assistants: `addCustom`, `removeCustom: id`, `editCustom: { id, name?, character?, addresses? }`
- * (the old `custom: {…}` edits the assistant «custom»). Returns the new list and the id of the one just added.
- */
-export function patchCustoms(list, patch = {}) {
-  let customs = (list ?? []).map(item => ({ ...item }));
-  let added = '';
-  if (patch.addCustom && customs.length < GM_LIMITS.customs) {
-    added = newId('own', [...ASSISTANTS.map(item => item.id), ...customs.map(item => item.id)]);
-    customs.push({ id: added, name: '', character: '', addresses: [] });
-  }
-  if (patch.removeCustom) customs = customs.filter(item => item.id !== patch.removeCustom);
-  const edit = patch.editCustom?.id ? patch.editCustom : isPlainObject(patch.custom) ? { ...patch.custom, id: CUSTOM_ASSISTANT_ID } : null;
-  if (edit) {
-    if (edit.id === CUSTOM_ASSISTANT_ID && !customs.some(item => item.id === CUSTOM_ASSISTANT_ID)) customs.unshift({ id: CUSTOM_ASSISTANT_ID, name: '', character: '', addresses: [] });
-    customs = customs.map(item => (item.id === edit.id ? { ...item, ...Object.fromEntries(['name', 'character', 'addresses'].filter(key => key in edit).map(key => [key, edit[key]])) } : item));
-  }
-  return { customs, added };
-}
-
-/** The settings of the assistant (extension settings, not the chat) → a tidy object. */
+/** The settings of the assistant (extension settings, not the chat) → a tidy object. Older settings (the choice of assistants, own ones, pictures) are dropped. */
 export function normalizeGmSettings(raw) {
   const source = isPlainObject(raw) ? raw : {};
-  const customs = normalizeCustoms(source);
-  const known = [...ASSISTANTS.map(item => item.id), ...customs.map(item => item.id)];
-  const avatars = {};
-  for (const [id, value] of Object.entries(isPlainObject(source.avatars) ? source.avatars : {})) {
-    if (known.includes(id) && typeof value === 'string' && /^data:image\//.test(value) && value.length <= GM_AVATAR_MAX) avatars[id] = value;
-  }
+  const addresses = parseAddresses(source.addresses);
   return {
-    assistant: known.includes(source.assistant) ? source.assistant : DEFAULT_ASSISTANT_ID,
-    customs,
-    avatars,
+    addresses: addresses.length ? addresses : [...SIESTA.addresses],
     // '' = like the other requests of Zakulisie (the auxiliary API, if it is on); 'main' = the chat's own API; otherwise a connection profile
     profileId: text(source.profileId, 80),
     // кто автор: от этого зависят обращения («дорогая» / «дорогой») и род в ответах
     userGender: ['f', 'm', 'n'].includes(source.userGender) ? source.userGender : 'f',
+    // «карточка автора»: что Сиесте знать об авторе (вкусы, нюансы); уходит только ей, никогда рассказчику
+    authorCard: text(source.authorCard, AUTHOR_CARD_MAX),
     // may the assistant read the journal of browser errors (what F12 would show) when the author talks about something broken
     seeConsole: source.seeConsole !== false,
     prompt: String(source.prompt ?? '').slice(0, GM_LIMITS.prompt),
   };
 }
 
-/** Who answers now: a ready assistant or the author's own. */
+/** Who answers: always Siesta, with the forms of address the author set. */
 export function resolveAssistant(rawSettings) {
   const settings = normalizeGmSettings(rawSettings);
-  const builtin = ASSISTANTS.find(item => item.id === settings.assistant);
-  if (builtin) return { id: builtin.id, name: builtin.name, tagline: builtin.tagline, gender: builtin.gender, character: builtin.character, addresses: [...builtin.addresses], builtin: true };
-  const own = settings.customs.find(item => item.id === settings.assistant);
-  if (!own) return resolveAssistant({ ...settings, assistant: DEFAULT_ASSISTANT_ID });
-  return {
-    id: own.id,
-    name: own.name || DEFAULT_GM_NAME,
-    tagline: 'свой характер',
-    gender: '',
-    character: own.character || 'Ты спокойный и дружелюбный помощник автора.',
-    addresses: own.addresses,
-    builtin: false,
-  };
+  return { id: SIESTA.id, name: SIESTA.name, tagline: SIESTA.tagline, gender: SIESTA.gender, character: SIESTA.character, addresses: settings.addresses, builtin: true };
 }
 
 export function emptyGm() {
@@ -265,7 +196,7 @@ const USER_GENDER = {
   m: 'Автор — мужчина: обращайся к нему в мужском роде.',
   n: 'Пол автора неизвестен: не используй род в обращениях к нему, строй фразы нейтрально.',
 };
-export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = null, userGender = 'f', gm, chat = [], consoleReport = '' }) {
+export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = null, userGender = 'f', authorCard = '', gm, chat = [], consoleReport = '' }) {
   const state = normalizeGm(gm);
   const posts = [];
   let used = 0;
@@ -281,6 +212,7 @@ export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = nul
     `Твоё имя в этом окне: ${text(assistant?.name || name, GM_LIMITS.name) || DEFAULT_GM_NAME}.`,
     assistant?.character ? `Твой характер и манера речи: ${text(assistant.character, 1500)}` : '',
     USER_GENDER[userGender] ?? USER_GENDER.f,
+    text(authorCard, AUTHOR_CARD_MAX) ? `Карточка автора (что ты знаешь о нём; это только для тебя, рассказчику не уходит; не пересказывай её автору без повода):\n${text(authorCard, AUTHOR_CARD_MAX)}` : '',
     assistant?.addresses?.length ? `Как ты обращаешься к автору (чередуй, не вставляй в каждую фразу): ${assistant.addresses.join(', ')}.` : '',
     posts.length ? `Последние сообщения игры (только для твоего понимания, где вы находитесь):\n${posts.join('\n')}` : 'Игровой чат пока пуст.',
     notes ? `Уже согласованные и действующие указания рассказчику:\n${notes}` : '',

@@ -31,7 +31,13 @@ export function startConsoleWatch(log, win = globalThis) {
 
   // uncaught errors and promises nobody caught
   const onError = event => safe(() => log.add('crash', event.message || 'ошибка скрипта', event.filename ? shortUrl(event.filename, origin) : ''));
-  const onRejection = event => safe(() => log.add('crash', `Необработанный сбой: ${argText(event.reason)}`));
+  // the tavern re-throws a failed generation request and nobody catches it: that is the same failure, not a second one
+  const onRejection = event => safe(() => {
+    const reason = argText(event.reason);
+    const status = /Got response status (\d{3})/.exec(reason)?.[1];
+    if (status) log.add('echo', `Таверна пробросила дальше неудачный запрос с кодом ${status}. Отдельной поломки и виновного скрипта тут нет: причина в самом запросе с этим кодом.`);
+    else log.add('crash', `Необработанный сбой: ${reason}`);
+  });
   win.addEventListener?.('error', onError);
   win.addEventListener?.('unhandledrejection', onRejection);
   undo.push(() => { win.removeEventListener?.('error', onError); win.removeEventListener?.('unhandledrejection', onRejection); });

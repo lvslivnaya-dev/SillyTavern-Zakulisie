@@ -200,3 +200,14 @@ test('кличка из нескольких слов склоняется це�
   // a phrase that was never filled stays a row to fill
   assert.equal(syncNameWords('Луффи', ['Рыжий демон'], []).find(item => item.word === 'Рыжий демон').gen, '');
 });
+
+test('everybody else of the story is spelled briefly: one line a person, group words left out', () => {
+  const others = [
+    { name: 'Какучо', aliases: ['Какучё', 'верхушка', 'Какучо (дом Изаны)', 'Хитто!'] },
+    { name: 'Какучо', aliases: ['Другой'] },
+  ];
+  const block = buildNamesPrompt(emptyNames(), { entities: {} }, { others });
+  assert.match(block, /Others of this story, spelled only like this:\nКакучо \(Какучё, Хитто\)\nRules:/);
+  assert.match(block, /wiki/);
+  assert.equal(buildNamesPrompt({ ...emptyNames(), enabled: false }, { entities: {} }, { others }), '');
+});

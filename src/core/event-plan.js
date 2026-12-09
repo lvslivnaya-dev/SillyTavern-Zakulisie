@@ -20,7 +20,7 @@ export const PLAN_UNITS = Object.freeze({
   month: Object.freeze({ forms: ['месяц', 'месяца', 'месяцев'], short: 'мес.' }),
 });
 export const PLAN_UNIT_IDS = Object.freeze(Object.keys(PLAN_UNITS));
-export const PLAN_LIMITS = Object.freeze({ plans: 20, amount: 99, text: 400 });
+export const PLAN_LIMITS = Object.freeze({ plans: 20, amount: 99, text: Infinity });
 
 const clip = (value, max) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();

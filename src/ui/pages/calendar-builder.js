@@ -21,7 +21,7 @@ export function createCalendarBuilder(ctx, { attempt }) {
   const chatSystem = () => snapshot().calendar?.system ?? null;
   const library = () => snapshot().calendarSystems ?? [];
   const uid = prefix => `${prefix}-${Date.now().toString(36)}-${(counter += 1).toString(36)}`;
-  const summary = system => `${system.months.length} мес., ${yearLength(system)} дн. в году, неделя из ${system.weekdays.length} дн.${system.seasons.length ? `, сезонов: ${system.seasons.length}` : ''}`;
+  const summary = system => `${system.months.length} мес., ${yearLength(system)} дн. в году, неделя из ${system.weekdays.length} дн.${system.seasons.length ? `, сезонов: ${system.seasons.length}` : ''}${system.holidays?.length ? `, праздников: ${system.holidays.length}` : ''}`;
   const copy = value => JSON.parse(JSON.stringify(value));
 
   function blank() {

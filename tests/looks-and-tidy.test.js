@@ -187,3 +187,17 @@ test('moving by hand: into the shade (any thing, until it is named again), back 
   state = applyAnalysisResult(state, { operations: [], world: parseWorld({ items: [{ name: 'чашка', place: 'на подоконнике' }] }), knowledge: null }, meta(70), [], { trackWorld: true }).state;
   assert.equal(state.world.items.find(item => item.id === 'cup').shade, undefined, 'named again: back in use');
 });
+
+test('a new name: the character is known by it, the narrator gets the new and the old; taking it back takes both', () => {
+  let state = analyse(chat(), { features: [{ entityId: suzu.id, text: 'Судзу Хайтани', kind: 'name' }] }, 5);
+  assert.deepEqual(state.entities[suzu.id].aliases, ['Судзу Хайтани']);
+  const block = buildScenePrompt(state, { maxCharacters: 4000 });
+  assert.match(block, /name\[Судзу\]: is now called «Судзу Хайтани» since day 3; before: Судзу/);
+  assert.doesNotMatch(block, /body\[Судзу\]/);
+  const [named] = featuresOf(state, suzu.id);
+  const fixed = applyOperations(state, [createOperation('feature.update', { entityId: suzu.id, featureId: named.id, changes: { text: 'Судзу Хайтани-Сано' } })]);
+  assert.deepEqual(fixed.entities[suzu.id].aliases, ['Судзу Хайтани-Сано']);
+  const gone = applyOperations(fixed, [createOperation('feature.remove', { entityId: suzu.id, featureId: named.id })]);
+  assert.deepEqual(gone.entities[suzu.id].aliases, []);
+  assert.deepEqual(rollbackMessage(state, '5').entities[suzu.id].aliases, []);
+});

@@ -104,6 +104,37 @@ export function dateOfDay(calendar, day) {
   return clockOf(calendar).addDays(calendar.anchor, day - 1);
 }
 
+/** A date and a time drawn for a new story: a day of `year` by the rules of the calendar, any time of the day (by five minutes). */
+export function randomStart(calendar, { year = 1, random = Math.random } = {}) {
+  const clock = clockOf(calendar);
+  const first = `${String(year).padStart(4, '0')}-01-01`;
+  const date = clock.addDays(first, Math.floor(random() * (clock.custom ? clock.yearLength(year) : 365))) || first;
+  const minutes = Math.floor(random() * 288) * 5;
+  return { date, time: `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}` };
+}
+
+/**
+ * A date as a person types it → 'Y-MM-DD' of this calendar, or ''. Understood: «4136-3-15», «15.3.4136», «15/3/4136»
+ * and «15 марта 4136» (a month by its name or by the form after a number).
+ */
+export function parseTypedDate(value, cal = EARTH_CLOCK) {
+  const text = String(value ?? '').trim().toLocaleLowerCase('ru-RU').replace(/\s*(года|год|г\.)$/u, '');
+  let parts = null;
+  let match = /^(\d{1,4})-(\d{1,2})-(\d{1,2})$/.exec(text);
+  if (match) parts = [match[1], match[2], match[3]];
+  match = parts ? null : /^(\d{1,2})[./ ](\d{1,2})[./ ](\d{1,4})$/.exec(text);
+  if (match) parts = [match[3], match[2], match[1]];
+  match = parts ? null : /^(\d{1,2})\s+(.+?),?\s+(\d{1,4})$/u.exec(text);
+  if (match) {
+    const names = cal.custom ? cal.system.months.map(month => [month.name, month.of]) : MONTHS_OF.map((of, index) => [cal.monthNames[index], of]);
+    const index = names.findIndex(forms => forms.some(form => form && form.toLocaleLowerCase('ru-RU') === match[2]));
+    if (index >= 0) parts = [match[3], index + 1, match[1]];
+  }
+  if (!parts) return '';
+  const iso = `${String(parts[0]).padStart(4, '0')}-${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
+  return cal.valid(iso) ? iso : '';
+}
+
 /** The anchor that makes `day` fall on `iso`: «today in the story is 8 April». */
 export function anchorFor(iso, day, cal = EARTH_CLOCK) {
   return cal.valid(iso) ? cal.addDays(cal.format(cal.parse(iso)), -(Math.max(1, day || 1) - 1)) : '';
@@ -147,7 +178,27 @@ export function normalizeEvent(raw, knownIds = null, cal = EARTH_CLOCK) {
   const ahead = Math.round(Number(raw.ahead));
   if (ahead > 0) event.ahead = Math.min(CALENDAR_LIMITS.ahead, ahead);
   if (raw.disabled) event.disabled = true;
+  if (typeof raw.questId === 'string' && raw.questId) event.questId = raw.questId.slice(0, 80);
   return event;
+}
+
+/** The holidays a calendar carries, as events of a chat: from the first year on, every year. */
+export function holidayEvents(system) {
+  const cal = makeClock(system);
+  return (system?.holidays ?? []).map((item, at) => normalizeEvent({
+    ...item, id: `cal-holiday-${system.id}-${at}`, date: `0001-${item.date}`, endDate: item.endDate ? `0001-${item.endDate}` : '', kind: 'holiday', repeat: 'yearly',
+  }, null, cal)).filter(Boolean);
+}
+
+/**
+ * Whether the calendar of the world can be put into this chat by itself. 'same': it is there already; 'apply': nothing would be lost;
+ * 'busy': the chat has a date or events of its own (another calendar would clear them), or its calendar was chosen by hand.
+ * `wanted`: the system of the world, null for the earthly one.
+ */
+export function worldCalendarStep(calendar, wanted, { byHand = false } = {}) {
+  if ((calendar?.system?.id ?? '') === (wanted?.id ?? '')) return 'same';
+  const own = (calendar?.events ?? []).some(event => !String(event.id).startsWith('cal-holiday-'));
+  return byHand || own || calendar?.anchor ? 'busy' : 'apply';
 }
 
 export function normalizeCalendar(raw, knownIds = null) {
@@ -194,11 +245,17 @@ export function eventsOn(calendar, iso) {
  */
 export function questDeadlines(calendar, quests = []) {
   const result = [];
+  // a quest that stands in the calendar as her own event is not repeated by its dates
+  const written = new Set((calendar?.events ?? []).filter(event => !event.disabled && event.questId).map(event => event.questId));
   for (const quest of quests ?? []) {
-    if (!quest?.dueDay || (quest.status !== 'active' && quest.status !== 'paused')) continue;
-    const date = dateOfDay(calendar, Number(quest.dueDay));
+    if (!(quest?.dueDay || quest?.fromDay) || (quest.status !== 'active' && quest.status !== 'paused') || written.has(quest.id)) continue;
+    const from = dateOfDay(calendar, Number(quest.fromDay));
+    const due = dateOfDay(calendar, Number(quest.dueDay));
+    const date = from || due;
     if (!date) continue;
-    result.push({ id: `quest:${quest.id}`, title: `Срок: ${quest.name}`, date, repeat: 'none', kind: 'quest', intensity: 2, must: true, fromQuest: true, questId: quest.id, ...(quest.secret ? { secret: true } : {}) });
+    const span = from && due && quest.dueDay > quest.fromDay ? { endDate: due } : {};
+    const title = span.endDate ? `Квест: ${quest.name}` : due ? `Срок: ${quest.name}` : `Начало квеста: ${quest.name}`;
+    result.push({ id: `quest:${quest.id}`, title, date, ...span, repeat: 'none', kind: 'quest', intensity: 2, must: true, fromQuest: true, questId: quest.id, ...(quest.secret ? { secret: true } : {}) });
   }
   return result;
 }
@@ -223,7 +280,7 @@ export function comingEvents(calendar, today, quests = [], days = 14) {
       if (inDays > 0) {
         if (event.repeat === 'daily' || event.repeat === 'weekly') continue;
         const before = clock.addDays(date, -1);
-        if (!event.fromQuest && occursOn(event, before, clock)) continue; // a span already going on
+        if ((!event.fromQuest || event.endDate) && occursOn(event, before, clock)) continue; // a span already going on
       }
       const key = `${event.id}|${date}`;
       if (seen.has(key)) continue;

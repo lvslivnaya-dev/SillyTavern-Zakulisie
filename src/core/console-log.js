@@ -54,7 +54,7 @@ export function createConsoleLog({ limit = CONSOLE_LIMITS.entries, now = () => D
   };
 }
 
-const KIND = Object.freeze({ error: 'ошибка', warn: 'предупреждение', request: 'запрос', event: 'событие', toast: 'сообщение таверны', crash: 'сбой скрипта' });
+const KIND = Object.freeze({ error: 'ошибка', warn: 'предупреждение', request: 'запрос', event: 'событие', toast: 'сообщение таверны', crash: 'сбой скрипта', echo: 'эхо ошибки запроса' });
 
 /** Автор говорит о поломке? Только тогда журнал прикладывается к вопросу: он стоит токенов и нужен не всегда. */
 export function looksLikeProblem(text) {

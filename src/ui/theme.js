@@ -18,9 +18,9 @@ export const THEME_TOKENS = [
   '--k-muted:color-mix(in srgb,var(--SmartThemeBodyColor) 64%,transparent)',
   '--k-faint:color-mix(in srgb,var(--SmartThemeBodyColor) 40%,transparent)',
   // Surfaces: the theme's panel tint, lifted slightly towards the text colour.
-  '--k-bg:color-mix(in srgb,var(--SmartThemeBlurTintColor) 94%,var(--SmartThemeBodyColor) 6%)',
-  '--k-panel:color-mix(in srgb,var(--SmartThemeBlurTintColor) 88%,var(--SmartThemeBodyColor) 12%)',
-  '--k-inset:color-mix(in srgb,var(--SmartThemeChatTintColor) 55%,var(--SmartThemeBlurTintColor))',
+  '--k-bg:color-mix(in srgb,var(--ku-window-tint,var(--SmartThemeBlurTintColor)) 94%,var(--SmartThemeBodyColor) 6%)',
+  '--k-panel:color-mix(in srgb,var(--ku-window-tint,var(--SmartThemeBlurTintColor)) 88%,var(--SmartThemeBodyColor) 12%)',
+  '--k-inset:color-mix(in srgb,var(--SmartThemeChatTintColor) 55%,var(--ku-window-tint,var(--SmartThemeBlurTintColor)))',
   '--k-line:color-mix(in srgb,var(--SmartThemeBodyColor) 18%,transparent)',
   '--k-track:color-mix(in srgb,var(--SmartThemeBodyColor) 22%,transparent)',
   '--k-accent:var(--SmartThemeQuoteColor)',

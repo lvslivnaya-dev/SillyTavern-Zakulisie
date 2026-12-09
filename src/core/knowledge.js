@@ -3,15 +3,15 @@
  *
  * state.knowledge = {
  *   events:        [{ id, text, witnessIds[], location?, secret?, disabled?, createdAt?, lore?, own?, detail? }]
- *                  (lore: { book, uid } of a lorebook secret, detail: its text — see lore-secrets.js;
+ *                  (lore: { book, uid } — an old secret taken from a lorebook, detail: its text — see secret-text.js;
  *                   own: a secret the user made by hand, with its own detail; witnessIds = who knows it;
  *                   condition: in words, when the secret comes out — the analyzer judges by meaning whether it was met;
- *                   personaRecord: id of the record of a persona's card this secret was made from, kept in step with it)
+ *                   personaRecord: id of the record of a persona's card this secret was made from, kept in step with it;
+ *                   bond: { ids[], intensity 1..5 } — a milestone of these people's relationship (what were «воспоминания»):
+ *                   it goes to the narrator next to their line as the reason for the numbers)
  *   learned:       [{ id, eventId, entityId, source: 'told'|'rumor', fromId?, disabled? }]
  *   acquaintances: { 'a|b': 'known' | 'seen' | 'strangers' }   (sorted pair key; absent = default)
- *   scene:         { presentIds[], location, locationId?, lore? }   (locationId: a card in state.world.locations;
- *                  lore: titles of lorebook entries the chronicler picked for the next reply — [] = none needed,
- *                  absent = it has not been asked, so nothing is held back)
+ *   scene:         { presentIds[], location, locationId? }   (locationId: a card in state.world.locations)
  *   deaths:        { entityId: { note } }   (dead: off stage, their own lines frozen; note = how and when)
  * }
  *
@@ -24,7 +24,7 @@
  * dropped from lists. Callers (the analyzer, the UI) validate before writing.
  */
 
-import { cleanSecretText } from './lore-secrets.js';
+import { cleanSecretText } from './secret-text.js';
 
 export const KNOWLEDGE_OPERATION_TYPES = Object.freeze([
   'event.add', 'event.update', 'event.remove',
@@ -54,7 +54,7 @@ function cleanText(value, max) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-/** { book, uid } of a lorebook secret, or null. */
+/** { book, uid } of an old secret that came from a lorebook, or null. */
 function loreRef(value) {
   if (!value || typeof value !== 'object') return null;
   const book = String(value.book ?? '').trim().slice(0, KNOWLEDGE_LIMITS.book);
@@ -62,15 +62,18 @@ function loreRef(value) {
   return book && uid ? { book, uid } : null;
 }
 
-/** Titles of lorebook entries: trimmed, unique, at most a dozen; anything but a list is «not asked» (undefined). */
-export function loreTitles(value) {
-  if (!Array.isArray(value)) return undefined;
-  return [...new Set(value.map(title => cleanText(title, 120)).filter(Boolean))].slice(0, 12);
-}
-
 function knownIds(next, ids) {
   if (!Array.isArray(ids)) return [];
   return [...new Set(ids.map(String))].filter(id => next.entities[id]).sort();
+}
+
+/** { ids, intensity } of a relationship milestone, or null. */
+export function cleanBond(next, value) {
+  if (!value || typeof value !== 'object') return null;
+  const ids = knownIds(next, value.ids);
+  if (!ids.length) return null;
+  const intensity = Math.max(1, Math.min(5, Math.round(Number(value.intensity) || 3)));
+  return { ids, intensity };
 }
 
 function knowledgeOf(next) {
@@ -101,15 +104,20 @@ export function applyKnowledgeMutation(next, operation) {
       if (!text) throw new TypeError('event needs text');
       if (knowledge.events.some(event => event.id === id)) break;
       const lore = loreRef(item.lore);
-      // One event per lorebook entry: a second import of it is a no-op.
+      // One event per old lorebook entry: a second import of it is a no-op.
       if (lore && knowledge.events.some(event => event.lore?.book === lore.book && event.lore?.uid === lore.uid)) break;
       if (knowledge.events.length >= KNOWLEDGE_LIMITS.events) throw new RangeError('Event limit reached');
       const event = { id, text, witnessIds: knownIds(next, item.witnessIds) };
       const location = cleanText(item.location, KNOWLEDGE_LIMITS.location);
       if (location) event.location = location;
+      // when it happened in the story («вт 8 апр, 14:20»), from the clock of the scene
+      const when = cleanText(item.when, KNOWLEDGE_LIMITS.location);
+      if (when) event.when = when;
       if (item.secret) event.secret = true;
       if (item.createdAt) event.createdAt = String(item.createdAt);
       if (lore) event.lore = lore;
+      const bond = cleanBond(next, item.bond);
+      if (bond) event.bond = bond;
       if (item.own && !lore) { event.own = true; event.secret = true; }
       if (event.lore || event.own) {
         const detail = cleanSecretText(item.detail);
@@ -144,8 +152,16 @@ export function applyKnowledgeMutation(next, operation) {
         const location = cleanText(changes.location, KNOWLEDGE_LIMITS.location);
         if (location) event.location = location; else delete event.location;
       }
+      if (changes.when != null) {
+        const when = cleanText(changes.when, KNOWLEDGE_LIMITS.location);
+        if (when) event.when = when; else delete event.when;
+      }
       if (changes.secret != null) {
         if (changes.secret) event.secret = true; else delete event.secret;
+      }
+      if (changes.bond !== undefined) {
+        const bond = cleanBond(next, changes.bond);
+        if (bond) event.bond = bond; else delete event.bond;
       }
       // A secret made by hand: an ordinary event becomes one (with a text for those who know) or stops being one.
       if (changes.own != null && !event.lore) {
@@ -233,8 +249,7 @@ export function applyKnowledgeMutation(next, operation) {
         const place = places.find(candidate => candidate.id === locationId);
         if (!place || place.name.toLocaleLowerCase('ru-RU') !== location.toLocaleLowerCase('ru-RU')) locationId = '';
       }
-      const lore = Object.hasOwn(payload, 'lore') ? loreTitles(payload.lore) : previous.lore;
-      knowledge.scene = { presentIds, location, ...(locationId ? { locationId } : {}), ...(Array.isArray(lore) ? { lore } : {}) };
+      knowledge.scene = { presentIds, location, ...(locationId ? { locationId } : {}) };
       break;
     }
     default:
@@ -247,7 +262,13 @@ export function applyKnowledgeMutation(next, operation) {
 export function forgetEntity(next, entityId) {
   if (!next.knowledge) return;
   const knowledge = knowledgeOf(next);
-  for (const event of knowledge.events) event.witnessIds = event.witnessIds.filter(id => id !== entityId);
+  for (const event of knowledge.events) {
+    event.witnessIds = event.witnessIds.filter(id => id !== entityId);
+    if (event.bond) {
+      event.bond.ids = event.bond.ids.filter(id => id !== entityId);
+      if (!event.bond.ids.length) delete event.bond;
+    }
+  }
   knowledge.learned = knowledge.learned
     .filter(entry => entry.entityId !== entityId)
     .map(entry => (entry.fromId === entityId ? (({ fromId, ...rest }) => rest)(entry) : entry));
@@ -263,7 +284,10 @@ export function mergeKnowledgeEntity(next, fromId, intoId) {
   if (!next.knowledge) return;
   const knowledge = knowledgeOf(next);
   const swap = id => (id === fromId ? intoId : id);
-  for (const event of knowledge.events) event.witnessIds = [...new Set(event.witnessIds.map(swap))];
+  for (const event of knowledge.events) {
+    event.witnessIds = [...new Set(event.witnessIds.map(swap))];
+    if (event.bond) event.bond.ids = [...new Set(event.bond.ids.map(swap))].sort();
+  }
   const seen = new Set();
   knowledge.learned = knowledge.learned
     .map(entry => {
@@ -306,6 +330,7 @@ export function validateKnowledge(knowledge, entityIds) {
       if (typeof event.text !== 'string' || !event.text.trim()) errors.push(`knowledge event ${event.id} needs text`);
       if (!Array.isArray(event.witnessIds) || event.witnessIds.some(id => !known(id))) errors.push(`knowledge event ${event.id} has unknown witnesses`);
       if (event.lore != null && !loreRef(event.lore)) errors.push(`knowledge event ${event.id} has a broken lorebook link`);
+      if (event.bond != null && (!Array.isArray(event.bond.ids) || !event.bond.ids.length || event.bond.ids.some(id => !known(id)))) errors.push(`knowledge event ${event.id} has a broken relationship mark`);
     }
     if (!Array.isArray(knowledge.learned)) errors.push('knowledge.learned must be an array');
     else for (const entry of knowledge.learned) {
@@ -399,6 +424,24 @@ export function acquaintanceOf(state, firstId, secondId) {
 /** { note } when the character is dead, else null. */
 export function deathOf(state, entityId) {
   return state?.knowledge?.deaths?.[entityId] ?? null;
+}
+
+/**
+ * Events in the archive: an old ordinary happening that every living hero (the persona aside) already knows, so it has nothing left
+ * to tell the model: «who does not know» is empty. Secrets, secrets with a text, milestones and switched-off events never go there,
+ * nor the newest `keepNewest` (the scene they belong to may still go on). Nothing is changed: the list only folds them away.
+ */
+export function archivedEventIds(state, { keepNewest = 40 } = {}) {
+  const events = state.knowledge?.events ?? [];
+  const personaId = state.ui?.personaId || '';
+  const living = Object.keys(state.entities ?? {}).filter(id => id !== personaId && !isDead(state, id));
+  const archived = new Set();
+  if (!living.length) return archived;
+  events.slice(0, Math.max(0, events.length - keepNewest)).forEach(event => {
+    if (event.disabled || event.secret || event.lore || event.own || event.bond) return;
+    if (living.every(id => howKnows(state, id, event))) archived.add(event.id);
+  });
+  return archived;
 }
 
 export function isDead(state, entityId) {

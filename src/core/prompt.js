@@ -1,6 +1,7 @@
 import { isDead } from './knowledge.js';
 import { collectRecords } from './records.js';
 import { relativeScores } from './semantic.js';
+import { groupMilestones, milestoneRecord, pairMilestones } from './milestones.js';
 
 /** The newest `limit` records of a line plus every pinned one (in list order); null limit = the kind is off. */
 function compactItems(items, limit, similarity = null) {
@@ -98,7 +99,8 @@ export function selectRuntimePrompt(state, options = {}) {
     if (relation.stage) fields.push(`stage=${relation.stage}`);
     // What the one who feels it remembers (or the people who know it) matters only when one of them is in the scene.
     const heard = item => inScene(sceneSet, item, [relation.from, relation.to], personaId);
-    const memories = compactItems((relation.memories ?? []).filter(heard), memoryLimit, similarity);
+    // Memories are the milestones of this pair among the events (core/milestones.js).
+    const memories = compactItems(pairMilestones(state, relation.from, relation.to).map(event => milestoneRecord(state, event)).filter(heard), memoryLimit, similarity);
     const tensions = compactItems((relation.tensions ?? []).filter(heard), tensionLimit, similarity);
     if (memories) fields.push(`mem=${memories}`);
     if (tensions) fields.push(`ten=${tensions}`);
@@ -111,6 +113,12 @@ export function selectRuntimePrompt(state, options = {}) {
 
   // Shared records and secret pair records, ranked by intensity and freshness.
   let candidates = [];
+  if (includeKind.memories) {
+    for (const item of groupMilestones(state).map(event => milestoneRecord(state, event)).filter(item => inScene(sceneSet, item, [], personaId))) {
+      const participants = item.participantIds.map(id => state.entities[id]?.name || id).join(',') || 'all';
+      candidates.push({ item, line: `shared-memories[${participants}]=${clip(item.text)}${describeKnownBy(state, item)}` });
+    }
+  }
   for (const kind of ['memories', 'tensions']) {
     if (!includeKind[kind]) continue;
     for (const item of collectRecords(state, kind).filter(item => !item.relationshipId && !item.disabled && inScene(sceneSet, item, [], personaId))) {

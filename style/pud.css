@@ -14,9 +14,11 @@
 /* ───────── токены ───────── */
 body.pud-on {
   --pud-bg: #fbeef3;
-  --pud-glass: rgba(255, 249, 251, 0.7);
-  --pud-glass-hi: rgba(255, 251, 253, 0.9);
-  --pud-glass-lo: rgba(255, 250, 252, 0.45);
+  /* окна (Закулисье, справочник, настройки): цвет плотный, 80%, остальное прозрачность; верхняя панель и фон мягче */
+  --ku-window-tint: rgb(var(--pud-glass-rgb) / 0.8);
+  --pud-glass: rgba(255, 249, 251, 0.46);
+  --pud-glass-hi: rgba(255, 251, 253, 0.78);
+  --pud-glass-lo: rgba(255, 250, 252, 0.28);
   --pud-rim: rgba(255, 255, 255, 0.85);
   --pud-line: #f0cbd8;
   --pud-line2: #f7e1e9;
@@ -65,7 +67,7 @@ body.pud-on {
   --pud-puff: 0 3px 0 var(--pud-puffline), 0 6px 12px -6px rgb(var(--pud-shade-rgb) / 0.45);
   --pud-puff-hover: 0 4px 0 var(--pud-puffline), 0 10px 16px -8px rgb(var(--pud-shade-rgb) / 0.5);
   /* Дешевле для видеокарты: чат под верхней и нижней панелями меняется на каждый токен, и размытие пересчитывается каждый раз. Радиус меньше, saturate убран: он добавляет второй проход. */
-  --pud-blur: blur(9px);
+  --pud-blur: blur(5px);
   --pud-radius: 22px;
 
   --pud-f-head: 'PudHead', Georgia, serif;
@@ -139,12 +141,12 @@ body.pud-on #bg1::after {
   /* спокойно: плотная вуаль и редкие бледные лапки, чтобы фон не рябил */
   background:
     var(--pud-paw-faint) 0 0 / 96px 96px repeat,
-    linear-gradient(160deg, rgb(var(--pud-glass-rgb) / 0.8), rgb(var(--pud-glass-rgb) / 0.76));
+    linear-gradient(160deg, rgb(var(--pud-glass-rgb) / 0.3), rgb(var(--pud-glass-rgb) / 0.26));
 }
 
 /* лапки на фоне выключены: остаётся только вуаль */
 body.pud-on.pud-nopaw-bg #bg1::after {
-  background: linear-gradient(160deg, rgb(var(--pud-glass-rgb) / 0.8), rgb(var(--pud-glass-rgb) / 0.76));
+  background: linear-gradient(160deg, rgb(var(--pud-glass-rgb) / 0.3), rgb(var(--pud-glass-rgb) / 0.26));
 }
 
 body.pud-on::selection,
@@ -187,6 +189,13 @@ body.pud-on #top-bar {
   border-top: none;
   border-radius: 0 0 26px 26px;
   box-shadow: var(--pud-shadow), inset 0 -1px 0 rgb(var(--pud-card-rgb) / 0.9);
+}
+
+/* панель внизу или сбоку: скругление с той стороны, где чат */
+@media (min-width: 1001px) {
+  body.pud-on.ku-bar-bottom #top-bar { border: 1px solid var(--pud-rim); border-bottom: none; border-radius: 26px 26px 0 0; }
+  body.pud-on.ku-bar-left #top-bar { border: 1px solid var(--pud-rim); border-left: none; border-radius: 0 26px 26px 0; }
+  body.pud-on.ku-bar-right #top-bar { border: 1px solid var(--pud-rim); border-right: none; border-radius: 26px 0 0 26px; }
 }
 
 /* пуговка: кнопки верхней панели (и чужие, если они тоже .drawer-icon) */
@@ -238,16 +247,6 @@ body.pud-on .popup {
   border: 1px solid var(--pud-rim);
   border-radius: 26px;
   box-shadow: var(--pud-shadow);
-}
-body.pud-on .popup::before {
-  content: "";
-  position: absolute;
-  top: -17px;
-  left: 30px;
-  width: 62px;
-  height: 18px;
-  background: var(--pud-ears) center / contain no-repeat;
-  pointer-events: none;
 }
 body.pud-on dialog::backdrop,
 body.pud-on .popup::backdrop {
@@ -821,11 +820,9 @@ body.pud-on :focus-visible {
 }
 
 /* ═════════ окна Пудреницы (этап 3) ═════════ */
+/* слой без своей коробки: окна в нём стоят по общему счётчику вместе с окном Закулисья (в слое с z-index они были бы всегда ниже него) */
 body.pud-on #pud-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 2999;
-  pointer-events: none;
+  display: contents;
 }
 body.pud-on .pud-win {
   position: fixed;
@@ -834,11 +831,10 @@ body.pud-on .pud-win {
   min-width: 360px;
   min-height: 240px;
   pointer-events: auto;
-  resize: both;
   overflow: hidden;
   color: var(--pud-ink);
   font-family: var(--pud-f-ui);
-  background: rgb(var(--pud-glass-rgb) / 0.82);
+  background: var(--ku-window-tint);
   backdrop-filter: var(--pud-blur);
   -webkit-backdrop-filter: var(--pud-blur);
   border: 1px solid var(--pud-rim);
@@ -859,7 +855,6 @@ body.pud-on .pud-win-head {
   cursor: grab;
   user-select: none;
   border-bottom: 1px solid var(--pud-line2);
-  background: var(--pud-ears) 22px 0 / 56px 15px no-repeat;
 }
 body.pud-on .pud-win.pud-dragging .pud-win-head {
   cursor: grabbing;
@@ -889,6 +884,7 @@ body.pud-on .pud-win-actions {
   align-items: center;
 }
 /* «свернуть» — белый кружок, «закрыть» — розовая ягодка: одинаково во всех окнах */
+body.pud-on .pud-win-pop,
 body.pud-on .pud-win-min,
 body.pud-on .pud-win-close {
   width: 28px;
@@ -900,6 +896,7 @@ body.pud-on .pud-win-close {
   cursor: pointer;
   transition: box-shadow 0.2s ease;
 }
+body.pud-on .pud-win-pop,
 body.pud-on .pud-win-min {
   border: 1px solid var(--pud-line);
   background: var(--pud-card);
@@ -910,10 +907,16 @@ body.pud-on .pud-win-close {
   color: var(--pud-on-accent);
   background: radial-gradient(circle at 35% 30%, var(--pud-rose), var(--pud-rose2));
 }
+body.pud-on .pud-win-pop.on {
+  border-color: var(--pud-rose);
+  color: var(--pud-rose2);
+}
+body.pud-on .pud-win-pop:hover,
 body.pud-on .pud-win-min:hover,
 body.pud-on .pud-win-close:hover {
   box-shadow: 0 0 0 4px rgb(var(--pud-rose3-rgb) / 0.8);
 }
+body.pud-on .pud-win-pop .pud-i,
 body.pud-on .pud-win-min .pud-i,
 body.pud-on .pud-win-close .pud-i {
   width: 13px;
@@ -929,6 +932,7 @@ body.pud-on .pud-win-body {
 /* док свёрнутых окон */
 body.pud-on #pud-dock {
   position: fixed;
+  z-index: 3950;
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
@@ -1304,8 +1308,7 @@ body.pud-on .pud-hub .pud-links a .pud-i {
   height: 17px;
   color: var(--pud-rose);
 }
-body.pud-on .pud-hub .pud-sleepcat,
-body.pud-on .pud-hub .pud-eq-spot {
+body.pud-on .pud-hub .pud-sleepcat {
   width: 100%;
   max-width: 110px;
   aspect-ratio: 100 / 52;
@@ -1492,7 +1495,7 @@ body.pud-on optgroup {
     padding: 6px;
     border: 1px solid var(--pud-rim);
     border-radius: 16px;
-    background: rgb(var(--pud-glass-rgb) / 0.78);
+    background: rgb(var(--pud-glass-rgb) / 0.7);
     backdrop-filter: var(--pud-blur);
     box-shadow: var(--pud-shadow);
   }
@@ -1516,9 +1519,13 @@ body.pud-on optgroup {
     color: var(--pud-rose2);
   }
 }
+/* у «С кем» в женском календаре своя стрелка темы: стрелка таверны фоном была бы второй */
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-cycle-intimacy select.ku-dir-select {
+  background-image: none;
+}
 /* select2 (списки с поиском) */
 body.pud-on .select2-dropdown {
-  background: rgb(var(--pud-glass-rgb) / 0.82);
+  background: rgb(var(--pud-glass-rgb) / 0.74);
   backdrop-filter: var(--pud-blur);
   border-radius: 16px;
   box-shadow: var(--pud-shadow);
@@ -1604,6 +1611,48 @@ body.pud-on .pud-chip-edit:hover {
 body.pud-on .pud-chip-edit .pud-i {
   width: 15px;
   height: 15px;
+}
+
+/* регексы на той же полоске: после надписи, прямоугольные, с пунктирной рамкой и значком .* */
+body.pud-on .pud-chip-sep {
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--pud-line);
+  color: var(--pud-tech);
+  font-family: var(--pud-f-ui);
+  font-size: 0.74em;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+body.pud-on .pud-chip.pud-chip-rx {
+  border-radius: 8px;
+  border-style: dashed;
+}
+body.pud-on .pud-chip.pud-chip-rx.on {
+  border-color: var(--pud-mint);
+}
+body.pud-on .pud-chip.blocked {
+  opacity: 0.55;
+}
+body.pud-on .pud-chip-mark {
+  flex: none;
+  font-family: monospace;
+  font-weight: 700;
+  color: var(--pud-tech);
+}
+body.pud-on .pud-chip.on .pud-chip-mark {
+  color: var(--pud-mint);
+}
+body.pud-on .pud-hub .pud-rx-group {
+  margin: 10px 0 6px;
+  color: var(--pud-tech);
+}
+body.pud-on .pud-hub .pud-tg.pud-tg-rx {
+  border-radius: 8px;
+  border-style: dashed;
 }
 
 /* вкладка «Кнопки пресета» */
@@ -1811,8 +1860,7 @@ body.pud-on #pud-home .pud-temp {
   border: 1px dashed var(--pud-line);
   color: var(--pud-rose2);
 }
-body.pud-on #pud-home .pud-sleepcat,
-body.pud-on #pud-home .pud-eq-spot {
+body.pud-on #pud-home .pud-sleepcat {
   width: 110px;
   aspect-ratio: 100 / 52;
   margin: auto auto 0;
@@ -2126,8 +2174,7 @@ body.pud-on #pud-close-chat .drawer-icon .pud-i {
   }
   body.pud-on #pud-home .pud-shelf h4,
   body.pud-on #pud-home .pud-shelf-sub,
-  body.pud-on #pud-home .pud-sleepcat,
-  body.pud-on #pud-home .pud-eq-spot {
+  body.pud-on #pud-home .pud-sleepcat {
     display: none;
   }
   body.pud-on #pud-home .pud-shelf-main,
@@ -4927,7 +4974,7 @@ body.pud-on .pud-hider-mode label:has(input:checked) {
 
 /* ═════════ котик гуляет по полю ввода, пока идёт стрим ═════════ */
 /* плашка «На сцене» из Кулис поднята: под ней тропинка для котика */
-body.pud-on #ku-scene-chips {
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) {
   margin-bottom: 48px;
 }
 body.pud-on #pud-walkcat {
@@ -5150,43 +5197,6 @@ body.pud-on .pud-clore-x {
   cursor: pointer;
 }
 
-/* ═════════ быстрая смена персоны у поля ввода ═════════ */
-body.pud-on #leftSendForm > #pud-persona-quick {
-  order: 3;
-  padding: 0;
-  overflow: hidden;
-  background: var(--pud-rose3);
-  box-shadow: 0 0 0 2px var(--pud-card), 0 0 0 3.5px var(--pud-rose), 0 5px 10px -6px rgb(var(--pud-shade-rgb) / 0.6);
-}
-body.pud-on #leftSendForm > #pud-persona-quick.on {
-  box-shadow: 0 0 0 2px var(--pud-card), 0 0 0 3.5px var(--pud-rose2), 0 0 0 7px rgb(var(--pud-rose3-rgb) / 0.8);
-}
-body.pud-on #pud-persona-quick img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 20%;
-  border-radius: 50%;
-}
-body.pud-on #pud-persona-pop {
-  position: fixed;
-  z-index: 3100;
-  width: min(420px, calc(100vw - 16px));
-  max-height: min(440px, 60vh);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--pud-rim);
-  border-radius: 22px;
-  background: var(--pud-glass-hi);
-  backdrop-filter: var(--pud-blur);
-  -webkit-backdrop-filter: var(--pud-blur);
-  box-shadow: var(--pud-shadow);
-}
-body.pud-on #pud-persona-pop[hidden] {
-  display: none;
-}
 body.pud-on .pud-pq-head {
   display: flex;
   align-items: center;
@@ -5667,38 +5677,21 @@ body.pud-on .pud-msgr-msg.typing small { margin: 2px 6px 0; color: var(--pud-tec
 
 body.pud-on .pud-msgr-retry { align-self: center; border: 1px solid var(--pud-line); border-radius: 14px; background: var(--pud-card); color: var(--pud-rose2); cursor: pointer; font: inherit; font-size: 0.85em; padding: 4px 12px; }
 
-/* всплывающие уведомления («подключение успешно» и подобные): в правом углу, под верхней панелью, а не по центру */
-body.pud-on #toast-container.toast-top-center,
-body.pud-on #toast-container.toast-bottom-center { left: auto; right: 12px; width: auto; }
-body.pud-on #toast-container.toast-top-center { top: calc(var(--topBarBlockSize, 0px) + 10px); }
-body.pud-on #toast-container.toast-top-center > div,
-body.pud-on #toast-container.toast-bottom-center > div { margin-left: auto; margin-right: 0; }
-
-/* эквалайзер закулисья: цвета из палитры, столбики тихо «дышат» */
-body.pud-on .pud-eq { display: block; width: 100%; height: 100%; overflow: visible; }
-body.pud-on .pud-eq-bar { transform-box: fill-box; transform-origin: 50% 100%; }
-body.pud-on .pud-eq-a { fill: var(--pud-rose); }
-body.pud-on .pud-eq-b { fill: var(--pud-rose2); }
-body.pud-on .pud-eq-c { fill: var(--pud-lilac); }
-body.pud-on .pud-eq-line { fill: var(--pud-line); }
-@media (prefers-reduced-motion: no-preference) {
-  body.pud-on .pud-eq-bar { animation: pud-eq 1.5s ease-in-out infinite alternate; }
-  body.pud-on .pud-eq-n2 { animation-duration: 1.1s; animation-delay: -0.4s; }
-  body.pud-on .pud-eq-n3 { animation-duration: 1.8s; animation-delay: -0.9s; }
-  body.pud-on .pud-eq-n4 { animation-duration: 1.3s; animation-delay: -0.2s; }
-  body.pud-on .pud-eq-n5 { animation-duration: 1.7s; animation-delay: -1.1s; }
-  body.pud-on .pud-eq-n6 { animation-duration: 1.2s; animation-delay: -0.6s; }
-  body.pud-on .pud-eq-n7 { animation-duration: 1.9s; animation-delay: -0.3s; }
-  body.pud-on .pud-eq-n8 { animation-duration: 1.4s; animation-delay: -1.3s; }
-  body.pud-on .pud-eq-n9 { animation-duration: 1.6s; animation-delay: -0.7s; }
-  body.pud-on .pud-eq-n10 { animation-duration: 1.15s; animation-delay: -0.5s; }
-  body.pud-on .pud-eq-n11 { animation-duration: 1.75s; animation-delay: -1s; }
+/* всплывающие уведомления («пресет обновлён», «подключение успешно» и подобные): всегда внизу справа, что бы ни стояло в настройках таверны */
+body.pud-on #toast-container[class] { top: auto; left: auto; right: calc(var(--ku-bar-right, 0px) + var(--ku-rail-right, 0px) + 12px); bottom: calc(var(--ku-bar-bottom, 0px) + 12px); width: auto; transform: none; }
+body.pud-on #toast-container[class] > div { margin-left: auto; margin-right: 0; }
+/* на телефоне над строкой ввода, чтобы не закрывать кнопку отправки */
+@media (max-width: 760px) {
+  body.pud-on #toast-container[class] { bottom: calc(var(--bottomFormBlockSize, 60px) + 12px); }
 }
-@keyframes pud-eq { from { transform: scaleY(0.38); } to { transform: scaleY(1); } }
 
 /* вкладка «Иконки» */
 body.pud-on .pud-icohead { margin: 14px 0 4px; font-size: 0.95em; color: var(--pud-rose2); }
-body.pud-on .pud-icogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+body.pud-on .pud-icogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+body.pud-on .pud-iconame { font-size: 1.05em; text-align: center; }
+body.pud-on .pud-icowhere { font-size: 0.92em; line-height: 1.35; text-align: center; opacity: 0.85; flex: 1; }
+body.pud-on .pud-icoprev i { font-size: 22px; }
+body.pud-on .pud-icoemoji { font-size: 24px; line-height: 1; }
 body.pud-on .pud-icotile {
   display: flex;
   flex-direction: column;
@@ -5762,38 +5755,52 @@ body.pud-on .ku-setup-banner .ku-sb-step svg { color: var(--pud-rose2); }
 
 /* ═════════ Слива выглядывает из-за строки ввода ═════════ */
 body.pud-on #pud-peek {
+  /* Сиеста стоит на верхнем краю строки ввода; ширину, высоту и место по горизонтали задаёт скрипт (кадры, ходьба) */
   --peek-k: 1;
-  position: absolute;
-  bottom: calc(100% - var(--peek-over, 0px) * var(--peek-k));
-  width: calc(var(--peek-w, 150px) * var(--peek-k));
-  height: calc(var(--peek-h, 140px) * var(--peek-k));
+  position: fixed;
+  bottom: 60px;
+  left: 0;
+  width: 120px;
+  height: 140px;
   pointer-events: none;
-  z-index: 4;
+  z-index: 30;
 }
-body.pud-on #pud-peek[data-side='left'] { left: 118px; }
-body.pud-on #pud-peek[data-side='center'] { left: calc(50% - var(--peek-w, 150px) * var(--peek-k) / 2); }
-body.pud-on #pud-peek[data-side='right'] { right: 40px; }
+body.pud-on #pud-peek[hidden] { display: none; }
 body.pud-on .pud-peek-clip {
   position: absolute;
   inset: 0;
-  overflow: hidden;
   pointer-events: auto;
   cursor: pointer;
 }
+/* Сиеста дышит: еле заметно приподнимается от пола и опускается; на ходу не дышит (там свои кадры) */
+body.pud-on .pud-peek-clip {
+  transform-origin: 50% 100%;
+  animation: pud-siesta-breathe 3.8s ease-in-out infinite;
+}
+body.pud-on #pud-peek.walking .pud-peek-clip { animation: none; }
+@keyframes pud-siesta-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  45% { transform: scale(0.996, 1.014); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.pud-on .pud-peek-clip { animation: none; }
+}
+/* прошлый кадр поверх нового: тает, кадры перетекают, а не щёлкают */
+body.pud-on .pud-peek-ghost {
+  background-repeat: no-repeat;
+  pointer-events: none;
+  opacity: 0;
+}
 body.pud-on .pud-peek-img {
   display: block;
-  width: 100%;
-  height: 100%;
-  transform: translateY(104%);
-  transition: transform 0.8s cubic-bezier(0.3, 1.3, 0.5, 1);
+  background-repeat: no-repeat;
   user-select: none;
   -webkit-user-drag: none;
 }
-body.pud-on #pud-peek.on .pud-peek-img { transform: translateY(0); }
 body.pud-on .pud-peek-bubble {
   position: absolute;
   left: calc(100% + 12px);
-  bottom: calc(var(--peek-h, 140px) * var(--peek-k) * 0.32);
+  bottom: calc(var(--peek-h, 140px) * var(--peek-k) * 0.5);
   display: block;
   box-sizing: border-box;
   width: max-content;
@@ -5863,8 +5870,6 @@ body.pud-on .pud-peek-menu button {
 }
 body.pud-on .pud-peek-menu button:hover { background: var(--pud-rose3); }
 @media (prefers-reduced-motion: reduce) {
-  body.pud-on .pud-peek-img { transition: opacity 0.3s ease; transform: none; opacity: 0; }
-  body.pud-on #pud-peek.on .pud-peek-img { opacity: 1; }
   body.pud-on .pud-peek-bubble { transform: none; transition: opacity 0.3s ease; }
 }
 
@@ -5882,7 +5887,7 @@ body.pud-on .pud-peek-city input { flex: 1; }
 body.pud-on .pud-peek-previews { display: flex; flex-wrap: wrap; gap: 6px; }
 body.pud-on .pud-peek-own textarea { width: 100%; resize: vertical; }
 
-/* ═════════ Повторы, нити, настроение, звуки погоды, график отношений ═════════ */
+/* ═════════ Повторы, нити, тема по настроению, график отношений ═════════ */
 body.pud-on .pud-rep-list,
 body.pud-on .pud-thread-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 body.pud-on .pud-rep-list li,
@@ -5894,7 +5899,6 @@ body.pud-on .pud-thread-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 body.pud-on .pud-thread.closed .pud-thread-text,
 body.pud-on .pud-thread.snoozed .pud-thread-text { opacity: 0.6; }
 body.pud-on .pud-thread.closed .pud-thread-text { text-decoration: line-through; }
-body.pud-on .pud-sound-pick { cursor: pointer; }
 
 /* налёт по настроению сцены: лежит поверх экрана, кликов не ловит */
 body.pud-on #pud-mood-tint {
@@ -5906,54 +5910,6 @@ body.pud-on #pud-mood-tint {
   transition: opacity 2s ease;
 }
 
-/* плашки настроения под героем в шторке: у каждого героя свои, текущее подсвечено */
-body.pud-on .pud-mood-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  flex-basis: 100%;
-  margin: -2px 0 6px;
-  padding: 0 4px;
-}
-body.pud-on .pud-mood-pill {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  font-size: 13px;
-  line-height: 1;
-  opacity: 0.4;
-  filter: grayscale(0.8);
-  cursor: pointer;
-  transition: opacity 0.2s ease, filter 0.2s ease, background 0.2s ease, transform 0.2s ease;
-}
-body.pud-on .pud-mood-pill:hover { opacity: 0.85; filter: none; }
-body.pud-on .pud-mood-pill.on {
-  opacity: 1;
-  filter: none;
-  transform: scale(1.18);
-  background: var(--pud-card);
-  border-color: var(--mood-c, var(--pud-rose2));
-  box-shadow: 0 0 8px var(--mood-c, var(--pud-rose2));
-}
-body.pud-on .pud-mood-pill[data-mood='angry'] { --mood-c: hsl(0 80% 58%); }
-body.pud-on .pud-mood-pill[data-mood='aroused'] { --mood-c: hsl(15 90% 55%); }
-body.pud-on .pud-mood-pill[data-mood='love'] { --mood-c: hsl(335 80% 65%); }
-body.pud-on .pud-mood-pill[data-mood='shy'] { --mood-c: hsl(350 85% 72%); }
-body.pud-on .pud-mood-pill[data-mood='happy'] { --mood-c: hsl(48 95% 55%); }
-body.pud-on .pud-mood-pill[data-mood='smirk'] { --mood-c: hsl(285 60% 62%); }
-body.pud-on .pud-mood-pill[data-mood='sad'] { --mood-c: hsl(215 70% 60%); }
-body.pud-on .pud-mood-pill[data-mood='scared'] { --mood-c: hsl(190 60% 55%); }
-body.pud-on .pud-mood-pill[data-mood='jealous'] { --mood-c: hsl(120 45% 45%); }
-body.pud-on .pud-mood-pill[data-mood='tense'] { --mood-c: hsl(35 80% 55%); }
-body.pud-on .pud-mood-pill[data-mood='tired'] { --mood-c: hsl(240 25% 60%); }
-body.pud-on .pud-mood-pill[data-mood='calm'] { --mood-c: hsl(160 45% 50%); }
-body.pud-on .pud-mood-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0; }
-body.pud-on .pud-mood-name { min-width: 7em; font-weight: 700; }
-body.pud-on .pud-mood-row-pills { display: flex; flex-wrap: wrap; gap: 2px; }
-body.pud-on .pud-mood-row-pills .pud-mood-pill { width: 26px; height: 26px; font-size: 15px; }
 
 /* быстрое меню в шторке и его всплывающая панель */
 body.pud-on .pud-quick { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; margin: 6px 4px; }
@@ -6000,35 +5956,12 @@ body.pud-on .pud-rule { padding: 8px; border-radius: 12px; border: 1px solid var
 body.pud-on .pud-rule-head { display: flex; align-items: center; gap: 8px; }
 body.pud-on .pud-rule-head input[type='text'] { flex: 1; min-width: 0; }
 
-/* кнопка звука в шторке */
-body.pud-on .pud-sound-btn {
-  margin: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--pud-rose3);
-  border-radius: 12px;
-  background: var(--pud-card);
-  cursor: pointer;
-}
 
 /* график отношений */
 body.pud-on .pud-relchart { color: var(--pud-ink2); display: block; max-width: 100%; height: auto; }
 body.pud-on .pud-rellegend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; font-size: 12px; }
 body.pud-on .pud-rellegend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 3px; }
 body.pud-on .pud-relbox { padding: 8px; border-radius: 12px; background: var(--pud-card); border: 1px solid var(--pud-rose3); }
-body.pud-on .pud-relw {
-  position: fixed;
-  z-index: 8;
-  width: 250px;
-  padding: 6px 8px 8px;
-  border-radius: 14px;
-  background: var(--pud-card);
-  color: var(--pud-ink);
-  border: 1px solid var(--pud-rose3);
-  box-shadow: 0 8px 24px -10px rgb(var(--pud-shade-rgb) / 0.6);
-}
-body.pud-on .pud-relw-head { display: flex; align-items: center; gap: 6px; cursor: grab; font-size: 12px; font-weight: 700; touch-action: none; }
-body.pud-on .pud-relw-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.pud-on .pud-relw-x { border: 0; background: transparent; color: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
 body.pud-on .pud-relrail { margin: 6px 4px; padding: 4px 6px; border-radius: 10px; background: var(--pud-card); border: 1px solid var(--pud-rose3); }
 body.pud-on .pud-relrail-title { font-size: 11px; font-weight: 700; }
 
@@ -6120,20 +6053,17 @@ body.pud-on .pud-peek-previews .menu_button,
 body.pud-on .pud-thread-acts .menu_button { margin: 0; justify-content: center; text-align: center; }
 body.pud-on .pud-thread-acts { margin-left: auto; }
 body.pud-on .pud-thread-acts .menu_button { min-width: 92px; box-sizing: border-box; }
-body.pud-on .pud-mood-row { display: grid; grid-template-columns: 9em auto 1fr; align-items: center; gap: 4px 10px; }
-body.pud-on .pud-mood-name { min-width: 0; }
 
 /* украшения шторки живут внутри узкой рейки (64 px), а не рядом с ней: по две кнопки в ряд */
-body.pud-on #ku-scene-chips .ku-rail .pud-quick { flex: none; justify-content: center; margin: 4px 2px; gap: 4px; }
-body.pud-on #ku-scene-chips .ku-rail .pud-quick button { width: 26px; height: 26px; font-size: 13px; border-radius: 8px; }
-body.pud-on #ku-scene-chips .ku-rail .pud-sound-btn { flex: none; align-self: center; margin: 4px auto; }
-body.pud-on #ku-scene-chips .ku-rail .pud-relrail { flex: none; margin: 4px 3px; padding: 3px; }
-body.pud-on #ku-scene-chips .ku-rail .pud-relrail-title { font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-quick { flex: none; justify-content: center; margin: 4px 2px; gap: 4px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-quick button { width: 26px; height: 26px; font-size: 13px; border-radius: 8px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-relrail { flex: none; margin: 4px 3px; padding: 3px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-relrail-title { font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* быстрые панели — обычные плитки рейки, а «пнуть» и звук — в тонкой боковой планке у края панели */
-body.pud-on #ku-scene-chips .ku-rail .ku-tile.kick { display: none; }
-body.pud-on #ku-scene-chips .ku-rail .pud-qtile.on { border-left-color: var(--SmartThemeQuoteColor); background: color-mix(in srgb, var(--SmartThemeQuoteColor) 16%, transparent); }
-body.pud-on #ku-scene-chips .pud-sidebar {
+/* быстрые панели — обычные плитки рейки, а «пнуть» — в тонкой боковой планке у края панели */
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .ku-tile.kick { display: none; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-qtile.on { border-left-color: var(--SmartThemeQuoteColor); background: color-mix(in srgb, var(--SmartThemeQuoteColor) 16%, transparent); }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .pud-sidebar {
   flex: none;
   width: 34px;
   box-sizing: border-box;
@@ -6145,9 +6075,9 @@ body.pud-on #ku-scene-chips .pud-sidebar {
   border-left: 1px solid var(--pud-line2);
   background: rgb(var(--pud-card-rgb) / 0.35);
 }
-body.pud-on #ku-scene-chips.ku-side-right .pud-sidebar { border-left: none; border-right: 1px solid var(--pud-line2); }
-body.pud-on #ku-scene-chips .pud-sidebar:empty { display: none; }
-body.pud-on #ku-scene-chips .pud-sidebar button {
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech).ku-side-right .pud-sidebar { border-left: none; border-right: 1px solid var(--pud-line2); }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .pud-sidebar:empty { display: none; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .pud-sidebar button {
   flex: none;
   width: 28px;
   height: 28px;
@@ -6161,9 +6091,8 @@ body.pud-on #ku-scene-chips .pud-sidebar button {
   line-height: 1;
   cursor: pointer;
 }
-body.pud-on #ku-scene-chips .pud-sidebar button:hover { background: var(--pud-rose3); }
-body.pud-on #ku-scene-chips .pud-sidebar .pud-sound-btn { order: 1; }
-body.pud-on #ku-scene-chips .pud-sidebar .pud-kick-btn { order: 2; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .pud-sidebar button:hover { background: var(--pud-rose3); }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .pud-sidebar .pud-kick-btn { order: 2; }
 
 /* страницы Закулисья внутри шторки (повторы, нити, эмоции, график) */
 body.pud-on .pud-pane-host { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -6195,10 +6124,10 @@ body.pud-on .pud-rel-shifts b.neg { color: var(--pud-danger); }
 body.pud-on .pud-rel-shift-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.pud-on .pud-rel-detail > summary { cursor: pointer; }
 body.pud-on .pud-pane-host .pud-rel-detail { display: flex; flex-direction: column; gap: 8px; }
-body.pud-on #ku-scene-chips .ku-rail .pud-relrail-cell { display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 10px; }
-body.pud-on #ku-scene-chips .ku-rail .pud-relrail-cell .pud-scale-mark { display: inline-flex; width: 12px; height: 12px; }
-body.pud-on #ku-scene-chips .ku-rail .pud-relrail-cell .pud-scale-mark svg, body.pud-on #ku-scene-chips .ku-rail .pud-relrail-cell .pud-scale-mark img { width: 12px; height: 12px; }
-body.pud-on #ku-scene-chips .ku-rail .pud-relrail-cell .pud-rel-trend { font-size: 9px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-relrail-cell { display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 10px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-relrail-cell .pud-scale-mark { display: inline-flex; width: 12px; height: 12px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-relrail-cell .pud-scale-mark svg, body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-relrail-cell .pud-scale-mark img { width: 12px; height: 12px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-relrail-cell .pud-rel-trend { font-size: 9px; }
 
 /* отношения: закрепить наверху, не отслеживать */
 body.pud-on .pud-rel-head { display: flex; align-items: center; gap: 6px; }
@@ -6222,37 +6151,11 @@ body.pud-on .pud-rep-bar .menu_button { margin: 0; padding: 4px 10px; font-size:
 body.pud-on .pud-rep-bar .menu_button[disabled] { opacity: 0.5; }
 body.pud-on .pud-rep-all { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
 body.pud-on .pud-rep-check { flex: none; margin: 0; }
-/* свои картинки вместо значков настроения */
-body.pud-on .pud-mood-img { width: 16px; height: 16px; object-fit: contain; display: block; margin: auto; pointer-events: none; }
-body.pud-on .pud-mood-imgcell { display: inline-flex; align-items: center; gap: 2px; }
-body.pud-on .pud-mood-imgbtn { width: 30px; height: 30px; padding: 0; border: 1px solid var(--pud-line2); border-radius: 8px; background: var(--pud-card); font-size: 14px; line-height: 1; cursor: pointer; }
-body.pud-on .pud-mood-imgbtn img { width: 22px; height: 22px; object-fit: contain; display: block; margin: auto; }
-body.pud-on .pud-mood-imgbtn.has { border-color: var(--pud-rose2); }
-body.pud-on .pud-mood-imgx { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: var(--pud-rose3); color: var(--pud-ink); font-size: 12px; line-height: 1; cursor: pointer; }
 
 /* настроение: аккуратные плитки значков и карточки своих настроений */
-body.pud-on .pud-mood-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
-body.pud-on .pud-mood-tile { display: grid; grid-template-columns: 40px 1fr; grid-template-rows: auto auto; column-gap: 10px; row-gap: 4px; align-items: center; padding: 8px 10px; border: 1px solid var(--pud-line2); border-radius: 14px; background: rgb(var(--pud-card-rgb) / 0.6); }
-body.pud-on .pud-mood-tile .pud-mood-prev { grid-row: 1 / span 2; }
-body.pud-on .pud-mood-tname { font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.pud-on .pud-mood-tctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
-body.pud-on .pud-mood-tctl input { width: 54px; height: 30px; margin: 0; padding: 0 4px; box-sizing: border-box; text-align: center; }
-body.pud-on .pud-mood-prev { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: var(--pud-card); border: 1px solid var(--pud-line2); font-size: 22px; line-height: 1; overflow: hidden; }
-body.pud-on .pud-mood-custom { display: grid; grid-template-columns: 44px auto 1fr 40px 34px; align-items: center; gap: 6px 8px; padding: 10px; border: 1px solid var(--pud-line2); border-radius: 14px; background: rgb(var(--pud-card-rgb) / 0.6); }
-body.pud-on .pud-mood-custom input[type='text'] { height: 32px; margin: 0; box-sizing: border-box; min-width: 0; width: 100%; }
-body.pud-on .pud-mood-custom .pud-mood-cicon { text-align: center; padding: 0 4px; }
-body.pud-on .pud-mood-custom .pud-mood-cen { grid-column: 1 / -1; font-size: 13px; }
-body.pud-on .pud-mood-custom input[type='color'] { width: 40px; height: 32px; padding: 0; border: 1px solid var(--pud-line2); border-radius: 8px; background: none; cursor: pointer; }
-body.pud-on .pud-mood-custom .pud-mood-del { margin: 0; padding: 0; height: 32px; width: 34px; justify-content: center; }
 body.pud-on .pud-emoji-pal { display: grid; grid-template-columns: repeat(auto-fill, 34px); gap: 2px; padding: 6px; border: 1px solid var(--pud-line2); border-radius: 12px; background: rgb(var(--pud-card-rgb) / 0.5); }
 body.pud-on .pud-emoji-pal button { width: 34px; height: 34px; }
 /* один квадрат со значком: он же поле ввода, картинка лежит поверх */
-body.pud-on .pud-mood-oneicon, body.pud-on .pud-mood-prev { position: relative; }
-body.pud-on .pud-mood-prev { width: 44px; height: 44px; }
-body.pud-on .pud-mood-prev input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; box-sizing: border-box; border: 0; background: transparent; text-align: center; font-size: 22px; line-height: 44px; cursor: text; }
-body.pud-on .pud-mood-prev.has-img input { color: transparent; caret-color: transparent; }
-body.pud-on .pud-mood-prev img { position: absolute; inset: 0; margin: auto; width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
-body.pud-on .pud-mood-tile { grid-template-columns: 44px 1fr; }
 
 /* «Закулисье» — четвёртая кнопка в ряду ссылок: значок, название при наведении */
 body.pud-on .pud-hub .pud-links > button {
@@ -6286,20 +6189,6 @@ body.pud-on .pud-emoji-for { font-size: 13px; color: var(--pud-ink2); }
 body.pud-on .pud-emoji-for b { color: var(--pud-ink); }
 body.pud-on .pud-emoji-bar input { width: 190px; height: 32px; margin: 0; box-sizing: border-box; }
 body.pud-on .pud-emoji-bar .menu_button { margin: 0; padding: 4px 12px; }
-body.pud-on .pud-mood-iconwrap { position: relative; display: inline-block; width: 44px; height: 44px; }
-body.pud-on .pud-mood-prev { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: 1px solid var(--pud-line2); border-radius: 12px; background: var(--pud-card); font-size: 22px; line-height: 1; cursor: pointer; overflow: hidden; }
-body.pud-on .pud-mood-prev:hover { border-color: var(--pud-rose2); }
-body.pud-on .pud-mood-prev img { position: static; width: 30px; height: 30px; margin: 0; object-fit: contain; display: block; pointer-events: none; }
-body.pud-on .pud-mood-imgx { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: var(--pud-rose3); color: var(--pud-ink); font-size: 12px; line-height: 1; cursor: pointer; }
-body.pud-on .pud-mood-tile { cursor: pointer; }
-body.pud-on .pud-mood-tile.sel, body.pud-on .pud-mood-custom.sel { border-color: var(--pud-rose2); box-shadow: 0 0 0 1px var(--pud-rose2); }
-body.pud-on .pud-mood-tile { grid-template-columns: 44px 1fr; align-items: center; }
-body.pud-on .pud-mood-tile .pud-mood-iconwrap { grid-row: auto; }
-body.pud-on .pud-mood-custom { grid-template-columns: 44px 1fr 56px 34px; align-items: end; }
-body.pud-on .pud-mood-f { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-body.pud-on .pud-mood-fl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--pud-ink2); }
-body.pud-on .pud-mood-fen { grid-column: 1 / -1; }
-body.pud-on .pud-mood-custom .pud-mood-fcolor input[type='color'] { width: 56px; }
 /* свои напоминания Сливы */
 body.pud-on .pud-rem { display: grid; grid-template-columns: 34px 1.4fr 1fr 1.2fr 70px auto 34px; gap: 6px 8px; align-items: end; padding: 10px; border: 1px solid var(--pud-line2); border-radius: 14px; background: rgb(var(--pud-card-rgb) / 0.6); }
 body.pud-on .pud-rem .pud-rem-on { padding: 0; min-height: 32px; border: 0; background: none; justify-content: center; }
@@ -6402,7 +6291,7 @@ body.pud-on .pud-exauthor { color: var(--pud-rose2); text-decoration: underline 
 body.pud-on .pud-exauthor:hover { text-decoration: underline; }
 
 /* вторая рейка шторки: внизу кнопки Закулисья (звук, «пнуть») — крупные, как плитки рейки */
-body.pud-on #ku-scene-chips .ku-rail2 .pud-sidebar {
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail2 .pud-sidebar {
   flex: none;
   width: auto;
   display: flex;
@@ -6414,7 +6303,7 @@ body.pud-on #ku-scene-chips .ku-rail2 .pud-sidebar {
   border-top: 1px solid var(--pud-line2);
   background: none;
 }
-body.pud-on #ku-scene-chips .ku-rail2 .pud-sidebar button { width: 100%; height: 38px; border-radius: 10px; font-size: 15px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail2 .pud-sidebar button { width: 100%; height: 38px; border-radius: 10px; font-size: 15px; }
 
 /* Стикеры отношений: значок шкалы в рамке, которая заполняется цветом снизу (рост и падение — разными цветами) */
 body.pud-on .pud-sticker { --st-size: 46px; position: relative; display: inline-grid; place-items: center; flex: 0 0 var(--st-size); width: var(--st-size); height: var(--st-size); box-sizing: border-box; border: 2px solid var(--pud-line); border-radius: 12px; overflow: hidden; background: rgb(var(--pud-card-rgb) / 0.75); color: var(--pud-ink); }
@@ -6429,7 +6318,7 @@ body.pud-on .pud-sticker-mini .pud-scale-mark { width: 18px; height: 18px; }
 body.pud-on .pud-rel-line { border: 2px solid var(--pud-rose3); border-radius: 12px; padding: 8px; margin: 0; }
 body.pud-on .pud-rel-cells:has(.pud-sticker) { display: flex; flex-wrap: wrap; gap: 6px; }
 body.pud-on .pud-relrail-stickers { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
-body.pud-on #ku-scene-chips .ku-rail .pud-relrail-stickers .pud-sticker, body.pud-on .pud-relrail-stickers .pud-sticker { --st-size: 38px; }
+body.pud-on :is(#ku-scene-chips, #ku-scene-tech) .ku-rail .pud-relrail-stickers .pud-sticker, body.pud-on .pud-relrail-stickers .pud-sticker { --st-size: 38px; }
 body.pud-on .pud-stk-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
 body.pud-on .pud-stk-color { display: flex; flex-direction: column; gap: 3px; }
 body.pud-on .pud-stk-label { font-size: 12px; font-weight: 700; }
@@ -6512,23 +6401,238 @@ body.pud-on .pud-peek-x:hover { opacity: 1; background: var(--pud-rose3); }
 body.pud-on .pud-peek-bubble { padding-right: 24px; }
 
 /* настроения: убрать из шаблонов / вернуть */
-body.pud-on .pud-mood-tile { position: relative; }
-body.pud-on .pud-mood-hide {
-  position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; padding: 0;
-  border: none; border-radius: 50%; background: transparent; color: var(--pud-ink2); line-height: 1; cursor: pointer; opacity: 0.6;
-}
-body.pud-on .pud-mood-hide:hover { opacity: 1; background: var(--pud-rose3); }
-body.pud-on .pud-mood-tile.off { opacity: 0.45; }
-body.pud-on .pud-mood-tile.off .pud-mood-hide { opacity: 1; }
 
 /* Кнопки таверны (.menu_button) в шторке и быстрой панели: по размеру надписи, в одну строку.
    Раньше такая кнопка («Снять все» у запретов) растягивалась в высокий квадрат с переносом слов по буквам.
    :where() держит правило слабым: свои, более точные правила блоков (.pud-rep-bar и др.) сильнее. */
-body.pud-on :where(#ku-scene-chips) .menu_button,
+body.pud-on :where(:is(#ku-scene-chips, #ku-scene-tech)) .menu_button,
 body.pud-on :where(#pud-quick-pop) .menu_button {
   display: inline-flex; align-items: center; justify-content: center;
   flex: 0 0 auto; width: auto; min-width: 0; height: auto; margin: 0;
   padding: 4px 10px; font-size: 12px; line-height: 1.25; white-space: nowrap; text-align: center;
 }
-body.pud-on :where(#ku-scene-chips) b + .menu_button,
+body.pud-on :where(:is(#ku-scene-chips, #ku-scene-tech)) b + .menu_button,
 body.pud-on :where(#pud-quick-pop) b + .menu_button { margin-left: 6px; }
+
+/* ═════════ окно «Справочник»: размер меняется за уголок, остаётся открытым рядом с другими окнами ═════════ */
+body.pud-on .pud-helpwin { min-width: 420px; min-height: 320px; }
+body.pud-on .pud-helpwin .pud-win-body { flex-direction: column; overflow: hidden; }
+body.pud-on .pud-helpwin .pud-win-body > .kulisy-studio-host { display: block; flex: 1 1 auto; min-width: 0; min-height: 0; height: 100%; padding: 6px 14px 0; }
+/* слой справочника без своей коробки: окно справочника стоит по общему счётчику вместе с остальными окнами (последнее нажатое сверху) */
+body.pud-on #pud-help-layer { display: contents; }
+
+/* узор на верхнем крае окон (src/pud/core/ornament.js): без переменных псевдоэлементы не создаются */
+body.pud-on .pud-pentry-card { position: relative; }
+body.pud-on .pud-win::before,
+body.pud-on .pud-win::after,
+body.pud-on .pud-msgr::before,
+body.pud-on .pud-msgr::after,
+body.pud-on .pud-pentry-card::before,
+body.pud-on .pud-pentry-card::after {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, 80%);
+  height: 42px;
+  pointer-events: none;
+  z-index: 2;
+}
+body.pud-on .pud-win::before,
+body.pud-on .pud-msgr::before,
+body.pud-on .pud-pentry-card::before {
+  content: var(--zk-orn-content, none);
+  background: var(--zk-orn-fill, var(--pud-rose2));
+  -webkit-mask: var(--zk-orn-mask, none) center / contain no-repeat;
+  mask: var(--zk-orn-mask, none) center / contain no-repeat;
+}
+body.pud-on .pud-win::after,
+body.pud-on .pud-msgr::after,
+body.pud-on .pud-pentry-card::after {
+  content: var(--zk-orn-flower-content, none);
+  background: var(--pud-ink);
+  -webkit-mask: var(--zk-orn-flower-mask, none) center / contain no-repeat;
+  mask: var(--zk-orn-flower-mask, none) center / contain no-repeat;
+}
+body.pud-on .pud-win .pud-win-head { padding-top: calc(12px + var(--zk-orn-pad, 0px)); }
+body.pud-on .pud-msgr .pud-msgr-head { padding-top: calc(14px + var(--zk-orn-pad, 0px)); }
+/* окошко ассистента узкое и с портретом посередине шапки: узор поменьше */
+body.pud-on .pud-msgr::before,
+body.pud-on .pud-msgr::after { width: min(320px, 74%); height: 30px; }
+body.pud-on .pud-pentry-card { padding-top: calc(24px + var(--zk-orn-pad, 0px)); }
+body.pud-on .pud-orn-preview { position: relative; height: 44px; max-width: 440px; }
+body.pud-on .pud-orn-preview::before,
+body.pud-on .pud-orn-preview::after { position: absolute; inset: 0; }
+body.pud-on .pud-orn-preview::before { content: var(--zk-orn-content, none); background: var(--zk-orn-fill, var(--pud-rose2)); -webkit-mask: var(--zk-orn-mask, none) center / contain no-repeat; mask: var(--zk-orn-mask, none) center / contain no-repeat; }
+body.pud-on .pud-orn-preview::after { content: var(--zk-orn-flower-content, none); background: var(--pud-ink); -webkit-mask: var(--zk-orn-flower-mask, none) center / contain no-repeat; mask: var(--zk-orn-flower-mask, none) center / contain no-repeat; }
+
+/* окно персон мира: фото без нажатия, включённая обведена */
+body.pud-on #pud-persona-entry .pud-pq-it { cursor: default; }
+body.pud-on #pud-persona-entry .pud-pq-it:not(.on) { opacity: 0.7; }
+body.pud-on #pud-persona-entry h4 { margin: 8px 0 4px; }
+body.pud-on .pud-personas .pud-ptitle { flex: 1 1 160px; min-width: 0; }
+
+/* ═════════ поле ввода по макету: полароид персоны, лапка сбоку, телефон-пузырёк ═════════ */
+body.pud-on #pud-mecard,
+body.pud-on #send_form > #ku-phone-button > i { display: none; }
+
+@media screen and (min-width: 1001px) {
+  /* полоса между чатом и полем: для пузырька телефона и отчётов */
+  body.pud-on #form_sheld { padding-top: 34px; }
+
+  body.pud-on #pud-mecard:not([hidden]) {
+    order: 0;
+    flex: none;
+    align-self: center;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 128px;
+    margin: 10px 4px 10px 12px;
+    padding: 7px 7px 6px;
+    background: var(--pud-card);
+    border: 1px solid var(--pud-line);
+    border-radius: 12px;
+    box-shadow: var(--pud-shadow);
+    transform: rotate(-1.5deg);
+    cursor: pointer;
+    transition: transform 0.15s ease;
+  }
+  body.pud-on #pud-mecard:hover { transform: rotate(0deg) translateY(-2px); }
+  /* лапка в уголке */
+  body.pud-on #pud-mecard::after {
+    content: "";
+    position: absolute;
+    right: -8px;
+    bottom: -7px;
+    width: 24px;
+    height: 24px;
+    background: var(--pud-paw) center / contain no-repeat;
+    transform: rotate(-18deg);
+    pointer-events: none;
+  }
+  body.pud-on #pud-mecard img {
+    width: 100%;
+    height: 132px;
+    object-fit: cover;
+    object-position: top center;
+    border-radius: 8px;
+    background: var(--pud-tint);
+  }
+  body.pud-on .pud-mecard-name {
+    max-width: 100%;
+    font-family: var(--pud-f-name);
+    font-size: 17px;
+    line-height: 1.15;
+    color: var(--pud-rose2);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  body.pud-on #send_form.pud-has-mecard::before { content: none; }
+  body.pud-on #send_form.pud-has-mecard #send_textarea { min-height: 150px; align-self: center; }
+
+  /* меню-лапка стоит над правым краем поля, рядом с телефоном */
+  body.pud-on #send_form.pud-has-mecard #leftSendForm {
+    position: absolute;
+    right: 72px;
+    bottom: calc(100% + 3px);
+    flex-direction: row;
+    padding: 0;
+  }
+  body.pud-on #send_form.pud-has-mecard:not(:has(> #ku-phone-button:not([hidden]))) #leftSendForm { right: 6px; }
+  /* лапка пальчиками вверх, на круглой пуговке */
+  body.pud-on #send_form.pud-has-mecard #leftSendForm > #options_button.pud-menubtn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--pud-card);
+    box-shadow: var(--pud-shadow);
+  }
+  body.pud-on #send_form.pud-has-mecard #options_button .pud-menupaw {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    height: auto;
+    background: none;
+  }
+  body.pud-on #send_form.pud-has-mecard #options_button .pud-menupaw::before {
+    content: "\f1b0";
+    font: 900 24px/1 "Font Awesome 6 Free";
+    color: var(--pud-rose2);
+  }
+
+  /* кнопки справа одним столбиком: «заново», «отправить», «скрыть», «продолжить» */
+  body.pud-on #send_form.pud-has-mecard #rightSendForm {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 6px;
+    justify-content: center;
+    align-items: center;
+    align-self: center;
+    padding: 4px 10px;
+  }
+  body.pud-on #send_form.pud-has-mecard #rightSendForm > * { order: 5; }
+  body.pud-on #send_form.pud-has-mecard #rightSendForm > #pud-regen { order: 1; }
+  body.pud-on #send_form.pud-has-mecard #rightSendForm > #send_but,
+  body.pud-on #send_form.pud-has-mecard #rightSendForm > .mes_stop { order: 2; }
+  body.pud-on #send_form.pud-has-mecard #rightSendForm > .pud-hidebtn { order: 3; }
+  body.pud-on #send_form.pud-has-mecard #rightSendForm > #mes_continue { order: 4; }
+
+  /* телефон: пузырёк с тремя точками над правым краем */
+  body.pud-on #send_form > #ku-phone-button {
+    position: absolute;
+    right: 6px;
+    bottom: calc(100% + 7px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 58px;
+    height: 28px;
+    border: 2px solid var(--pud-rose2);
+    border-radius: 50%;
+    background: var(--pud-card);
+    box-shadow: var(--pud-shadow);
+    cursor: pointer;
+  }
+  body.pud-on #send_form > #ku-phone-button[hidden] { display: none; }
+  body.pud-on #send_form > #ku-phone-button::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    bottom: -5px;
+    width: 9px;
+    height: 9px;
+    background: var(--pud-card);
+    border-left: 2px solid var(--pud-rose2);
+    border-bottom: 2px solid var(--pud-rose2);
+    border-radius: 0 0 0 3px;
+    transform: rotate(-12deg) skewY(-18deg);
+  }
+  body.pud-on #send_form > #ku-phone-button > i {
+    display: block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--pud-rose2);
+    animation: pud-phone-dot 1.4s ease-in-out infinite;
+  }
+  body.pud-on #send_form > #ku-phone-button > i:nth-child(2) { animation-delay: 0.18s; }
+  body.pud-on #send_form > #ku-phone-button > i:nth-child(3) { animation-delay: 0.36s; }
+}
+/* на узком экране телефон остаётся маленькой кнопкой с точками */
+@media screen and (max-width: 1000px) {
+  body.pud-on #send_form > #ku-phone-button::before { content: "💬"; }
+}
+@keyframes pud-phone-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.55; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.pud-on #send_form > #ku-phone-button > i { animation: none; }
+}

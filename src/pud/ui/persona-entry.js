@@ -1,68 +1,51 @@
 /**
- * Окно выбора персоны при заходе в чат. Таверна спрашивает сама только когда к персонажу подвязано несколько персон,
- * а здесь окно показывается всегда, даже если подвязана одна: «во избежание». Если не подвязано ни одной, большое предупреждение.
- * Окно не мешает: закрыть его можно, персона останется надета как была.
+ * Окно при заходе в чат мира: какие персоны этого мира включены, какие отключены. Только показывает: сменить персону можно
+ * в «Энциклопедии миров» (выключить ненужную, включить нужную). В чате без мира окно не появляется. Закрыть его можно всегда.
  */
 import { report } from '../core/guard.js';
-import { personaApi } from '../integration/personas-api.js';
-import { PERSONA_BUTTON_ID } from './personas.js';
 
 export const ENTRY_ID = 'pud-persona-entry';
+const REPEAT_MS = 20000; // в тот же чат окно второй раз так быстро не спрашивает
 const LAUNCH_QUIET_MS = 8000; // сразу после загрузки страницы чат открывается сам: не спрашиваем
 const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
-/** Аватары персон, подвязанных к этому чату (персонаж или группа), в порядке имён. */
-export function connectedPersonas(power, connection) {
-  if (!connection) return [];
-  const names = power?.personas ?? {};
-  return Object.entries(power?.persona_descriptions ?? {})
-    .filter(([avatar, descriptor]) => names[avatar] !== undefined && (descriptor?.connections ?? []).some(link => link.type === connection.type && link.id === connection.id))
-    .map(([avatar]) => ({ avatar, name: String(names[avatar] ?? avatar) }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-}
+const block = (title, list) => (list.length ? `<h4>${title}</h4><div class="pud-pq-grid">${list.map(item => `<span class="pud-pq-it${item.on ? ' on' : ''}">${item.image ? `<img src="${escapeHtml(item.image)}" alt="">` : ''}<span>${escapeHtml(item.name)}</span></span>`).join('')}</div>` : '');
 
 /**
  * @param {Document} doc
- * @param {{ context: any, api?: typeof personaApi }} deps
+ * @param {{ context: any, bridge: any }} deps  bridge.worldPersonas() → { worldName, personas: [{ name, on, image }] } | null
  */
-export function startPersonaEntry(doc, { context, api = personaApi, quietMs = LAUNCH_QUIET_MS }) {
+export function startPersonaEntry(doc, { context, bridge = null, quietMs = LAUNCH_QUIET_MS }) {
   const view = doc.defaultView;
   const live = () => globalThis.SillyTavern?.getContext?.() ?? context;
   const startedAt = Date.now();
   let lastChat = '';
   let box = null;
 
-  const close = () => { box?.remove(); box = null; };
+  // Одно окно на страницу, даже если модуль завёл два раза или таверна прислала смену чата дважды: старое окно ищем по id в документе.
+  const close = () => { box?.remove(); box = null; doc.getElementById(ENTRY_ID)?.remove(); };
+  const guard = (view.__kulisyPersonaEntry ??= { id: '', at: 0 });
 
-  async function show() {
-    await api.ready();
-    const connection = api.connection();
-    if (!connection) return;
-    const list = connectedPersonas(api.power(), connection);
-    // Несколько подвязанных и включено «несколько персон»: таверна спросит сама, второй раз не нужно.
-    if (list.length > 1 && api.allowMulti()) return;
+  async function show(chat) {
+    const world = await bridge?.worldPersonas?.();
+    if (!world || String(live().getCurrentChatId?.() ?? '') !== chat) return;
     close();
-    const current = api.current();
+    const on = world.personas.filter(item => item.on);
+    const off = world.personas.filter(item => !item.on);
     box = doc.createElement('div');
     box.id = ENTRY_ID;
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
-    box.className = list.length ? 'pud-pentry' : 'pud-pentry warn';
-    box.innerHTML = list.length
-      ? `<div class="pud-pentry-card"><h3>Кем ты будешь в этом чате?</h3>
-          <div class="pud-pq-grid">${list.map(item => `<button type="button" class="pud-pq-it${item.avatar === current ? ' on' : ''}" data-avatar="${escapeHtml(item.avatar)}"><img src="${escapeHtml(api.thumbUrl(item.avatar))}" alt=""><span>${escapeHtml(item.name)}</span></button>`).join('')}</div>
-          <button type="button" class="menu_button" data-close>Оставить как есть</button></div>`
-      : `<div class="pud-pentry-card"><h3>⚠ Нет подвязанных персон</h3>
-          <p>К этому чату не подвязано ни одной персоны. Сейчас на тебе та, что надета в таверне, а подвязка к карточке персоны не сработает.</p>
-          <button type="button" class="menu_button" data-open>Открыть окно персон</button> <button type="button" class="menu_button" data-close>Понятно</button></div>`;
-    box.addEventListener('click', async event => {
-      if (event.target === box || event.target.closest('[data-close]')) { close(); return; }
-      if (event.target.closest('[data-open]')) { close(); doc.querySelector(`#${PERSONA_BUTTON_ID} .drawer-icon`)?.click(); return; }
-      const avatar = event.target.closest('[data-avatar]')?.dataset.avatar;
-      if (!avatar) return;
-      close();
-      if (avatar === api.current()) return;
-      try { await api.wear(avatar); } catch (error) { report('выбор персоны при входе в чат', error); globalThis.toastr?.error?.('Персона не наделась. Подробности в консоли (F12).', 'Закулисье'); }
+    box.className = on.length ? 'pud-pentry' : 'pud-pentry warn';
+    const note = !world.personas.length ? 'В этом мире пока нет персон: на тебе та, что надета в таверне.'
+      : !on.length ? 'Ни одна персона мира не включена: на тебе та, что надета в таверне.' : '';
+    box.innerHTML = `<div class="pud-pentry-card"><h3>${on.length ? '' : '⚠ '}Персоны мира «${escapeHtml(world.worldName)}»</h3>
+      ${note ? `<p>${note}</p>` : ''}${block('Включена', on)}${block('Отключены', off)}
+      ${off.length ? '<p>Сменить персону можно только в энциклопедии: выключи ненужную и включи нужную.</p>' : ''}
+      <button type="button" class="menu_button" data-open>Открыть энциклопедию</button> <button type="button" class="menu_button" data-close>Понятно</button></div>`;
+    box.addEventListener('click', event => {
+      if (event.target.closest('[data-open]')) { close(); bridge?.openEncyclopedia?.(); return; }
+      if (event.target === box || event.target.closest('[data-close]')) close();
     });
     doc.body.append(box);
   }
@@ -73,8 +56,15 @@ export function startPersonaEntry(doc, { context, api = personaApi, quietMs = LA
       const changed = id && id !== lastChat;
       lastChat = id;
       if (!id) { close(); return; }
-      if (changed && Date.now() - startedAt > quietMs) show().catch(error => report('выбор персоны при входе в чат', error));
-    } catch (error) { report('выбор персоны при входе в чат', error); }
+      if (!changed || Date.now() - startedAt <= quietMs) return;
+      // В тот же чат окно не открывается второй раз подряд (таверна иногда присылает «чат сменился» дважды, через пустой чат).
+      const now = Date.now();
+      if (guard.id === id && now - guard.at < REPEAT_MS) return;
+      guard.id = id;
+      guard.at = now;
+      close();
+      show(id).catch(error => report('персоны мира при входе в чат', error));
+    } catch (error) { report('персоны мира при входе в чат', error); }
   };
   const type = context.eventTypes?.CHAT_CHANGED;
   if (type) context.eventSource?.on?.(type, onChat);

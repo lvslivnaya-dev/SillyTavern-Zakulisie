@@ -8,6 +8,7 @@
  * The text goes to the DRAFT of the card (nothing is saved until «Сохранить»). The model is told to mark what it is not sure of;
  * those marks come back as notes next to the section, never inside the text.
  */
+import { NO_VOICE_EFFECT, stripVoiceEffects } from '../core/voice-text.js';
 import { withBusy } from './busy.js';
 import { CARD_LIMITS } from '../core/character-cards.js';
 import { auIsEmpty, auPrompt } from '../core/au-notes.js';
@@ -24,11 +25,11 @@ const GUIDES = Object.freeze({
   },
   voice: {
     holds: 'timbre, tempo, accent, vocabulary and slang, catchphrases, how speech changes with mood, gestures and facial expression WHILE talking. Example lines in the character\'s manner are welcome (mark invented ones as "в духе:").',
-    not: 'general body language (it belongs to Visual).',
+    not: `general body language (it belongs to the looks section). ${NO_VOICE_EFFECT}`,
   },
   skills: {
     holds: 'combat, intellectual and social skills, trades, weaknesses and what the character cannot do, everyday habits.',
-    not: 'the duties of the role (they are in Basic Info).',
+    not: 'the duties of the role (they are in the basic information section).',
   },
   relationships: {
     holds: 'concrete people and how the character treats each of them: how they talk, what the character does for them or against them, sore points, forms of address. 2–4 sentences per person at least. Put each person on their own line starting with the name.',
@@ -50,7 +51,7 @@ const GUIDES = Object.freeze({
 
 /** Sections of the template that share the kind «other» are told apart by their title. */
 const TITLE_GUIDES = [
-  [/public|репутац|слух/i, {
+  [/public|публичн|репутац|слух/i, {
     holds: 'reputation and rumours among people who do NOT know the character personally: what they say, fear or admire; what the character is known for.',
     not: 'the personal opinion of close people.',
   }],
@@ -172,7 +173,7 @@ function sourceLines(origin = {}) {
  * @param {{ card: {name, aliases?, gender?}, section: {title, kind, text?}, others?: {title, text}[], origin?: object, wishes?: string, sectionWishes?: string }} input
  * @returns {{ role: string, content: string }[]}
  */
-export function buildGenerationPrompt({ card, section, others = [], origin = {}, wishes = '', sectionWishes = '', adapt = null, identify = false }) {
+export function buildGenerationPrompt({ card, section, others = [], origin = {}, wishes = '', sectionWishes = '', adapt = null, identify = false, mentioned = '', race = '' }) {
   const guide = guideFor(section);
   const current = String(section.text ?? '').trim();
   const gender = card.gender === 'female' ? 'female' : card.gender === 'male' ? 'male' : '';
@@ -190,6 +191,7 @@ export function buildGenerationPrompt({ card, section, others = [], origin = {},
     ...(card.aliases?.length ? [`Other names: ${card.aliases.join(', ')}`] : []),
     ...(gender ? [`Gender: ${gender}`] : []),
     '',
+    ...(race ? ['[RACE OF THE CHARACTER — canon of this world]', 'The character belongs to this race. Body, looks, abilities, lifespan, age by the measures of this race, customs and standing must agree with it; take what fits the section and do not retell the race. Do not give the character traits of other races unless the wishes say so.', race, ''] : []),
     '[SOURCE]',
     ...sourceLines(origin),
     ...((DETAIL[origin.detail] ?? DETAIL[DEFAULT_DETAIL]).rule ? ['', '[DETAIL]', (DETAIL[origin.detail] ?? DETAIL[DEFAULT_DETAIL]).rule] : []),
@@ -202,6 +204,7 @@ export function buildGenerationPrompt({ card, section, others = [], origin = {},
 ${String(sectionWishes).trim()}`] : []),
     '',
     ...(context.length ? ['[OTHER SECTIONS OF THE SHEET — context only]', context.join('\n\n'), ''] : []),
+    ...(mentioned ? ['[PEOPLE AND THINGS CONNECTED WITH THE CHARACTER — their own sheets, context only]', 'Take from them who these are, how old, what they do and how they are tied to the character; stay consistent with them. Do not copy them and write only about [CHARACTER].', mentioned, ''] : []),
     '[SECTION TO WRITE]',
     `Title: ${section.title}`,
     `The section holds: ${guide.holds}`,
@@ -224,6 +227,7 @@ ${String(sectionWishes).trim()}`] : []),
  * input: { card, sections: [{ id, title, kind, text }] (the ones to write, in order), others: [{ id, kind, title, text }] (the whole card, for context),
  *          origin, wishes }
  * onProgress(done, total, title) is told before each section.
+ * lookup(text) → { block, names }: the sheets of whoever the material names (asked anew for every section: what was written may name someone else).
  * Returns { results: [{ id, title, text, note, skip }], failed: { title, message } | null }: what was written stays even when a later section fails.
  */
 /** Who is written first: the sections the others lean on (the core of the character) go before the ones that are built on them. */
@@ -233,22 +237,29 @@ export function writeOrder(sections) {
   return sections.map((section, index) => ({ section, index })).sort((left, right) => rank(left.section) - rank(right.section) || left.index - right.index).map(item => item.section);
 }
 
-export async function generateCardSections(context, request, onProgress, onSection) {
+export async function generateCardSections(context, request, onProgress, onSection, lookup = null) {
   const { card, others = [], origin, wishes, adapt = null } = request;
   const sections = writeOrder(request.sections);
   const results = [];
   const written = new Map(others.map(item => [item.id, item]));
+  const read = new Set();
   for (const [index, section] of sections.entries()) {
     onProgress?.(index, sections.length, section.title);
     try {
+      const material = [wishes, section.wishes, section.text, origin?.au, origin?.frame, ...[...written.values()].map(item => item.text)].filter(Boolean).join('\n');
+      const found = lookup?.(material) ?? { block: '', names: [] };
       const prompt = buildGenerationPrompt({
-        card, section, origin, wishes, sectionWishes: section.wishes, adapt, identify: index === 0,
+        card, section, origin, wishes, sectionWishes: section.wishes, adapt, identify: index === 0, mentioned: found.block, race: found.race ?? '',
         others: [...written.values()].filter(item => item.id !== section.id && (item.kind !== 'nsfw' || section.kind === 'nsfw')),
       });
       const raw = await withBusy(`пишу «${section.title}» (${index + 1} из ${sections.length})…`, () => context.generateRaw({ prompt, trimNames: false }));
       const clean = cleanGenerated(raw, section.title);
+      if (section.kind === 'voice') clean.text = stripVoiceEffects(clean.text);
       if (!clean.text && !clean.skip) throw new Error('модель вернула пустой ответ');
-      const result = { id: section.id, title: section.title, ...clean };
+      // the person is told once whose sheets were read, so that a missed or a wrong one is seen
+      const fresh = found.names.filter(name => !read.has(name));
+      for (const name of fresh) read.add(name);
+      const result = { id: section.id, title: section.title, ...clean, ...(fresh.length ? { note: [clean.note, `Прочитаны карточки: ${fresh.join(', ')}.`].filter(Boolean).join(' ') } : {}) };
       results.push(result);
       // each section reaches the page as soon as it is written, not after the last one
       try { onSection?.(result); } catch (error) { console.warn('[Закулисье] Раздел не лёг в черновик сразу.', error); }

@@ -1,0 +1,524 @@
+Все шаги съёмки справочника (28.11.2026), образцы: каждый блок — отдельный файл. seed.mjs и state.mjs наполняют демо-таверну выдуманными данными.
+Пути внутри ведут во временную папку того дня: поправить перед повторным использованием.
+
+// ---------------- s1.mjs ----------------
+import { picture, press, start, rect } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  await start(api);
+  const bar = ['css:#pud-hub-button .drawer-icon', 'css:#pud-ext-button .drawer-icon'];
+  const icons = await run(`return [...document.querySelectorAll('#top-settings-holder > *')].filter(n => n.getBoundingClientRect().width > 0 && n.id !== 'rightNavHolder').map(n => { const i = n.querySelector('.drawer-icon') ?? n; const b = i.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; });`);
+  await picture(api, 'start-bar', { marks: icons.map(box => ({ t: box, side: 'bottom' })), clip: [80, 0, 1450, 80] });
+  await picture(api, 'start-home', { marks: ['Нарраторы', 'Новый нарратор', 'Временный чат'].map(t => ({ t, side: 'right' })), clip: [80, 40, 720, 470] });
+  await press(api, 'css:#pud-ext-button .drawer-icon'); await sleep(1200);
+  await picture(api, 'start-install', { marks: [{ t: 'css:#pud-ext-button .drawer-icon', side: 'right' }, { t: 'Установить', side: 'top' }], clip: [150, 0, 1300, 850] });
+  await start(api);
+  await press(api, 'css:#pud-hub-button .drawer-icon'); await press(api, 'Соединение');
+  await run(`const s = document.querySelector('#main_api'); s.value = 'openai'; $(s).trigger('change'); await new Promise(r => setTimeout(r, 1500)); document.querySelector('#chat_completion_source')?.closest('.range-block, #openai_api, div')?.scrollIntoView({ block: 'start' }); s.scrollIntoView({ block: 'start' });`);
+  await sleep(1200);
+  await picture(api, 'start-connect', { marks: [{ t: 'css:#pud-hub-button .drawer-icon', side: 'right' }, { t: 'Соединение', side: 'top' }, 'css:#main_api', 'css:#chat_completion_source', 'css:#api_key_openai', { t: 'css:#api_button_openai', side: 'left' }], clip: [60, 0, 1240, 910] });
+  console.log(await run(`return [...document.querySelectorAll('#openai_api input[type=password], #openai_api .menu_button, #openai_api select, #openai_api h4')].filter(n => n.getBoundingClientRect().width).map(n => (n.id || n.textContent.trim().slice(0, 30)) + ' ' + Math.round(n.getBoundingClientRect().y));`));
+  await start(api);
+  await click([620, 20]);
+  await sleep(1500);
+  await run(`const roots = [...document.querySelectorAll('*')].filter(n => n.shadowRoot).map(n => n.shadowRoot); const root = roots.find(r => r.querySelector('.ke-page')); [...root.querySelectorAll('button')].find(b => b.textContent.trim() === '＋ Мир')?.click(); await new Promise(r => setTimeout(r, 800));`);
+  await api.shot('x-gallery');
+};
+
+// ---------------- s2.mjs ----------------
+import { picture, press, start, rect } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  const ke = code => run(`const root = [...document.querySelectorAll('*')].filter(n => n.shadowRoot).map(n => n.shadowRoot).find(r => r.querySelector('.ke-page')); ${code}`);
+  await start(api);
+  await press(api, 'css:#top-settings-holder > :nth-child(15) .drawer-icon').catch(() => click([620, 20]));
+  await sleep(1500);
+  console.log(await ke(`return !!root`));
+  await ke(`[...root.querySelectorAll('button')].find(b => b.textContent.trim() === '＋ Мир')?.click(); await new Promise(r => setTimeout(r, 800)); const i = root.querySelector('.ke-newworld input'); i.value = 'Город у моря'; i.dispatchEvent(new Event('input', { bubbles: true }));`);
+  await picture(api, 'start-world-new', { marks: [{ t: '＋ Мир', side: 'top' }, 'css:.ke-newworld input', 'css:.ke-newworld select', { t: 'Создать', side: 'right' }], clip: [70, 60, 1180, 440] });
+  await ke(`[...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Отмена')?.click(); await new Promise(r => setTimeout(r, 600)); [...root.querySelectorAll('*')].find(n => n.textContent.trim() === 'Туманный порт' && !n.children.length).click(); await new Promise(r => setTimeout(r, 1200));`);
+  await picture(api, 'start-world-page', { marks: [{ t: 'css:.ke-page [aria-current], .ke-page .ke-navitem.on', n: '1', side: 'left' }, { t: '＋ Персонаж', n: '2', side: 'top' }, { t: 'Персоны', n: '3', side: 'right' }, { t: 'В этом чате', n: '4', side: 'top' }, { t: 'Паспорт мира', n: '5', side: 'right' }], clip: [70, 60, 1180, 700] }).catch(e => console.log(e.message));
+  await api.shot('x-world');
+  await press(api, 'Персоны'); await sleep(800);
+  await ke(`[...root.querySelectorAll('button')].find(b => /^＋ Персона/.test(b.textContent.trim()))?.click(); await new Promise(r => setTimeout(r, 1500));`);
+  await api.shot('x-persona');
+};
+
+// ---------------- s3.mjs ----------------
+import { picture, press, start, rect } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  const ke = code => run(`const root = [...document.querySelectorAll('*')].filter(n => n.shadowRoot).map(n => n.shadowRoot).find(r => r.querySelector('.ke-page')); ${code}`);
+  await start(api);
+  await click([620, 20]); await sleep(1500);
+  await ke(`[...root.querySelectorAll('*')].find(n => n.textContent.trim() === 'Туманный порт' && !n.children.length).click(); await new Promise(r => setTimeout(r, 1200));`);
+  await press(api, 'Персоны'); await sleep(800);
+  await ke(`[...root.querySelectorAll('*')].find(n => n.textContent.trim() === 'Новая персона' && !n.children.length).click(); await new Promise(r => setTimeout(r, 1500));`);
+  const fields = await ke(`const inputs = [...root.querySelectorAll('input[type=text], input:not([type])')].filter(i => i.getBoundingClientRect().x > 700 && i.getBoundingClientRect().width); inputs.forEach((i, n) => i.dataset.f = n); const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }; set(inputs[0], 'Мира'); set(inputs[1], 'Мирослава, Мирка, Ветрова'); return inputs.map(i => i.getAttribute('aria-label') || i.placeholder);`);
+  console.log(fields);
+  await sleep(500);
+  await picture(api, 'start-persona-card', { marks: ['css:input[data-f="0"]', { t: 'css:input[data-f="1"]' }, { t: 'Включить в мире', side: 'top' }, { t: 'Сохранить', side: 'top' }], clip: [695, 190, 540, 620] });
+  await press(api, 'Сохранить'); await sleep(800);
+  await press(api, 'Включить в мире'); await sleep(1500);
+  await api.shot('x-persona2');
+  // a chat with the narrator
+  await start(api);
+  await press(api, 'Нарраторы'); await sleep(1500);
+  await api.shot('x-narr');
+  await start(api);
+  await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 4000)); document.querySelector('#toast-container')?.remove();`);
+  await api.shot('x-chat');
+  await press(api, 'Настройка').catch(e => console.log(e.message)); await sleep(1000);
+  await api.shot('x-setup');
+};
+
+// ---------------- s5.mjs ----------------
+import { picture, press, start, rect } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  const ke = code => run(`const root = [...document.querySelectorAll('*')].filter(n => n.shadowRoot).map(n => n.shadowRoot).find(r => r.querySelector('.ke-page')); ${code}`);
+  await start(api);
+  await click([620, 20]); await sleep(1500);
+  await ke(`const pen = [...root.querySelectorAll('button')].filter(b => b.textContent.trim() === '✎')[0]; pen.click(); await new Promise(r => setTimeout(r, 1000));`);
+  await ke(`const s = root.querySelector('select[aria-label="Нарраторы мира"]'); s.value = [...s.options].find(o => o.textContent.startsWith('Seraphina')).value; s.dispatchEvent(new Event('change', { bubbles: true })); s.scrollIntoView({ block: 'center' }); await new Promise(r => setTimeout(r, 500));`);
+  await picture(api, 'start-world-narrator', { marks: ['css:select[aria-label="Нарраторы мира"]', { t: 'Сохранить', side: 'right' }], clip: [70, 60, 1180, 760] }).catch(e => console.log(e.message));
+  await press(api, 'Сохранить'); await sleep(1500);
+  await ke(`[...root.querySelectorAll('*')].find(n => n.textContent.trim() === 'Туманный порт' && !n.children.length)?.click(); await new Promise(r => setTimeout(r, 1000)); [...root.querySelectorAll('button')].find(b => b.textContent.trim() === '＋ Персонаж').click(); await new Promise(r => setTimeout(r, 1500)); const i = root.querySelector('input[aria-label="Имя персонажа"]'); i.value = 'Ян'; i.dispatchEvent(new Event('input', { bubbles: true })); const a = root.querySelector('input[aria-label="Другие имена"]'); a.value = 'Ян Корсак, капитан'; a.dispatchEvent(new Event('input', { bubbles: true }));`);
+  await press(api, 'Сохранить'); await sleep(1500);
+  await api.shot('x-char');
+  // narrators window
+  await start(api);
+  await press(api, 'Нарраторы'); await sleep(1500);
+  await picture(api, 'start-narrators', { marks: [{ t: 'Добавить', side: 'top' }, { t: 'css:[title*="чат" i]:not(input)', side: 'bottom' }], clip: [240, 150, 1120, 700] }).catch(e => console.log(e.message));
+  console.log(await run(`const roots = [document]; for (let i = 0; i < roots.length; i++) roots[i].querySelectorAll('*').forEach(n => { if (n.shadowRoot) roots.push(n.shadowRoot); }); return roots.flatMap(r => [...r.querySelectorAll('button[title]')]).filter(n => { const b = n.getBoundingClientRect(); return b.width && b.x > 300 && b.x < 900 && b.y > 380 && b.y < 600; }).map(n => n.title + ' | ' + n.className + ' @' + Math.round(n.getBoundingClientRect().x));`));
+  await start(api);
+  await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 5000)); document.querySelector('#toast-container')?.remove();`);
+  await api.shot('x-chat2');
+};
+
+// ---------------- s6.mjs ----------------
+import { picture, press, start, rect } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  await start(api);
+  await press(api, 'Нарраторы'); await sleep(1500);
+  await picture(api, 'start-narrators', { marks: [{ t: 'Добавить', side: 'top' }, { t: 'css:.pud-crow-open', side: 'bottom' }], clip: [240, 150, 1120, 700] });
+  await start(api);
+  await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 5000));`);
+  await press(api, 'Понятно').catch(e => console.log(e.message)); await sleep(800);
+  await press(api, 'Сцена').catch(e => console.log(e.message)); await sleep(1000);
+  await api.shot('x-chat3');
+  await press(api, 'css:#pud-close-chat .drawer-icon').catch(() => {});
+  await sleep(100);
+  await start(api);
+  await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 5000));`);
+  await press(api, 'Понятно').catch(() => {}); await sleep(800);
+  await picture(api, 'start-chat', { marks: [{ t: [4, 48, 72, 640], side: 'right' }, { t: [1524, 48, 72, 380], side: 'left' }, { t: 'css:#pud-close-chat .drawer-icon', side: 'bottom' }, { t: [402, 908, 796, 88], side: 'left' }] });
+  await press(api, 'Настройка'); await sleep(1000);
+  await picture(api, 'start-chat-setup', { marks: [{ t: 'Настройка', side: 'left' }, { t: [1192, 86, 318, 296], n: '2', side: 'left' }], clip: [1040, 40, 560, 420] });
+  await start(api);
+  await click([620, 20]); await sleep(1500);
+  await picture(api, 'start-window', { marks: [{ t: 'css:.ku-window [title*="отдельн" i], .ku-window [aria-label*="отдельн" i]', side: 'bottom' }, { t: 'css:[title*="Свернуть" i]', side: 'top' }, { t: 'css:[title*="Закрыть" i]', side: 'bottom' }], clip: [60, 40, 1200, 200] }).catch(e => console.log(e.message));
+  console.log(await run(`const roots = [document]; for (let i = 0; i < roots.length; i++) roots[i].querySelectorAll('*').forEach(n => { if (n.shadowRoot) roots.push(n.shadowRoot); }); return roots.flatMap(r => [...r.querySelectorAll('button')]).filter(n => { const b = n.getBoundingClientRect(); return b.width && b.y < 150 && b.y > 90 && b.x > 1000; }).map(n => (n.title || n.getAttribute('aria-label')) + ' | ' + n.className);`));
+};
+
+// ---------------- s7.mjs ----------------
+import { picture, press, start } from './lib.mjs';
+export default async api => {
+  const { sleep, click } = api;
+  await start(api);
+  await click([620, 20]); await sleep(1500);
+  await picture(api, 'start-window', { marks: [{ t: 'css:button[title^="Вынести"]', side: 'bottom' }, { t: 'css:button[title^="Свернуть"]', side: 'bottom' }, { t: 'css:button[title^="Закрыть"]', side: 'bottom' }, { t: [90, 70, 320, 80], side: 'right' }, { t: [1224, 794, 22, 22], side: 'left' }], clip: [60, 40, 1210, 800] });
+  await start(api);
+  await click([1460, 20]); await sleep(2000);
+  await picture(api, 'start-help-window', { marks: [{ t: 'css:.ke-help input[type=search]', side: 'top' }, { t: 'css:.ke-help .ke-nav', side: 'right' }, { t: 'css:.ke-help .ke-gcard', side: 'top' }] }).catch(e => console.log(e.message));
+};
+
+// ---------------- s8.mjs ----------------
+import { picture, start } from './lib.mjs';
+export default async api => {
+  await start(api); await api.click([1460, 20]); await api.sleep(2000);
+  await picture(api, 'start-help-window', { marks: [{ t: 'css:.ke-help input[type=search]', side: 'top' }, { t: 'css:.ke-help .ke-nav', side: 'right' }], clip: [280, 90, 1040, 822] });
+};
+
+// ---------------- c1.mjs ----------------
+import { picture, press, start } from './lib.mjs';
+export default async api => {
+  const { run, sleep } = api;
+  await start(api);
+  await press(api, 'css:#pud-hub-button .drawer-icon'); await press(api, 'Соединение');
+  await run(`const set = (id, v) => { const s = document.querySelector(id); s.value = v; $(s).trigger('change'); $(s).trigger('input'); };
+    set('#main_api', 'openai'); await new Promise(r => setTimeout(r, 800)); set('#chat_completion_source', 'custom'); await new Promise(r => setTimeout(r, 1200));
+    set('#custom_api_url_text', 'https://openrouter.ai/api/v1'); set('#custom_model_id', 'название-модели'); document.querySelector('#main_api').scrollIntoView({ block: 'start' });`);
+  await sleep(1200);
+  await picture(api, 'start-connect-url', { marks: ['css:#chat_completion_source', 'css:#custom_api_url_text', 'css:#api_key_custom', 'css:#custom_model_id', 'css:#api_button_openai'], clip: [330, 100, 940, 800] }).catch(e => console.log(e.message));
+  await api.shot('x-url');
+  await run(`const set = (id, v) => { const s = document.querySelector(id); s.value = v; $(s).trigger('change'); $(s).trigger('input'); };
+    set('#chat_completion_source', 'openai'); await new Promise(r => setTimeout(r, 1200));
+    const field = document.querySelector('#openai_reverse_proxy'); field.closest('.inline-drawer')?.querySelector('.inline-drawer-toggle')?.click(); await new Promise(r => setTimeout(r, 900));
+    set('#openai_reverse_proxy_name', 'Мой прокси'); set('#openai_reverse_proxy', 'https://example.com/v1'); document.querySelector('#chat_completion_source').scrollIntoView({ block: 'start' });`);
+  await sleep(1200);
+  await api.shot('x-proxy');
+  await picture(api, 'start-connect-proxy', { marks: [{ t: 'css:#openai_reverse_proxy_name' }, 'css:#openai_reverse_proxy', 'css:#openai_proxy_access_key', { t: 'css:#save_proxy', side: 'top' }], clip: [330, 100, 940, 800] }).catch(e => console.log(e.message));
+  console.log(await run(`return [...document.querySelectorAll('#openai_reverse_proxy, #openai_proxy_access_key, #openai_reverse_proxy_name, #save_proxy')].map(n => n.id + ' ' + Math.round(n.getBoundingClientRect().y) + ' ' + n.getBoundingClientRect().width)`));
+  // a neutral state again
+  await run(`const set = (id, v) => { const s = document.querySelector(id); s.value = v; $(s).trigger('change'); $(s).trigger('input'); }; set('#openai_reverse_proxy', ''); set('#openai_reverse_proxy_name', ''); await new Promise(r => setTimeout(r, 1500));`);
+};
+
+// ---------------- seed.mjs ----------------
+// invented demo data for the pictures: the world «Туманный порт» as notes, sent through the inbox of the demo tavern
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const here = new URL('./', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1').split('/').map(decodeURIComponent).join('/');
+const dir = `${here}demo-notes`;
+rmSync(dir, { recursive: true, force: true });
+mkdirSync(`${dir}/w`, { recursive: true }); mkdirSync(`${dir}/c`, { recursive: true }); mkdirSync(`${dir}/p`, { recursive: true });
+const note = (folder, name, head, parts) => writeFileSync(`${dir}/${folder}/${name}.md`, `---\n${head}\n---\n${Object.entries(parts).map(([title, text]) => `## ${title}\n${text}`).join('\n\n')}\n`, 'utf8');
+const e = (name, type, short, parts, extra = '') => note('w', name, `тип: ${type}\nкратко: ${short}${extra ? `\n${extra}` : ''}`, parts);
+
+e('Веленград', 'город', 'Портовый город в вечном тумане, живёт торговлей и контрабандой.', { 'Положение и дорога': 'Стоит в устье реки Сольвы. Посуху к нему ведёт одна дорога через болота.', 'Районы и устройство': 'Верхний город на холме и Рыбный квартал у воды.' }, 'алиасы:\n  - порт\nважность: опорная');
+e('Рыбный квартал', 'район', 'Тесные улицы у причалов: склады, трактиры, сети на крышах.', { 'Устройство и атмосфера': 'Пахнет смолой и солью. Фонари горят даже днём.' }, 'родитель: "[[Веленград]]"');
+e('Трактир «Якорь»', 'помещение', 'Трактир у причала, где собираются капитаны.', { 'Планировка': 'Общий зал с очагом, за стойкой дверь на кухню, лестница ведёт в три комнаты.', 'Что внутри': 'Длинные столы, карта залива на стене, клетка с вороном.' }, 'родитель: "[[Рыбный квартал]]"\nсвязи:\n  - "[[Гильдия фонарщиков]] — место встреч"');
+e('Маяк на косе', 'географический_объект', 'Старый маяк на песчаной косе, давно без смотрителя.', { 'Положение и состав': 'Коса уходит в залив на две версты.' }, 'родитель: "[[Веленград]]"');
+e('Туманный угорь', 'фауна', 'Крупная рыба залива, светится в темноте.', { 'Внешний вид': 'Длиной с лодочное весло, бока мерцают зеленоватым.', 'Поведение и повадки': 'Поднимается к поверхности перед штормом.' });
+e('Уголёк', 'компаньон', 'Корабельный кот капитана Яна.', { 'Внешний вид': 'Чёрный, с белой кисточкой на хвосте.', 'Характер и повадки': 'Ворует рыбу и спит на картах.', 'Симпатии и неприязнь': 'Любит Миру, шипит на портовую стражу.' }, 'хозяева:\n  - Ян');
+e('Поморы', 'народ', 'Коренной народ залива: рыбаки и лоцманы.', { 'Язык и имена': 'Имена короткие, фамилии по названию лодки.' });
+e('Туманорождённые', 'раса', 'Люди, родившиеся во время великого тумана: видят в темноте.', { 'Физиология и внешний вид': 'Светлые, почти прозрачные глаза.' });
+e('Гильдия фонарщиков', 'организация', 'Следит за огнями порта и знает все ночные тайны.', { 'Тип и назначение': 'Цех, который зажигает фонари и продаёт сведения.' });
+e('Компас Тихого Ветра', 'предмет', 'Компас, который показывает не на север, а на потерянное.', { 'Внешний вид': 'Латунный, с треснутой крышкой.', 'Свойства и способности': 'Стрелка тянется к вещи, о которой думает владелец.' }, 'алиасы:\n  - компас');
+e('Туманная магия', 'магия', 'Умение лепить туман: прятать, путать, звать.', { 'Hard Rules': 'Без воды рядом магия не действует. За большое заклинание платят памятью об одном дне.' });
+e('Ночь погасших огней', 'историческое_событие', 'Двенадцать лет назад порт на одну ночь остался без света.', { 'Ход события': 'Все фонари погасли разом, из залива не вернулись семь лодок.' });
+
+writeFileSync(`${dir}/w/паспорт.md`, `---\nтип: паспорт\nвид: оригинальный\nглубина: средний\n---\n## О мире\nПортовый город в вечном тумане. Эпоха парусов и масляных фонарей, немного тихой магии. Тон — приключение с тайной.\n## План\n- Основа: готово\n- Мироздание: готово\n- Земли крупно: готово\n- История: в работе\n- Силы: на проверке\n## Очередь\n- Смотритель маяка | персонаж | Маяк на косе → Положение и состав | кто погасил огонь в ту ночь\n## Недавно\n- Описаны порт и трактир «Якорь»\n`, 'utf8');
+
+const sheet = (folder, name, aliases, race, parts) => writeFileSync(`${dir}/${folder}/${name}.md`, `---\naliases:\n${aliases.map(a => `  - ${a}`).join('\n')}\nраса: "${race}"\n---\n${Object.entries(parts).map(([t, x]) => `### ${t}\n${x}`).join('\n\n')}\n`, 'utf8');
+sheet('c', 'Ян', ['Ян Корсак', 'капитан'], '', { 'Basic Info': 'Капитан шхуны «Чайка», 29 лет.', 'Visual': 'Высокий, загорелый, тёмные волосы собраны в хвост, шрам через левую бровь.', 'Voice': 'Низкий, с хрипотцой. Говорит коротко.', 'Character and psychology': 'Осторожен с чужими, своим предан. Не выносит вранья.' });
+sheet('c', 'Лиза', ['Лиза Фонарщица', 'Елизавета'], '[[Туманорождённые]]', { 'Basic Info': 'Мастер гильдии фонарщиков, 24 года.', 'Visual': 'Маленькая, веснушчатая, светлые глаза, рыжая коса.', 'Voice': 'Быстрый звонкий говор.', 'Character and psychology': 'Любопытная и язвительная, умеет хранить чужие секреты за плату.' });
+
+const zk = 'D:/Ролевые/PR LOVE/100_my_developments/SillyTavern/Закулисье-библиотека/tools/zk.mjs';
+const DATA = `${here}sandbox/data/default-user`;
+for (const folder of ['w', 'c']) console.log(execFileSync('node', [zk, 'send', `${dir}/${folder}`, '--world', 'Туманный порт', '--data', DATA], { encoding: 'utf8' }));
+
+// ---------------- state.mjs ----------------
+// invented chat state for the pictures: who is on stage, events and a secret, acquaintance, relationship lines, a quest, clothes
+import { start, press } from './lib.mjs';
+export default async api => {
+  const { run, sleep } = api;
+  await start(api);
+  await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 6000));`);
+  console.log(await run(`
+    const core = await import('/scripts/extensions/third-party/SillyTavern-Zakulisie/src/core/index.js');
+    const ctx = SillyTavern.getContext();
+    ctx.chat[0].mes = 'В трактире «Якорь» пахнет смолой и горячим вином. *Капитан Ян раскладывает на столе мокрую карту залива.* «Ты опоздала, — говорит он, не поднимая глаз. — Туман уже встал». Лиза у окна подкручивает фитиль фонаря и делает вид, что не слушает.';
+    let s = ctx.chatMetadata['kulisy.v1'];
+    const id = name => Object.values(s.entities).find(e => e.name === name).id;
+    const yan = id('Ян'), liza = id('Лиза'), mira = id('Мира');
+    let n = 0;
+    const op = (type, payload) => core.createOperation(type, payload, { id: 'demo-' + (++n), timestamp: new Date().toISOString() });
+    const ops = [
+      op('scene.set', { presentIds: [yan, liza, mira], location: 'Трактир «Якорь»' }),
+      op('event.add', { item: { id: 'ev1', text: 'Мира опоздала на встречу в трактире', witnessIds: [yan, liza, mira], location: 'Трактир «Якорь»' } }),
+      op('event.add', { item: { id: 'ev2', text: 'Лиза погасила огонь на маяке в ту самую ночь', witnessIds: [liza], secret: true, own: true, detail: 'Она сделала это по приказу гильдии и никому не рассказала.', condition: 'когда Мира найдёт журнал смотрителя' } }),
+      op('event.add', { item: { id: 'ev3', text: 'Ян нашёл в тумане пустую лодку', witnessIds: [yan], location: 'Маяк на косе' } }),
+      op('acquaintance.set', { firstId: yan, secondId: mira, status: core.ACQUAINTANCE_STATUSES.at(-2) ?? core.ACQUAINTANCE_STATUSES[0] }),
+      op('relationship.upsert', { from: yan, to: mira, scales: { affection: 25, trust: 40 } }),
+      op('relationship.upsert', { from: liza, to: mira, scales: { trust: -10 } }),
+      op('relationship.upsert', { from: yan, to: liza, scales: { trust: 15 } }),
+      op('quest.add', { item: { id: 'q1', name: 'Найти смотрителя маяка', text: 'Выяснить, кто погасил огонь в ту ночь.', steps: [{ id: 's1', text: 'Расспросить в трактире' }, { id: 's2', text: 'Осмотреть маяк' }] } }),
+      op('wardrobe.set', { entityId: yan, outfit: 'потёртый морской бушлат, высокие сапоги' }),
+      op('wardrobe.set', { entityId: liza, outfit: 'зелёное платье, кожаный фартук фонарщицы' }),
+      op('heat.set', { value: 30 }),
+    ];
+    const done = [];
+    for (const one of ops) { try { s = core.applyOperations(s, [one]); done.push('ok ' + one.type); } catch (error) { done.push(one.type + ': ' + error.message); } }
+    const rel = Object.values(s.relationships).find(r => r.from === yan && r.to === mira);
+    if (rel) for (const [type, text] of [['memory.add', 'Мира вытащила его из воды в прошлом году'], ['tension.add', 'Он не простил ей опоздание на отплытие']]) { try { s = core.applyOperations(s, [op(type, { relationshipId: rel.id, from: yan, to: mira, item: text })]); done.push('ok ' + type); } catch (error) { done.push(type + ': ' + error.message); } }
+    ctx.chatMetadata['kulisy.v1'] = s;
+    await ctx.saveMetadata(); await ctx.saveChat();
+    return done.concat(core.ACQUAINTANCE_STATUSES, s.config.scales.map(x => x.id));
+  `));
+  await sleep(3000);
+  await start(api);
+  await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 6000));`);
+  await press(api, 'Понятно').catch(() => {});
+  await sleep(1500);
+  await api.shot('x-state');
+};
+
+// ---------------- scene.mjs ----------------
+// the pictures of the sections «Сцена» and «Шторка»
+import { picture, press, start } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  const open = async () => {
+    await start(api);
+    await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 6000));`);
+    await press(api, 'Понятно').catch(() => {}); await sleep(600);
+    await run(`const roots=[document];for(let i=0;i<roots.length;i++)roots[i].querySelectorAll('*').forEach(n=>{if(n.shadowRoot)roots.push(n.shadowRoot)});roots.flatMap(r=>[...r.querySelectorAll('button')]).filter(b=>b.textContent.trim()==='×'&&b.getBoundingClientRect().y<110&&b.getBoundingClientRect().x>1100&&b.getBoundingClientRect().width).forEach(b=>b.click()); document.querySelector('#toast-container')?.remove();`);
+    await sleep(500);
+  };
+  const L = [0, 40, 425, 680];
+  const R = [1175, 40, 425, 680];
+  const leftY = { scene: 115, frame: 170, quests: 224, media: 279, clothes: 335, places: 390, way: 445, threads: 500, mood: 555, bonds: 610, secrets: 665 };
+  const rightY = { time: 112, weather: 168, teller: 227, sounds: 289, out: 346, setup: 400 };
+  const safe = async (name, fn) => { try { await fn(); } catch (error) { console.log(name, error.message); } };
+
+  await open();
+  const tab = async (y, x = 40) => { await click([x, y]); await sleep(700); };
+  // the pages of the left drawer
+  await safe('scene', async () => { await tab(leftY.scene); await tab(leftY.scene); await api.shot('x1'); await picture(api, 'rail-scene', { clip: L }); });
+  await safe('chip', async () => { await click([360, 135]); await sleep(900); await picture(api, 'rail-kick', { clip: [0, 40, 425, 900] }); await click([360, 135]); });
+  await safe('growth', async () => { await press(api, '📏 Рост'); await sleep(900); await picture(api, 'rail-height', { clip: [0, 40, 425, 860] }); await press(api, '📏 Рост'); });
+  await safe('near', async () => { await press(api, '🔥 Близость'); await sleep(1200); await press(api, 'css:button[title*="Кубик"]').catch(async () => click([40, 172])); await sleep(900); await picture(api, 'rail-dice', { clip: [0, 40, 425, 940] }); await open(); await tab(leftY.scene); await press(api, '☕ Быт'); });
+  for (const [key, name] of [['frame', 'rail-frame'], ['quests', 'rail-quests'], ['media', 'rail-media'], ['clothes', 'rail-clothes'], ['places', 'rail-places'], ['way', 'rail-way'], ['threads', 'rail-threads'], ['mood', 'rail-mood'], ['bonds', 'rail-bonds'], ['secrets', 'rail-secrets']]) {
+    await safe(name, async () => { await tab(leftY[key]); await picture(api, name, { clip: L }); });
+    if (key === 'media') await safe('songs', async () => { await press(api, 'Песни для рассказчика'); await sleep(700); await picture(api, 'rail-songs', { clip: L }); });
+  }
+  await open();
+  for (const [key, name] of [['weather', 'rail-weather'], ['teller', 'rail-teller'], ['sounds', 'rail-sounds'], ['out', 'rail-out'], ['setup', 'rail-setup']]) {
+    await safe(name, async () => { await tab(rightY[key], 1558); await picture(api, name, { clip: R }); });
+    if (key === 'teller') await safe('repeats', async () => { await press(api, 'Повторы'); await sleep(700); await picture(api, 'rail-repeats', { clip: R }); });
+  }
+  await safe('time', async () => { await tab(rightY.time, 1558); await picture(api, 'rail-time', { clip: R }); });
+  // the window «Сцена»
+  await open();
+  await click([614, 20]); await sleep(2000);
+  const box = { around: ['css:button[title^="Закрыть Закулисье"]', 'Проанализировать историю'], pad: 0 };
+  const W = [70, 108, 1190, 780];
+  const tabs = [['Сейчас', 'scene-now', ['Проанализировать историю', 'Проверить последний ответ']], ['Персонажи', 'scene-people', ['+ Персонаж', 'Из карточек', 'Знакомства']], ['Хроника', 'scene-chronicle', ['Включить']], ['События', 'scene-events', ['Добавить событие']], ['Секреты', 'scene-secrets', ['Создать секрет']], ['Настройка чата', 'scene-setup', []]];
+  for (const [title, name, marks] of tabs) {
+    await safe(name, async () => {
+      await press(api, title); await sleep(1000);
+      const area = await run(`const host=[...document.querySelectorAll('*')].find(n=>n.shadowRoot?.querySelector('button[title^="Закрыть"]') && n.shadowRoot.querySelector('.ku-window, [class*=window]')); const w = host?.shadowRoot.querySelector('button[title^="Закрыть"]').closest('.ku-window, [class*=window]'); if(!w) return null; const b=w.getBoundingClientRect(); return [b.x,b.y,b.width,b.height];`);
+      console.log(name, JSON.stringify(area));
+      await picture(api, name, { marks: marks.map(t => ({ t, side: 'bottom' })), clip: W });
+    });
+  }
+  await safe('dossier', async () => { await press(api, 'Персонажи'); await sleep(800); await press(api, 'Ян Корсак, капитан').catch(() => press(api, 'Ян')); await sleep(1200); await api.shot('x-dossier'); await picture(api, 'scene-dossier', { clip: W }); });
+};
+
+// ---------------- rel.mjs ----------------
+// pictures of «Отношения» and of every page of the settings window
+import { writeFileSync } from 'node:fs';
+import { picture, press, start, rect } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  const safe = async (name, fn) => { try { await fn(); } catch (error) { console.log(name, error.message); } };
+  const chat = async () => {
+    await start(api);
+    await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 6000));`);
+    await press(api, 'Понятно').catch(() => {}); await sleep(600);
+    await run(`document.querySelector('#toast-container')?.remove();`);
+  };
+  const W = [70, 108, 1190, 780];
+  await chat();
+  await click([676, 20]); await sleep(2000);
+  await safe('overview', async () => {
+    await picture(api, 'rel-overview', { marks: ['css:[aria-label="Кто испытывает"]', 'css:[aria-label="К кому"]', { t: '⇅', side: 'bottom' }], clip: W }).catch(async () => picture(api, 'rel-overview', { clip: W }));
+    await run(`const roots=[...document.querySelectorAll('*')].filter(n=>n.shadowRoot).map(n=>n.shadowRoot); const b=roots.flatMap(r=>[...r.querySelectorAll('button')]).find(b=>/факторы роста/i.test(b.title)); b.closest('.card, section, div').scrollIntoView({block:'start'}); await new Promise(r=>setTimeout(r,500));`);
+    await picture(api, 'rel-line', { marks: [{ t: 'css:button[title^="Показывается в обзоре"]', side: 'top' }, { t: 'css:button[title^="Настройки линии"]', side: 'bottom' }, { t: 'css:button[title="Удалить линию"]', side: 'top' }], clip: W });
+    await press(api, 'css:button[title^="Настройки линии"]'); await sleep(1200);
+    await api.shot('x-factors');
+    await picture(api, 'rel-factors', { clip: W });
+  });
+  await chat(); await click([676, 20]); await sleep(2000);
+  await safe('records', async () => { await press(api, 'Записи'); await sleep(800); await picture(api, 'rel-records', { marks: [{ t: '+ Запись', side: 'bottom' }], clip: W }); await press(api, '+ Запись'); await sleep(900); await picture(api, 'rel-record-new', { clip: W }); });
+  await safe('triangles', async () => { await press(api, 'Треугольники'); await sleep(900); await picture(api, 'rel-triangles', { clip: W }); });
+  // the settings window: every button of its menu and every tab inside
+  const { SETTINGS_MENU } = await import('file:///' + encodeURI('D:/Ролевые/PR LOVE/100_my_developments/SillyTavern/Закулисье-библиотека/src/ui/pages/help-links.js'));
+  await chat();
+  await click([430, 20]); await sleep(1500);
+  let report = '';
+  let n = 0;
+  for (const item of SETTINGS_MENU) {
+    if (item.title === 'Таверна') continue;
+    const pages = item.pages ?? [[item.open, item.title]];
+    await safe(item.title, async () => { await press(api, item.title); await sleep(900); });
+    for (const [id, label] of pages) {
+      await safe(label, async () => {
+        if (item.pages && item.pages.length > 1) { await press(api, label); await sleep(900); }
+        const name = `set-${id}`;
+        const box = await run(`const roots=[document];for(let i=0;i<roots.length;i++)roots[i].querySelectorAll('*').forEach(n=>{if(n.shadowRoot)roots.push(n.shadowRoot)}); const all=roots.flatMap(r=>[...r.querySelectorAll('button,[role=button]')]).filter(b=>/Закрыть Закулисье|Закрыть/.test(b.title)&&b.getBoundingClientRect().width); const b=all.at(-1); let w=b; while(w && !(w.getBoundingClientRect().width>700 && w.getBoundingClientRect().height>500)) w=w.parentElement; if(!w) return null; const r=w.getBoundingClientRect(); return [r.x,r.y,r.width,r.height];`);
+        await picture(api, name, { clip: box ?? [320, 90, 960, 820] });
+        report += `\n## ${name} ${item.title} / ${label}\n` + await run(`const roots=[document];for(let i=0;i<roots.length;i++)roots[i].querySelectorAll('*').forEach(n=>{if(n.shadowRoot)roots.push(n.shadowRoot)}); const [x,y,w,h]=${JSON.stringify(box ?? [320, 90, 960, 820])}; const out=[]; for(const r of roots) for(const n of r.querySelectorAll('*')){ if(['STYLE','OPTION','SCRIPT'].includes(n.tagName))continue; const own=[...n.childNodes].filter(c=>c.nodeType===3).map(c=>c.textContent.trim()).filter(Boolean).join(' '); if(!own && !n.getAttribute('title'))continue; const b=n.getBoundingClientRect(); if(!b.width||b.x<x+190||b.x>x+w||b.y<y+60||b.y>y+2600)continue; out.push(own+(n.getAttribute('title')?' {'+n.getAttribute('title').slice(0,220)+'}':'')); } return [...new Set(out)].join(' | ').slice(0, 3800);`) + '\n';
+        n += 1;
+      });
+    }
+  }
+  writeFileSync(new URL('./settings.txt', import.meta.url), report);
+  console.log('pages', n);
+};
+
+// ---------------- rel3.mjs ----------------
+import { picture, press, start } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  await start(api);
+  await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 6000));`);
+  await press(api, 'Понятно').catch(() => {}); await sleep(600);
+  await click([676, 20]); await sleep(2000);
+  const ALL = `const roots=[document];for(let i=0;i<roots.length;i++)roots[i].querySelectorAll('*').forEach(n=>{if(n.shadowRoot)roots.push(n.shadowRoot)});`;
+  await run(`${ALL} const b=roots.flatMap(r=>[...r.querySelectorAll('button')]).find(b=>b.title.startsWith('Настройки линии') && b.getBoundingClientRect().width); b.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,300)); b.click(); await new Promise(r=>setTimeout(r,1500));`);
+  await press(api, 'Факторы роста…'); await sleep(1500);
+  await api.shot('x-factors');
+  console.log(await run(`${ALL} const out=[]; for(const r of roots) for(const n of r.querySelectorAll('button,h3,h4,label,p,summary')){ const b=n.getBoundingClientRect(); if(b.width && b.x>250 && b.x<1250 && b.y>100 && b.y<900) out.push(n.textContent.replace(/\s+/g,' ').trim().slice(0,90)); } return [...new Set(out)].join(' | ').slice(0,2500)`));
+  await picture(api, 'rel-factors', { clip: [70, 60, 1190, 880] });
+};
+
+// ---------------- set2.mjs ----------------
+// the rest of the settings: the visual pages, the module pages, threads
+import { writeFileSync } from 'node:fs';
+import { picture, press, start } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  const safe = async (name, fn) => { try { await fn(); } catch (error) { console.log(name, error.message); } };
+  const ALL = `const roots=[document];for(let i=0;i<roots.length;i++)roots[i].querySelectorAll('*').forEach(n=>{if(n.shadowRoot)roots.push(n.shadowRoot)});`;
+  const open = async () => {
+    await start(api);
+    await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 6000));`);
+    await press(api, 'Понятно').catch(() => {}); await sleep(600);
+    await click([430, 20]); await sleep(1500);
+  };
+  const BOX = [320, 90, 960, 820];
+  // a button of the menu of the settings window (the left column of it), scrolled into view first
+  const menu = async text => { const p = await run(`${ALL} const list=roots.flatMap(r=>[...r.querySelectorAll('button,[role=button],[role=tab]')]).filter(n=>n.textContent.replace(/\\s+/g,' ').trim()===${JSON.stringify(text)} && n.getBoundingClientRect().width && n.getBoundingClientRect().x>300 && n.getBoundingClientRect().x<560); const n=list.at(-1); if(!n) return null; n.scrollIntoView({block:'nearest'}); await new Promise(r=>setTimeout(r,300)); const b=n.getBoundingClientRect(); return [b.x+b.width/2,b.y+b.height/2];`); if (!p) throw new Error('no menu item ' + text); await click(p); };
+  const tab = async text => { const p = await run(`${ALL} const list=roots.flatMap(r=>[...r.querySelectorAll('button,[role=tab]')]).filter(n=>n.textContent.trim()===${JSON.stringify(text)} && n.getBoundingClientRect().width && n.getBoundingClientRect().x>540); const n=list[0]; if(!n) return null; const b=n.getBoundingClientRect(); return [b.x+b.width/2,b.y+b.height/2];`); if (!p) throw new Error('no tab ' + text); await click(p); };
+  const dumpText = () => run(`${ALL} const out=[]; for(const r of roots) for(const n of r.querySelectorAll('*')){ if(['STYLE','OPTION','SCRIPT'].includes(n.tagName))continue; const own=[...n.childNodes].filter(c=>c.nodeType===3).map(c=>c.textContent.trim()).filter(Boolean).join(' '); if(!own)continue; const b=n.getBoundingClientRect(); if(!b.width||b.x<545||b.x>1270||b.y<150||b.y>2400)continue; out.push(own); } return [...new Set(out)].join(' | ').slice(0, 2600);`);
+  let report = '';
+  const shoot = async (name, label) => { await sleep(900); await picture(api, name, { clip: BOX }); report += `\n## ${name} ${label}\n${await dumpText()}\n`; };
+  await open();
+  console.log(await run(`${ALL} return [...new Set(roots.flatMap(r=>[...r.querySelectorAll('button,[role=button],[role=tab]')]).filter(n=>{const b=n.getBoundingClientRect(); return b.width && b.x>300 && b.x<560}).map(n=>n.textContent.replace(/\\s+/g,' ').trim()))].join(';')`));
+  await safe('threads', async () => { await menu('Нити'); await shoot('set-threads', 'Нити'); });
+  for (const [label, id] of [['Визуальные пресеты', 'vpresets'], ['Фон', 'bg'], ['Палитра', 'palette'], ['Иконки', 'icons'], ['Узор на окнах', 'ornament'], ['Расположение', 'k-layout']]) {
+    await safe(label, async () => { await menu(label).catch(async () => { await menu('Оформление'); await sleep(500); await tab(label); }); await shoot(`set-${id}`, label); });
+  }
+  let i = 0;
+  for (const label of ['Отношения', 'Знания и сцена', 'Хроника', 'Суфлёр', 'Энциклопедия миров', 'Автоматика']) {
+    await safe(label, async () => {
+      await open(); await menu('Модули'); await sleep(700);
+      const p = await run(`${ALL} const heads=roots.flatMap(r=>[...r.querySelectorAll('*')]).filter(n=>n.children.length===0 && n.textContent.trim()===${JSON.stringify(label)} && n.getBoundingClientRect().x>540 && n.getBoundingClientRect().width); let n=heads[0]; while(n && ![...n.querySelectorAll('button')].some(b=>b.textContent.trim()==='Настроить')) n=n.parentElement; const b=[...n.querySelectorAll('button')].find(b=>b.textContent.trim()==='Настроить').getBoundingClientRect(); return [b.x+b.width/2,b.y+b.height/2];`);
+      await click(p); await shoot(`set-mod${++i}`, label);
+    });
+  }
+  writeFileSync(new URL('./settings2.txt', import.meta.url), report);
+};
+
+// ---------------- set4.mjs ----------------
+// the page of the encyclopedia in the settings window (it said «unavailable» before the fix)
+import { picture, press, start } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  const ALL = `const roots=[document];for(let i=0;i<roots.length;i++)roots[i].querySelectorAll('*').forEach(n=>{if(n.shadowRoot)roots.push(n.shadowRoot)});`;
+  await start(api);
+  await run(`const ctx = SillyTavern.getContext(); await ctx.selectCharacterById(ctx.characters.findIndex(c => c.name === 'Seraphina')); await new Promise(r => setTimeout(r, 6000));`);
+  await press(api, 'Понятно').catch(() => {}); await sleep(600);
+  await click([430, 20]); await sleep(1500);
+  await press(api, 'Модули'); await sleep(900);
+  const point = await run(`${ALL} const heads=roots.flatMap(r=>[...r.querySelectorAll('*')]).filter(n=>n.children.length===0 && n.textContent.trim()==='Энциклопедия миров' && n.getBoundingClientRect().x>540 && n.getBoundingClientRect().width); let n=heads.at(-1); while(n && ![...n.querySelectorAll('button')].some(b=>b.textContent.trim()==='Настроить')) n=n.parentElement; if(!n) return null; const b=[...n.querySelectorAll('button')].find(b=>b.textContent.trim()==='Настроить'); b.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,300)); const q=b.getBoundingClientRect(); return [q.x+q.width/2,q.y+q.height/2];`);
+  console.log(JSON.stringify(point));
+  await click(point); await sleep(3000);
+  await picture(api, 'set-mod5', { clip: [320, 90, 960, 820] });
+  console.log(await run(`${ALL} return roots.flatMap(r=>[...r.querySelectorAll('p,h3,label,span,button')]).filter(n=>{const b=n.getBoundingClientRect(); return b.width&&b.x>540&&b.x<1270&&b.y>150&&b.y<900&&!n.children.length}).map(n=>n.textContent.trim()).filter(Boolean).join(' | ').slice(0,900)`));
+};
+
+// ---------------- enc.mjs ----------------
+// the pictures of the encyclopedia: gallery, world settings, people, a record, groups, passport, archive, map, links, travel
+import { writeFileSync } from 'node:fs';
+import { picture, press, start } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click } = api;
+  const safe = async (name, fn) => { try { await fn(); } catch (error) { console.log(name, error.message); } };
+  const ALL = `const roots=[document];for(let i=0;i<roots.length;i++)roots[i].querySelectorAll('*').forEach(n=>{if(n.shadowRoot)roots.push(n.shadowRoot)});const page=roots.find(r=>r.querySelector?.('.ke-page'));`;
+  let report = '';
+  const W = [70, 60, 1180, 760];
+  const shoot = async (name, label, marks = []) => {
+    await sleep(900);
+    await picture(api, name, { marks, clip: W }).catch(async error => { console.log(name, error.message); await picture(api, name, { clip: W }); });
+    report += `\n## ${name} ${label}\n` + await run(`${ALL} const out=[]; for(const r of roots){ if(r===document)continue; for(const n of r.querySelectorAll('*')){ if(['STYLE','OPTION','SCRIPT'].includes(n.tagName))continue; const b=n.getBoundingClientRect(); if(!b.width||b.x<80||b.x>1240||b.y<150||b.y>2200)continue; const own=[...n.childNodes].filter(c=>c.nodeType===3).map(c=>c.textContent.trim()).filter(Boolean).join(' '); const t=own||(n.matches('input,select,textarea')?'['+(n.getAttribute('aria-label')||n.placeholder||'')+']':''); const title=n.getAttribute('title'); if(t||title) out.push(t+(title?' {'+title.slice(0,150)+'}':'')); } } return [...new Set(out)].join(' | ').slice(0, 2600);`) + '\n';
+  };
+  const go = async (...texts) => { for (const text of texts) { await press(api, text); await sleep(900); } };
+  const open = async () => { await start(api); await click([620, 20]); await sleep(1800); };
+  const world = async () => { await open(); await run(`${ALL} [...page.querySelectorAll('*')].find(n => n.textContent.trim() === 'Туманный порт' && !n.children.length).click(); await new Promise(r => setTimeout(r, 1200));`); };
+
+  await open(); await shoot('enc-gallery', 'галерея', [{ t: '＋ Мир', side: 'bottom' }, { t: '＋ Папка', side: 'bottom' }, { t: 'Галерея', side: 'bottom' }]);
+  await safe('archive', async () => { await run(`${ALL} [...page.querySelectorAll('*')].find(n => n.textContent.trim() === 'Архив' && !n.children.length).click(); await new Promise(r => setTimeout(r, 1200));`); await shoot('enc-archive', 'архив'); });
+  await safe('chars', async () => { await world(); await shoot('enc-people', 'персонажи', [{ t: '＋ Персонаж', side: 'bottom' }, { t: 'Взять из Архива', side: 'bottom' }]); await run(`${ALL} [...page.querySelectorAll('*')].find(n => n.textContent.trim() === 'Лиза' && !n.children.length).click(); await new Promise(r => setTimeout(r, 1500));`); await shoot('enc-card', 'карточка персонажа');
+    await run(`${ALL} const t=page.querySelector('textarea'); t?.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,400));`); await shoot('enc-card-sections', 'разделы карточки');
+    await run(`${ALL} const b=[...page.querySelectorAll('button')].find(b=>b.textContent.trim()==='Написать разделы'); b?.scrollIntoView({block:'center'}); b?.click(); await new Promise(r=>setTimeout(r,900));`); await shoot('enc-card-write', 'написать разделы'); });
+  await safe('personas', async () => { await world(); await go('Персоны'); await shoot('enc-personas', 'персоны'); await go('Рода и семьи'); await shoot('enc-kin', 'рода'); });
+  await safe('places', async () => { await world(); await go('Локации'); await shoot('enc-places', 'локации', [{ t: '＋ Запись', side: 'bottom' }]); await run(`${ALL} [...page.querySelectorAll('*')].find(n => n.textContent.trim() === 'Веленград' && !n.children.length && n.getBoundingClientRect().x>300).click(); await new Promise(r => setTimeout(r, 1500));`); await shoot('enc-record', 'запись');
+    await run(`${ALL} const s=[...page.querySelectorAll('select')].find(s=>/астро|Всегда|упомянут/i.test(s.textContent) && s.getBoundingClientRect().width); s?.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,400));`); await shoot('enc-record-sections', 'разделы записи');
+    await run(`${ALL} const b=[...page.querySelectorAll('*')].find(n=>!n.children.length && /Внутри|Карточки в разделе/.test(n.textContent) && n.getBoundingClientRect().x>400); b?.scrollIntoView({block:'center'}); await new Promise(r=>setTimeout(r,400));`); await shoot('enc-record-inside', 'вложенные'); });
+  await safe('new', async () => { await world(); await go('Живой мир'); await shoot('enc-living', 'живой мир'); await run(`${ALL} [...page.querySelectorAll('button')].find(b=>b.textContent.trim()==='＋ Запись')?.click(); await new Promise(r=>setTimeout(r,900));`); await shoot('enc-record-new', 'новая запись'); });
+  for (const [label, id] of [['Народы и расы', 'enc-peoples'], ['Общество', 'enc-society'], ['Предметы и ресурсы', 'enc-things'], ['Системы мира', 'enc-systems'], ['История', 'enc-history']]) await safe(id, async () => { await world(); await go(label); await shoot(id, label); });
+  await safe('passport', async () => { await world(); await go('Паспорт мира'); await shoot('enc-passport', 'паспорт'); await run(`${ALL} const b=[...page.querySelectorAll('*')].find(n=>!n.children.length && /Отличия от канона|Очередь/.test(n.textContent)); b?.scrollIntoView({block:'start'}); await new Promise(r=>setTimeout(r,400));`); await shoot('enc-passport-queue', 'паспорт очередь'); });
+  for (const [x, id] of [[740, 'enc-map'], [860, 'enc-graph']]) await safe(id, async () => { await start(api); await click([x - (id === 'enc-map' ? 0 : 0), 20]); await sleep(2500); await shoot(id, id); });
+  await safe('travel', async () => { await start(api); await click([740, 20]); await sleep(2000); await go('Путь'); await shoot('enc-travel', 'путь'); });
+  for (const [x, id] of [[980, 'win-wardrobe'], [1100, 'win-quests'], [1220, 'win-calendar'], [1340, 'win-media']]) await safe(id, async () => { await start(api); await click([x, 20]); await sleep(2500); await shoot(id, id); });
+  writeFileSync(new URL('./enc.txt', import.meta.url), report);
+};
+
+// ---------------- view-all.mjs ----------------
+// every card of the new help is opened in the demo tavern: pictures load, no raw marks are left in the text
+import { start } from './lib.mjs';
+export default async api => {
+  const { run, sleep, click, shot } = api;
+  const ke = code => run(`const root = [...document.querySelectorAll('*')].filter(n => n.shadowRoot).map(n => n.shadowRoot).find(r => r.querySelector('.ke-help')); const wait = ms => new Promise(r => setTimeout(r, ms)); ${code}`);
+  await start(api);
+  await click([1460, 20]); await sleep(2000);
+  await shot('v-front');
+  const categories = await ke(`return [...root.querySelectorAll('.ke-help .ke-navitem .ke-navname')].map(n => n.textContent)`);
+  const bad = [];
+  let cards = 0;
+  let pictures = 0;
+  for (const category of categories) {
+    if (/Все разделы|Удал|Скопировать/.test(category)) continue;
+    const result = await ke(`
+      const nav = () => [...root.querySelectorAll('.ke-help .ke-navitem')].find(n => n.querySelector('.ke-navname').textContent === ${JSON.stringify(category)});
+      nav().click(); await wait(300);
+      const titles = [...root.querySelectorAll('.ke-help .ke-gcard .ke-gtitle')].map(n => n.textContent);
+      const bad = []; let pictures = 0;
+      for (const title of titles) {
+        const tile = [...root.querySelectorAll('.ke-help .ke-gcard')].find(n => n.querySelector('.ke-gtitle').textContent === title);
+        if (!tile) { bad.push(title + ': нет плитки'); continue; }
+        tile.click(); await wait(120);
+        const detail = root.querySelector('.ke-gdetail');
+        const images = [...detail.querySelectorAll('img.ke-gimg')];
+        for (const image of images) { image.loading = 'eager'; await Promise.race([image.decode().catch(() => {}), wait(4000)]); if (!image.naturalWidth) bad.push(title + ': не загрузилась ' + image.src.split('/').pop()); }
+        pictures += images.length;
+        const text = detail.innerText;
+        if (/\\]\\(go:|\\*\\*|undefined|\\[object/.test(text)) bad.push(title + ': сырые пометки: ' + text.match(/.{0,30}(\\]\\(go:|\\*\\*|undefined|\\[object).{0,30}/)[0]);
+        detail.querySelector('.ke-back')?.click(); await wait(120);
+        if (!root.querySelector('.ke-help .ke-gcard')) { nav().click(); await wait(300); }
+      }
+      return { n: titles.length, bad, pictures };`);
+    cards += result.n; pictures += result.pictures; bad.push(...result.bad.map(line => `${category} / ${line}`));
+    console.log(category, result.n);
+  }
+  console.log(`карточек ${cards}, картинок ${pictures}, замечаний ${bad.length}`);
+  console.log(bad.slice(0, 40).join('\n'));
+  await ke(`[...root.querySelectorAll('.ke-help .ke-navitem')].find(n => n.textContent.includes('Шторка')).click(); await wait(500); [...root.querySelectorAll('.ke-help .ke-gcard')].find(n => n.textContent.includes('Пнуть героя')).click(); await wait(1200);`);
+  await shot('v-kick');
+};
+
+// ---------------- sheet.mjs ----------------
+// a contact sheet of pictures: SHEET="a,b,c" OUT=name COLS=4 node shot.mjs sheet.mjs
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { OUT } from './lib.mjs';
+export default async api => {
+  const here = new URL('./', import.meta.url);
+  const names = process.env.SHEET.split(',');
+  const cells = names.map(name => {
+    const png = new URL(`shots/${name}.png`, here);
+    const data = existsSync(png) ? `data:image/png;base64,${readFileSync(png).toString('base64')}` : `data:image/webp;base64,${readFileSync(`${OUT}/${name}.webp`).toString('base64')}`;
+    return `<figure><figcaption>${name}</figcaption><img src="${data}"></figure>`;
+  }).join('');
+  const cols = Number(process.env.COLS || 4);
+  writeFileSync(new URL('sheet.html', here), `<body style="margin:0;display:grid;grid-template-columns:repeat(${cols},1fr);gap:6px;background:#333;align-items:start"><style>figure{margin:0;background:#fff}img{width:100%;display:block}figcaption{font:bold 15px Arial;background:#000;color:#fff;padding:1px 4px}</style>${cells}`);
+  await api.open(new URL('sheet.html', here).href);
+  await api.sleep(800);
+  const h = await api.run('return document.body.scrollHeight');
+  await api.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: Math.min(h, 2400), deviceScaleFactor: 1, mobile: false });
+  await api.sleep(500);
+  await api.shot(process.env.OUT || 'sheet');
+};

@@ -108,7 +108,7 @@ export function createDialogs(ctx) {
     };
     tropeSelect.addEventListener('change', describeTrope);
     describeTrope();
-    // The model writes the trope for these three from the lorebook; the template is the fallback.
+    // The model writes the trope for these three from the cards; the template is the fallback.
     const applyTrope = button('Применить троп', 'btn', async () => {
       applyTrope.disabled = true;
       try {
@@ -119,7 +119,7 @@ export function createDialogs(ctx) {
         let additions = [];
         let suggestedGoal = '';
         let fallbackNote = '';
-        setSheetStatus('Пишу троп под этих персонажей по лорбуку…');
+        setSheetStatus('Пишу троп под этих персонажей по карточкам…');
         if (kind === 't') {
           let result;
           try { result = await facade.invoke('onTriangleTropeFromLore', { id: triangle.id, tropeId, goal: goal.value.trim() }); }
@@ -399,7 +399,7 @@ export function createDialogs(ctx) {
       template.hidden = kind !== 't';
       const trope = kind === 't' ? tropes.find(item => item.id === id) : null;
       pickNote.textContent = trope
-        ? `${trope.description}${Object.keys(trope.pace ?? {}).length ? ` Темп: ${paceText(trope.pace)}.` : ''} Модель перепишет факторы тропа под этих двоих по лорбуку. Заменяет факторы прежнего тропа, ручные остаются; троп линии важнее тропа треугольника.`
+        ? `${trope.description}${Object.keys(trope.pace ?? {}).length ? ` Темп: ${paceText(trope.pace)}.` : ''} Модель перепишет факторы тропа под этих двоих по карточкам. Заменяет факторы прежнего тропа, ручные остаются; троп линии важнее тропа треугольника.`
         : 'Направление, в котором должна развиваться линия. Модель сочинит факторы по лору этих двоих, их общим сценам и конечной точке. «Своё направление» впишите текстом. Список факторов будет заменён.';
     };
     const putTrope = (result, note) => {
@@ -427,7 +427,7 @@ export function createDialogs(ctx) {
       const { kind, id } = kindOf();
       try {
         if (kind === 't') {
-          setSheetStatus('Пишу троп под этих персонажей по лорбуку…');
+          setSheetStatus('Пишу троп под этих персонажей по карточкам…');
           try {
             const result = await facade.invoke('onTropeFactorsFromLore', { ...ids, tropeId: id });
             renderAnalysis(result?.analysis ?? null);
@@ -459,7 +459,7 @@ export function createDialogs(ctx) {
       } catch (error) {
         setSheetStatus(error?.message || 'Не удалось сгенерировать факторы', true);
       } finally { generate.disabled = false; }
-    }, 'Модель читает лорбук этих двоих, их карточки и общие сцены и сочиняет факторы. Список будет заменён');
+    }, 'Модель читает карточки этих двоих и общие сцены и сочиняет факторы. Список будет заменён');
 
     body.append(
       list, addRow,
@@ -470,7 +470,7 @@ export function createDialogs(ctx) {
         pickNote,
       ]),
       element('div', { className: 'factors-generate' }, [
-        infoRow('Сгенерировать по персонажу', 'Учитывает лорбук этих персонажей (их анкеты и общие записи), сцены с обоими и конечную точку линии. Пожелание необязательно: пусто значит «как подойдёт этим двоим».'),
+        infoRow('Сгенерировать по персонажу', 'Учитывает карточки этих персонажей, сцены с обоими и конечную точку линии. Пожелание необязательно: пусто значит «как подойдёт этим двоим».'),
         element('div', { className: 'factors-generate-row' }, [genWish, generate]),
       ]),
       analysisBox,

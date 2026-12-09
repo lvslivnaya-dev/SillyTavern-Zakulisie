@@ -130,7 +130,7 @@ export async function generateGrowthFactors(context, state, sourceId, targetId, 
     `Do STEP 1, then STEP 2. Return JSON only.`,
   ].filter(Boolean).join('\n\n');
   try {
-    const raw = await withBusy(trope ? `троп «${trope.label}» по лорбуку…` : 'генерация факторов роста…', () => context.generateRaw({
+    const raw = await withBusy(trope ? `троп «${trope.label}» по карточкам…` : 'генерация факторов роста…', () => context.generateRaw({
       prompt: [
         { role: 'system', content: FACTORS_SYSTEM },
         { role: 'user', content: prompt },

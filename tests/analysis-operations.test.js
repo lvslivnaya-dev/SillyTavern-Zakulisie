@@ -12,7 +12,7 @@ function setup() {
   ]);
 }
 
-test('analysis records friendship, memories and tensions with message rollback', () => {
+test('analysis records friendship, a milestone among the events and tensions, with message rollback', () => {
   const result = parseAnalysis(JSON.stringify({
     operations: [{ subjectId: 'a', objectId: 'b', metric: 'friendship', delta: 3, reason: 'Помогла' }],
     memories: [{ subjectId: 'b', objectId: 'a', text: 'Анна помогла', intensity: 4 }],
@@ -20,11 +20,30 @@ test('analysis records friendship, memories and tensions with message rollback',
   }));
   const applied = applyAnalysisResult(setup(), result, { messageId: '1' }, [], { linkedScales: false });
   assert.equal(applied.operations.length, 3);
-  assert.equal(Object.values(applied.state.relationships).length, 3);
-  assert.ok(Object.values(applied.state.relationships).some(relation => relation.memories.length === 1));
+  // the memory does not make a line of its own: a → b (scale) and c → a (tension)
+  assert.equal(Object.values(applied.state.relationships).length, 2);
+  assert.ok(Object.values(applied.state.relationships).every(relation => relation.memories.length === 0));
+  const [milestone] = applied.state.knowledge.events;
+  assert.equal(milestone.text, 'Анна помогла');
+  assert.deepEqual(milestone.bond, { ids: ['a', 'b'], intensity: 4 });
+  assert.deepEqual(milestone.witnessIds, ['a', 'b']);
   const rolled = rollbackMessage(applied.state, '1');
-  assert.ok(Object.values(rolled.relationships).every(relation => relation.memories.length === 0 && relation.tensions.length === 0));
+  assert.equal(rolled.knowledge.events.length, 0);
+  assert.ok(Object.values(rolled.relationships).every(relation => relation.tensions.length === 0));
   assert.doesNotThrow(() => importState(applied.state));
+});
+
+test('a milestone goes on the event the chronicler wrote for the same happening, and is not written twice', () => {
+  const result = parseAnalysis(JSON.stringify({
+    operations: [],
+    memories: [{ subjectId: 'b', objectId: 'a', text: 'Леон признался Анне', intensity: 5 }],
+    knowledge: { scene: { presentIds: ['a', 'b'] }, events: [{ key: 'n1', text: 'Леон признался Анне в любви, Мира не слышала', witnessIds: ['a', 'b'] }] },
+  }));
+  const applied = applyAnalysisResult(setup(), result, { messageId: '2' }, [], { linkedScales: false });
+  assert.equal(applied.state.knowledge.events.length, 1);
+  assert.deepEqual(applied.state.knowledge.events[0].bond, { ids: ['a', 'b'], intensity: 5 });
+  const again = applyAnalysisResult(applied.state, parseAnalysis(JSON.stringify({ operations: [], memories: [{ subjectId: 'a', objectId: 'b', text: 'Леон признался Анне в любви, Мира не слышала' }] })), { messageId: '3' }, [], {});
+  assert.equal(again.state.knowledge.events.length, 1);
 });
 
 test('legacy scale config is expanded on import without losing existing values', () => {

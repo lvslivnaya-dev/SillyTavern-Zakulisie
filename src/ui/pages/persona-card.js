@@ -14,29 +14,24 @@ export function createPersonaCardPage(ctx) {
     catch (error) { setStatus(error?.message || String(error), true); return undefined; }
   }
 
-  const library = () => ({ enabled: true, cards: [], ...(snapshot().personaCards ?? {}) });
   const personaCards = () => (snapshot().locationLibrary?.characters ?? []).filter(card => card.persona);
 
   function renderCardBox() {
     const snap = snapshot();
-    const lib = library();
     const persona = (snap.characters ?? []).find(item => (item.id ?? item.entityId) === snap.personaId);
     const name = persona?.name ?? snap.personaBoundName ?? '';
     const cards = personaCards();
     const current = cards.find(card => card.id === snap.personaCardId) ?? null;
     const box = element('div', { className: 'card' }, [element('h3', { text: 'Карточка персоны' })]);
-    const send = element('input', { type: 'checkbox', className: 'set-switch', checked: lib.enabled, 'aria-label': 'Отправлять карточку персоны модели' });
-    send.addEventListener('change', () => attempt(() => act('onPersonaCardsEnabled', { enabled: send.checked }, 'persona-card-enabled'), send.checked ? 'Карточка персоны отправляется' : 'Карточка персоны не отправляется'));
     box.append(
-      element('p', { className: 'muted ku-small', text: 'Что заметно в персоне со стороны (внешность, голос), имена со склонениями и записи о ней: кто что о ней знает, в каком АУ. Всё это пишется в карточке: ниже библиотека персон, там же выбирается персона этого чата. Скрытый характер лежит в той же карточке, в разделе «Скрытый характер»: его читает только генерация факторов.' }),
-      element('label', { className: 'ku-inline' }, [send, 'Отправлять карточку персоны']),
+      element('p', { className: 'muted ku-small', text: 'Что заметно в персоне со стороны (внешность, голос), имена со склонениями и записи о ней: кто что о ней знает, в каком АУ. Всё это пишется в карточке персоны в энциклопедии миров, там же включается персона мира. Скрытый характер лежит в той же карточке, в разделе «Скрытый характер»: его читает только генерация факторов.' }),
     );
     if (current) {
       box.append(element('div', { className: 'ku-row', style: { marginTop: '8px' } }, [
         element('strong', { text: current.name }),
         element('span', { className: 'muted ku-small', text: snap.personaCardChosen ? 'выбрана для этого чата' : 'найдена по персоне' }),
         element('span', { className: 'ku-push' }),
-        button('Открыть карточку', 'btn small primary', () => ctx.openPersonasWindow?.(current.avatar ?? ''), 'Открыть окно персон на этой карточке'),
+        button('Открыть карточку', 'btn small primary', () => ctx.openPersonasWindow?.(current.avatar ?? ''), 'Открыть эту карточку в энциклопедии'),
       ]));
     } else {
       box.append(element('p', { className: 'muted', style: { marginTop: '8px' }, text: name ? `Для «${name}» карточки пока нет.` : 'Сначала привяжите персону к чату: карточка находится по ней.' }));
@@ -44,7 +39,7 @@ export function createPersonaCardPage(ctx) {
         box.append(element('div', { className: 'ku-row' }, [button(`Создать карточку «${name}»`, 'btn primary small', () => attempt(async () => {
           const card = await act('onPersonaCardCreate', { name, avatar: snap.personaAvatar ?? '' }, 'persona-card-create');
           if (card?.id) ctx.openPersonasWindow?.(card.avatar ?? snap.personaAvatar ?? '');
-        }, 'Карточка создана: заполните её в окне персон'))]));
+        }, 'Карточка создана: заполните её в энциклопедии'))]));
       }
     }
     // The description of the persona in SillyTavern goes to the model on its own: next to a card it repeats it.
@@ -53,7 +48,7 @@ export function createPersonaCardPage(ctx) {
       box.append(element('div', { className: 'ku-persona-warn' }, [
         element('p', { className: 'ku-small', text: `В таверне у этой персоны заполнено описание (${tavernText.length} знаков): оно уходит модели само и повторяет карточку. Персона в таверне нужна только как имя и картинка, всё остальное пишется в карточке.` }),
         element('div', { className: 'ku-row' }, [
-          ...(current ? [button('Перенести в карточку и очистить', 'btn primary small', () => attempt(() => act('onPersonaTavernDescription', { move: true }, 'persona-tavern-move'), 'Описание перенесено в «Public Info» карточки и убрано из таверны'), 'Текст допишется в раздел Public Info карточки, в таверне описание станет пустым')] : []),
+          ...(current ? [button('Перенести в карточку и очистить', 'btn primary small', () => attempt(() => act('onPersonaTavernDescription', { move: true }, 'persona-tavern-move'), 'Описание перенесено в «Публичная информация» карточки и убрано из таверны'), 'Текст допишется в раздел Public Info карточки, в таверне описание станет пустым')] : []),
           button('Только очистить в таверне', 'btn small', () => attempt(() => act('onPersonaTavernDescription', { move: false }, 'persona-tavern-clear'), 'Описание в таверне очищено'), 'Описание в таверне будет пустым; в карточке ничего не изменится'),
         ]),
       ]));

@@ -13,9 +13,16 @@ export function createChatStorage(contextProvider, createState, normalizeState) 
     return value;
   }
 
+  // The chat the state in memory was read from. On a new chat SillyTavern empties the metadata before it says the chat
+  // has changed: a save in between would carry the whole old story into the new one.
+  let loadedFrom;
+  const chatId = ctx => ctx.chatId ?? ctx.getCurrentChatId?.();
+  const current = () => loadedFrom === undefined || chatId(context()) === loadedFrom;
+
   function load() {
     try {
       const ctx = context();
+      loadedFrom = chatId(ctx);
       const raw = ctx.chatMetadata?.[METADATA_KEY];
       if (raw) return normalizeState(structuredClone(raw));
       // A chat started under Relationship Engine: adopt a copy of its state.
@@ -38,6 +45,7 @@ export function createChatStorage(contextProvider, createState, normalizeState) 
   async function save(state) {
     const checked = normalizeState(structuredClone(state));
     const ctx = context();
+    if (!current()) return checked;
     ctx.chatMetadata[METADATA_KEY] = checked;
     await ctx.saveMetadata();
     return checked;
@@ -49,5 +57,5 @@ export function createChatStorage(contextProvider, createState, normalizeState) 
     await ctx.saveMetadata();
   }
 
-  return { load, save, clear };
+  return { load, save, clear, current };
 }

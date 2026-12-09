@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { startMessenger, MESSENGER_BUTTON_ID, MESSENGER_ID } from '../src/pud/ui/messenger.js';
 import { startAssistants } from '../src/pud/ui/assistants.js';
-import { resolveAssistant, normalizeGmSettings, normalizeGm, ASSISTANTS, patchCustoms } from '../src/core/gm-assistant.js';
+import { resolveAssistant, normalizeGmSettings, normalizeGm } from '../src/core/gm-assistant.js';
 
 function fakeBridge() {
   let gm = normalizeGm({ messages: [], conclusions: [{ id: 'c1', text: 'Be gentle.', on: true }], proposal: null });
@@ -12,7 +12,7 @@ function fakeBridge() {
   const busy = false;
   const listeners = new Set();
   const calls = [];
-  const view = () => ({ ...gm, busy, name: resolveAssistant(settings).name, assistant: resolveAssistant(settings), settings, profiles: [{ id: 'p1', name: 'Быстрый' }], defaultPrompt: 'встроенный', ready: ASSISTANTS.map(item => ({ id: item.id, name: item.name, tagline: item.tagline, addresses: [...item.addresses] })) });
+  const view = () => ({ ...gm, busy, name: resolveAssistant(settings).name, assistant: resolveAssistant(settings), settings, profiles: [{ id: 'p1', name: 'Быстрый' }], defaultPrompt: 'встроенный' });
   const emit = () => { for (const listener of listeners) listener(view()); };
   return {
     calls,
@@ -24,7 +24,7 @@ function fakeBridge() {
       answer: async answer => { calls.push(['answer', answer]); gm = { ...gm, proposal: null }; emit(); },
       conclusion: async payload => { calls.push(['conclusion', payload]); emit(); },
       clear: async () => { calls.push(['clear']); emit(); },
-      saveSettings: async patch => { calls.push(['settings', patch]); settings = normalizeGmSettings({ ...settings, ...patch, customs: patchCustoms(settings.customs, patch).customs, avatars: { ...settings.avatars, ...(patch.avatars ?? {}) } }); emit(); },
+      saveSettings: async patch => { calls.push(['settings', patch]); settings = normalizeGmSettings({ ...settings, ...patch }); emit(); },
     },
   };
 }
@@ -44,11 +44,11 @@ test('мессенджер: кнопка открывает чат, сообще
   const win = document.getElementById(MESSENGER_ID);
   assert.ok(button && win);
   assert.ok(win.hidden, 'по умолчанию свёрнут');
-  assert.match(button.querySelector('img').src, /^data:image\/svg/, 'нарисованное лицо ассистента по умолчанию');
+  assert.match(button.querySelector('img').src, /siesta\/avatar\.webp$/, 'лицо Сиесты');
 
   button.click();
   assert.ok(!win.hidden);
-  assert.equal(win.querySelector('.pud-msgr-name').textContent, 'Розита');
+  assert.equal(win.querySelector('.pud-msgr-name').textContent, 'Сиеста');
   assert.match(win.querySelector('.pud-msgr-hint').textContent, /писать «OOC» не нужно/);
 
   const input = win.querySelector('.pud-msgr-input');
@@ -98,43 +98,35 @@ test('мессенджер: кнопка открывает чат, сообще
   assert.equal(document.getElementById(MESSENGER_ID), null);
 });
 
-test('вкладка «Ассистенты»: выбрать ассистента, свой характер и обращения, API', async () => {
+test('вкладка «Сиеста»: обращения, пол, карточка автора, журнал, API', async () => {
   const dom = tavern();
   const { document } = dom.window;
   const bridge = fakeBridge();
   const pane = document.createElement('section');
   document.body.append(pane);
   let removed = 0;
-  const undo = startAssistants(document, { bridge, shared: {}, hub: { addTab: () => ({ pane, remove: () => { removed += 1; } }) } });
-  assert.equal(pane.querySelectorAll('.pud-asst').length, 3, 'три готовых, своих пока нет');
-  pane.querySelector('[data-add-own]').click();
-  await Promise.resolve();
-  assert.deepEqual(bridge.calls.at(-1), ['settings', { addCustom: true }]);
-  assert.equal(pane.querySelectorAll('.pud-asst').length, 4, 'добавлен свой ассистент');
-  pane.querySelector('[data-add-own]').click();
-  await Promise.resolve();
-  assert.equal(pane.querySelectorAll('.pud-asst').length, 5, 'их можно добавлять сколько угодно');
-  assert.match(pane.textContent, /цвет мой, цветочек, солнышко/);
+  let title = '';
+  const undo = startAssistants(document, { bridge, shared: {}, hub: { addTab: (id, name) => { title = name; return { pane, remove: () => { removed += 1; } }; } } });
+  assert.equal(title, 'Сиеста');
+  assert.equal(pane.querySelectorAll('.pud-asst').length, 0, 'выбора ассистентов больше нет');
+  assert.equal(pane.querySelector('[data-add-own]'), null, 'добавить своего нельзя');
 
-  pane.querySelector('[data-id="dias"] [data-act="pick"]').click();
-  assert.deepEqual(bridge.calls.at(-1), ['settings', { assistant: 'dias' }]);
-  await Promise.resolve();
-  assert.ok(pane.querySelector('[data-id="dias"]').classList.contains('on'));
-
-  const addresses = pane.querySelector('[data-own="addresses"]');
+  const addresses = pane.querySelector('[data-field="addresses"]');
   addresses.value = 'босс, шеф';
   addresses.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-  assert.deepEqual(bridge.calls.at(-1), ['settings', { editCustom: { id: 'own1', addresses: 'босс, шеф' } }]);
+  assert.deepEqual(bridge.calls.at(-1), ['settings', { addresses: 'босс, шеф' }]);
   await Promise.resolve();
-  assert.match(pane.textContent, /босс, шеф/);
+  assert.match(pane.querySelector('[data-field="addresses"]').value, /босс, шеф/);
 
-  const first = pane.querySelector('[data-id="own1"] [data-act="del"]');
-  first.click();
-  assert.match(pane.querySelector('[data-id="own1"] [data-act="del"]').textContent, /Точно удалить/, 'первое нажатие только предупреждает');
-  assert.equal(pane.querySelectorAll('.pud-asst').length, 5);
-  pane.querySelector('[data-id="own1"] [data-act="del"]').click();
-  await Promise.resolve();
-  assert.equal(pane.querySelectorAll('.pud-asst').length, 4, 'второе нажатие удаляет');
+  const card = pane.querySelector('[data-field="card"]');
+  card.value = 'Любит медленный огонь.';
+  card.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  assert.deepEqual(bridge.calls.at(-1), ['settings', { authorCard: 'Любит медленный огонь.' }]);
+
+  const gender = pane.querySelector('[data-field="gender"]');
+  gender.value = 'm';
+  gender.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  assert.deepEqual(bridge.calls.at(-1), ['settings', { userGender: 'm' }]);
 
   const select = pane.querySelector('[data-field="profile"]');
   assert.ok([...select.options].some(option => option.value === 'p1'), 'профили подключений в списке');

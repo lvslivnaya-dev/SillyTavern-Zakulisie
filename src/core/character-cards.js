@@ -12,7 +12,7 @@
  *   text   — the section; ONE text per section, so the card never holds two languages at once
  *   kind  — one of CARD_SECTION_KINDS: it says which rule of «Суфлёр» the section follows
  *           (the same ids as the sheet sections of a lorebook: basic, voice, visual…);
- *   title — what the section is called on the card and in the prompt («Public Info», «Biography»);
+ *   title — what the section is called on the card and in the prompt («Публичная информация», «Биография»);
  *   when  — its own rule instead of the one in the settings ('' = the settings'), see CARD_WHEN;
  *   keys  — words that bring the section in when its rule is «по ключам».
  *
@@ -22,13 +22,13 @@ import { uniqueId } from './ids.js';
 
 /** Sections a card knows. The ids are the same as GATE_SECTIONS in integration/lore-gate.js (a test keeps them equal). */
 export const CARD_SECTION_KINDS = Object.freeze({
-  basic: 'Basic Info',
-  character: 'Character and psychology',
-  voice: 'Voice',
-  visual: 'Visual',
-  relationships: 'Relationships',
-  skills: 'Skills',
-  nsfw: 'NSFW module',
+  basic: 'Базовая информация',
+  character: 'Характер и психология',
+  voice: 'Голос',
+  visual: 'Внешность',
+  relationships: 'Отношения',
+  skills: 'Навыки',
+  nsfw: 'Интим (NSFW)',
   other: 'Другой раздел',
   // The persona's hidden character: read only when the model writes the factors of a line, never sent to the narrator or the analyzer.
   private: 'Скрытый характер',
@@ -41,23 +41,23 @@ export const CARD_LIMITS = Object.freeze({ sections: 24, title: 80, text: 8000, 
 
 /** The sections of the questionnaire template, in its order: a new card starts with them. */
 export const TEMPLATE_SECTIONS = Object.freeze([
-  Object.freeze({ kind: 'basic', title: 'Basic Info' }),
-  Object.freeze({ kind: 'visual', title: 'Visual' }),
-  Object.freeze({ kind: 'voice', title: 'Voice' }),
-  Object.freeze({ kind: 'other', title: 'Public Info' }),
-  Object.freeze({ kind: 'skills', title: 'Skills' }),
-  Object.freeze({ kind: 'relationships', title: 'Relationships' }),
-  Object.freeze({ kind: 'other', title: 'Biography' }),
-  Object.freeze({ kind: 'character', title: 'Character and psychology' }),
-  Object.freeze({ kind: 'nsfw', title: 'NSFW module' }),
+  Object.freeze({ kind: 'basic', title: 'Базовая информация' }),
+  Object.freeze({ kind: 'visual', title: 'Внешность' }),
+  Object.freeze({ kind: 'voice', title: 'Голос' }),
+  Object.freeze({ kind: 'other', title: 'Публичная информация' }),
+  Object.freeze({ kind: 'skills', title: 'Навыки' }),
+  Object.freeze({ kind: 'relationships', title: 'Отношения' }),
+  Object.freeze({ kind: 'other', title: 'Биография' }),
+  Object.freeze({ kind: 'character', title: 'Характер и психология' }),
+  Object.freeze({ kind: 'nsfw', title: 'Интим (NSFW)' }),
 ]);
 
 /** The sections of a persona's card: only what shows from outside. Her inner character stays in «Скрытый характер». */
 export const PERSONA_TEMPLATE_SECTIONS = Object.freeze([
-  Object.freeze({ kind: 'visual', title: 'Visual' }),
-  Object.freeze({ kind: 'voice', title: 'Voice' }),
-  Object.freeze({ kind: 'other', title: 'Public Info' }),
-  Object.freeze({ kind: 'private', title: 'Hidden character' }),
+  Object.freeze({ kind: 'visual', title: 'Внешность' }),
+  Object.freeze({ kind: 'voice', title: 'Голос' }),
+  Object.freeze({ kind: 'other', title: 'Публичная информация' }),
+  Object.freeze({ kind: 'private', title: 'Скрытый характер' }),
 ]);
 
 function cleanLine(value, max) {
@@ -121,10 +121,17 @@ function cleanKeys(values) {
   return result;
 }
 
+/** The English names of the template sections of the earlier versions (and of the questionnaire notes) → the Russian ones. Only the heading changes. */
+const OLD_TITLES = Object.freeze({
+  'basic info': 'Базовая информация', visual: 'Внешность', voice: 'Голос', 'public info': 'Публичная информация', skills: 'Навыки', relationships: 'Отношения',
+  biography: 'Биография', 'character and psychology': 'Характер и психология', 'nsfw module': 'Интим (NSFW)', 'hidden character': 'Скрытый характер',
+});
+export const russianTitle = title => (Object.hasOwn(OLD_TITLES, title.toLowerCase()) ? OLD_TITLES[title.toLowerCase()] : title);
+
 /** A tidy section from loose fields; `id` is kept when the caller has one. */
 export function makeSection(raw = {}, { id } = {}) {
   const kind = Object.hasOwn(CARD_SECTION_KINDS, raw?.kind) ? raw.kind : 'other';
-  const title = cleanLine(raw?.title, CARD_LIMITS.title) || CARD_SECTION_KINDS[kind];
+  const title = russianTitle(cleanLine(raw?.title, CARD_LIMITS.title)) || CARD_SECTION_KINDS[kind];
   const when = CARD_WHEN.includes(raw?.when) ? raw.when : '';
   const keys = cleanKeys(raw?.keys);
   return {

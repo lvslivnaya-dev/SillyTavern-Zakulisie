@@ -16,7 +16,7 @@ import { namesSoundAlike } from './phonetic.js';
 import { normalizeAlias, uniqueId } from './ids.js';
 
 export const NAMES_VERSION = 1;
-export const NAME_LIMITS = Object.freeze({ folders: 60, folderName: 50, entries: 400, name: 80, aliases: 10, alias: 60, form: 60, prompt: 12, promptCharacters: 1800 });
+export const NAME_LIMITS = Object.freeze({ folders: 60, folderName: 50, entries: 400, name: 80, aliases: 10, alias: 60, form: 60, prompt: 12, promptCharacters: 1800, others: 60, othersCharacters: 2500 });
 export const NAME_CASES = Object.freeze([['gen', 'род.', 'кого'], ['dat', 'дат.', 'кому'], ['acc', 'вин.', 'кого (видеть)'], ['ins', 'тв.', 'кем'], ['pre', 'пр.', 'о ком']]);
 export const NAMES_TAG = 'NAMES';
 
@@ -323,7 +323,35 @@ export const NAMES_RULES = Object.freeze([
   'Write these names exactly as spelled here, in every post.',
   'Decline them by the forms shown. A word marked «НЕ СКЛОНЯЕТСЯ» is indeclinable: write it exactly as given in EVERY case (genitive, dative, accusative, instrumental, prepositional) and never add or change its endings (no -а, -у, -ом, -е, -ы, -ой). The same holds for it inside dialogue and the narration.',
   'Do not invent other spellings or other forms.',
+  'These are the user\'s own spellings. Use them even when an original work, a wiki, an English sheet or your own habit suggests another transliteration (an English or Japanese name of a listed person is written the way it is listed here). Only a name that is not listed here may be spelled as you choose.',
 ]);
+
+export const NAMES_OTHERS = 'Others of this story, spelled only like this:';
+
+/** A name for the short list: a nickname written in small letters («верхушка», «медик») is a word to find the person by, not a spelling. */
+const spellingsOf = entry => {
+  const seen = new Set();
+  return [entry.name, ...(entry.aliases ?? [])]
+    .map(item => String(item ?? '').replace(/\([^)]*\)?/g, ' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/\s+/g, ' ').trim())
+    .filter((item, index) => item && (index === 0 || /^\p{Lu}/u.test(item)) && !seen.has(wordKey(item)) && seen.add(wordKey(item)));
+};
+
+/** «Какучо (Какучё, Хитто)» for everybody who has no full line: one person per name, `taken` = the full lines. */
+function otherLines(others, taken) {
+  const seen = new Set(taken.map(entry => wordKey(entry.name)));
+  const lines = [];
+  let size = 0;
+  for (const entry of others ?? []) {
+    const [head, ...rest] = spellingsOf(entry);
+    if (!head || seen.has(wordKey(entry.name))) continue;
+    seen.add(wordKey(entry.name));
+    const line = rest.length ? `${head} (${rest.join(', ')})` : head;
+    if (lines.length >= NAME_LIMITS.others || size + line.length > NAME_LIMITS.othersCharacters) break;
+    size += line.length;
+    lines.push(line);
+  }
+  return lines;
+}
 
 /** The words of a name as one editable list (names and aliases of a card): the forms already written are kept. */
 export function syncNameWords(name, aliases = [], previous = []) {
@@ -362,6 +390,7 @@ export function buildNamesPrompt(library, state, options = {}) {
     size += line.length;
     lines.push(line);
   }
-  if (!lines.length) return '';
-  return [`[${NAMES_TAG}]`, ...lines, 'Rules:', ...NAMES_RULES.map(rule => `- ${rule}`), `[/${NAMES_TAG}]`].join('\n');
+  const rest = normalizeNames(library).enabled ? otherLines(options.others, entries.slice(0, lines.length)) : [];
+  if (!lines.length && !rest.length) return '';
+  return [`[${NAMES_TAG}]`, ...lines, ...(rest.length ? [NAMES_OTHERS, ...rest] : []), 'Rules:', ...NAMES_RULES.map(rule => `- ${rule}`), `[/${NAMES_TAG}]`].join('\n');
 }

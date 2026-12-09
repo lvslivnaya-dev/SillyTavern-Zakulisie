@@ -227,12 +227,14 @@ test('legacy state migrates to v1 with a replay baseline', () => {
   assert.equal(validateState(migrated).valid, true);
 });
 
-test('runtime prompt selector is compact, directed, filtered, and bounded', () => {
-  let { state, alice, relationId } = setupState();
+test('runtime prompt selector is compact, directed, filtered, and bounded; the milestones of a pair go with its line', () => {
+  let { state, alice, bob, relationId } = setupState();
+  const milestone = (id, text) => createOperation('event.add', { item: { id, text, witnessIds: [alice.id, bob.id], bond: { ids: [alice.id, bob.id], intensity: 3 } } }, { id: `prompt:${id}` });
   state = applyOperations(state, [
     createOperation('scale.set', { relationshipId: relationId, scaleId: 'trust', value: 33 }, { id: 'prompt:trust' }),
-    createOperation('memory.add', { relationshipId: relationId, item: { id: 'old', text: 'Old event' } }, { id: 'prompt:old' }),
-    createOperation('memory.add', { relationshipId: relationId, item: { id: 'new', text: 'Recent event' } }, { id: 'prompt:new' }),
+    milestone('old', 'Old event'),
+    milestone('new', 'Recent event'),
+    createOperation('event.add', { item: { id: 'plain', text: 'Not a milestone', witnessIds: [alice.id, bob.id] } }, { id: 'prompt:plain' }),
     createOperation('stage.set', { relationshipId: relationId, stage: 'friends' }, { id: 'prompt:stage' }),
   ]);
   const prompt = selectRuntimePrompt(state, {
@@ -241,7 +243,7 @@ test('runtime prompt selector is compact, directed, filtered, and bounded', () =
     memoryLimit: 1,
   });
   assert.match(prompt, /^Alice>Bob;trust=33\(прислушивается\);stage=friends;mem=Recent event$/);
-  assert.doesNotMatch(prompt, /affection|Old event/);
+  assert.doesNotMatch(prompt, /affection|Old event|Not a milestone/);
   assert.equal(selectRuntimePrompt(state, { actorIds: ['nobody'] }), '');
 });
 

@@ -45,6 +45,46 @@ export function logEvent(level, message, details) {
   return entry;
 }
 
+const lastSlow = new Map();
+/**
+ * Run `work` and, when it took longer than `limit` ms, write a line to the log («Медленно: …»), so a freeze can be traced to a step.
+ * One line per label per ten seconds. The result (or the error) of `work` passes through untouched.
+ */
+export function timed(label, work, limit = 150) {
+  const start = globalThis.performance?.now?.() ?? Date.now();
+  try { return work(); }
+  finally {
+    try {
+      const took = (globalThis.performance?.now?.() ?? Date.now()) - start;
+      const now = Date.now();
+      if (took >= limit && now - (lastSlow.get(label) ?? 0) > 10000) { lastSlow.set(label, now); logEvent('warn', `Медленно: ${label} — ${Math.round(took)} мс`); }
+    } catch { /* a measurement must never break the work */ }
+  }
+}
+
+let longTaskWatcher = null;
+/**
+ * The browser says when the page stood still (a «long task»); a stand of half a second or more goes to the log, with the time, so it can be matched
+ * to the «Медленно: …» lines. Only where the browser has this (Chromium). Returns the function that stops it.
+ */
+export function watchLongTasks(limit = 500) {
+  if (longTaskWatcher) return longTaskWatcher;
+  try {
+    const Observer = globalThis.PerformanceObserver;
+    if (!Observer || !Observer.supportedEntryTypes?.includes('longtask')) return () => {};
+    let last = 0;
+    const observer = new Observer(list => {
+      for (const entry of list.getEntries()) {
+        const now = Date.now();
+        if (entry.duration >= limit && now - last > 5000) { last = now; logEvent('warn', `Страница стояла: ${Math.round(entry.duration)} мс`); }
+      }
+    });
+    observer.observe({ type: 'longtask', buffered: false });
+    longTaskWatcher = () => { observer.disconnect(); longTaskWatcher = null; };
+    return longTaskWatcher;
+  } catch { return () => {}; }
+}
+
 export function getLog() {
   return entries.map(entry => ({ ...entry }));
 }

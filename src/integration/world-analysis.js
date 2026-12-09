@@ -16,11 +16,14 @@
  * Order matters and is kept by applyAnalysisResult: place → clock → scene (who came
  * in) → the rest, so "three days later Rindo walks in" lets Rindo change clothes.
  */
+import { parseLedger } from '../core/ledger.js';
+import { peopleLines, thoughtLines } from '../core/turn-extras.js';
+import { quoteInText } from './scene-presence.js';
 import { SCENE_MODES, heatFromReply, stageOf, stageStepProposal, WEATHER_KINDS, WEATHER_KIND_IDS, formatTime, parseTime, presentIds, uniqueId } from '../core/index.js';
 import { mentionedEntities } from './headcanon-retrieval.js';
 import { effectiveLocation, findInLibrary, linkPayloads, linkedCards } from './location-links.js';
 import { findItemInLibrary, itemFromLibrary, linkedItems } from './item-links.js';
-import { cardLabel, composeOutfit, weatherLine, wornCards } from '../core/index.js';
+import { cardLabel, composeOutfit, lastingCards, weatherLine, wornCards } from '../core/index.js';
 
 /** Characters the reply concerns: on stage before it, plus everyone it mentions (same rule as the knowledge chronicler). */
 function chronicleCast(state, text) {
@@ -34,8 +37,8 @@ export const WORLD_CHRONICLE_LIMITS = Object.freeze({
 });
 
 const IMPORTANCE = new Set(['normal', 'important', 'key']);
-export const SLIP_KINDS = new Set(['outfit', 'item', 'time', 'place', 'looks']);
-const FEATURE_KIND = new Set(['scar', 'tattoo', 'piercing', 'hair', 'eyes', 'body', 'other']);
+export const SLIP_KINDS = new Set(['outfit', 'item', 'time', 'place', 'looks', 'world', 'persona']);
+const FEATURE_KIND = new Set(['name', 'scar', 'tattoo', 'piercing', 'hair', 'eyes', 'body', 'other']);
 
 function clip(value, max) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -80,11 +83,34 @@ function candidateItems(state, cast, skip = null) {
     .slice(-WORLD_CHRONICLE_LIMITS.items);
 }
 
+const PLACES_ROOM = 5000;
+
+/** The known places that are not cards of the chat yet: each house with a few words about it, then the names of what is inside. */
+function knownPlaceLines(places, taken) {
+  const free = places.filter(place => !taken.some(name => same(name, place.name)));
+  if (!free.length) return '';
+  const names = new Map(places.map(place => [place.id, place.name]));
+  const lines = free.filter(place => !place.parentId).map(place => `- ${place.name}${place.about ? ` — ${clip(place.about, 160)}` : ''}`);
+  const inside = new Map();
+  for (const place of free) if (place.parentId) inside.set(place.parentId, [...(inside.get(place.parentId) ?? []), place.name]);
+  for (const [parentId, list] of inside) lines.push(`- inside «${names.get(parentId)}»: ${list.join('; ')}`);
+  const head = 'Known places of this world that have no card yet. When the scene is in one of them (also when the posts or the current card call it by other words, such as whose home it is), return place.new with its EXACT name from this list and locationId null:';
+  return `${head}\n${lines.join('\n').slice(0, PLACES_ROOM)}\n`;
+}
+
+/** The known place meant by this name: by its name, else by another name that only one place has. */
+function findKnownPlace(places, name) {
+  const byName = places.find(place => same(place.name, name));
+  if (byName) return byName;
+  const others = places.filter(place => place.aliases.some(alias => same(alias, name)));
+  return others.length === 1 ? others[0] : null;
+}
+
 /**
  * The SCENE STATE block of the analyzer's user prompt. `library`: places of library
  * cards read from there; `wardrobe`: the cards people wear and the saved looks.
  */
-export function buildWorldBlock(state, text, library = null, wardrobe = null, skipItemIds = null, weather = null) {
+export function buildWorldBlock(state, text, library = null, wardrobe = null, skipItemIds = null, weather = null, places = [], rules = '', ledger = '', minds = '') {
   const name = id => state.entities?.[id]?.name ?? id;
   const tag = id => `${name(id)} (${id})`;
   const clock = state.world?.clock ?? { label: '', day: 0, time: '', part: '' };
@@ -151,24 +177,46 @@ export function buildWorldBlock(state, text, library = null, wardrobe = null, sk
       lines.push(`- ${quest.id}: ${quest.name}${quest.text ? ` — ${quest.text}` : ''} | ${(quest.steps ?? []).map(step => `${step.id}: ${step.text}${step.done ? ' [done]' : ''}`).join('; ') || 'no steps'}`);
     }
   }
-  return `\n${lines.join('\n').slice(0, 9000)}\nEND SCENE STATE TRACKING\n`;
+  const known = knownPlaceLines(places, (state.world?.locations ?? []).map(card => effectiveLocation(card, library).name));
+  const world = rules ? `World rules (a reply that goes against them is a slip of kind "world"):\n${rules}\n` : '';
+  // who the characters are, so that their thoughts come from their nature and not from the scene alone
+  const mindText = minds ? `WHO THEY ARE (for "thoughts" only; from their sheets, never quoted, never retold):\n${minds.slice(0, 24000)}\n` : '';
+  return `\n${lines.join('\n').slice(0, 9000)}\n${known}${world}${ledger ? `${ledger}\n` : ''}${mindText}END SCENE STATE TRACKING\n`;
 }
 
 /** Instructions appended to the analyzer's system prompt. */
-export const WORLD_INSTRUCTIONS = ` Also return "world": {"clock":{"time":"HH:MM","advanceDays":0,"label":"","flashback":false,"mode":"calm"},"weather":{"kind":"clear|cloudy|rain|storm|snow|fog|wind|heat","tempC":null,"text":""},"heat":{"level":0,"why":""},"intimacy":{"stage":"spark|touch|kiss|undress|act|after","why":""},"place":{"locationId":"listed ID or null","new":{"name":"short place","parentId":"listed ID or null","traits":["feature"]},"addTraits":[],"addNotes":[],"removeNotes":[]},"outfits":[{"entityId":"a","outfit":"full current outfit","cardIds":["listed wardrobe card IDs still worn"],"lookId":"listed look ID or null"}],"conditions":[{"entityId":"a","text":"short state","days":1}],"conditionsGone":[{"entityId":"a","conditionId":"listed ID"}],"features":[{"entityId":"a","text":"lasting look, Russian","kind":"scar"}],"featuresChanged":[{"entityId":"a","featureId":"listed ID","text":"the full new text"}],"featuresGone":[{"entityId":"a","featureId":"listed ID"}],"items":[{"itemId":"listed ID, omit for a new item","name":"short name","ownerId":"a or null","place":"where exactly","importance":"normal","secret":false}],"itemsGone":["listed ID"],"slips":[{"kind":"outfit","entityId":"a","quote":"words from the reply","note":"short Russian: what contradicts what"}],"quests":{"new":[{"name":"short Russian title","text":"one Russian sentence","steps":["step"]}],"steps":[{"questId":"listed ID","stepId":"listed step ID"}],"ended":[{"questId":"listed ID","status":"done","note":"short Russian"}]}}.
+/**
+ * Whether the words of an outfit still describe the piece of a card: its garment word (the first of the name or of the
+ * description) and two more of its words. A chronicler sometimes retells a worn piece in its own words and lists it as taken off.
+ */
+export function stillDescribed(card, words) {
+  const stems = text => String(text ?? '').toLocaleLowerCase('ru-RU').replaceAll('ё', 'е').match(/[а-яa-z]{4,}/g)?.map(word => word.slice(0, 5)) ?? [];
+  const said = new Set(stems(words));
+  const heads = [stems(card?.name)[0], stems(card?.description)[0]].filter(Boolean);
+  const head = heads.find(stem => said.has(stem));
+  if (!head) return false;
+  const rest = new Set(stems(`${card?.name ?? ''} ${card?.description ?? ''}`));
+  rest.delete(head);
+  return [...rest].filter(stem => said.has(stem)).length >= 2;
+}
+
+export const WORLD_INSTRUCTIONS = ` Also return "world": {"clock":{"time":"HH:MM","advanceDays":0,"label":"","flashback":false,"mode":"calm"},"weather":{"kind":"clear|cloudy|rain|storm|snow|fog|wind|heat","tempC":null,"text":""},"heat":{"level":0,"why":""},"intimacy":{"stage":"spark|touch|kiss|undress|act|after","why":""},"place":{"locationId":"listed ID or null","new":{"name":"short place","parentId":"listed ID or null","traits":["feature"]},"addTraits":[],"addNotes":[],"removeNotes":[]},"outfits":[{"entityId":"a","outfit":"full current outfit","cardIds":["listed wardrobe card IDs still worn"],"takenOffCardIds":["worn card IDs the reply shows taken off"],"lookId":"listed look ID or null"}],"conditions":[{"entityId":"a","text":"short state","days":1}],"conditionsGone":[{"entityId":"a","conditionId":"listed ID"}],"features":[{"entityId":"a","text":"lasting look, Russian","kind":"scar"}],"featuresChanged":[{"entityId":"a","featureId":"listed ID","text":"the full new text"}],"featuresGone":[{"entityId":"a","featureId":"listed ID"}],"items":[{"itemId":"listed ID, omit for a new item","name":"short name","ownerId":"a or null","place":"where exactly","importance":"normal","secret":false}],"itemsGone":["listed ID"],"slips":[{"kind":"outfit","entityId":"a","quote":"words from the reply","note":"short Russian: what contradicts what"}],"positions":[{"entityId":"a","text":"Russian: where and how they are"}],"offstage":[{"entityId":"d","text":"Russian: where, busy with what, in what mood"}],"thoughts":[{"entityId":"a","text":"Russian, first person: what is on their mind"}],"quests":{"new":[{"name":"short Russian title","text":"one Russian sentence","steps":["step"]}],"steps":[{"questId":"listed ID","stepId":"listed step ID"}],"ended":[{"questId":"listed ID","status":"done","note":"short Russian"}]}}.
 SCENE STATE RULES:
 - clock.time: story time at the END of this reply, 24-hour HH:MM. Estimate from cues (dawn, lunch, "after midnight", how long things take) and keep it consistent with the previous time; omit when nothing suggests a time. advanceDays: whole days this reply skips ("three days later" = 3; crossing midnight into the next day = 1); 0 otherwise. label: weekday or date ONLY if the text states it. flashback: true only while the reply narrates the past, false when it returns to the present. mode: what the scene is at the END of this reply — "fight" when a physical fight or battle is under way or breaking out, "intim" when sexual intimacy is under way or clearly starting (undressing each other, heavy petting, sex), otherwise "calm". Always give it.
 - weather: the weather OUTDOORS at the END of this reply, ONLY when the reply states or clearly shows it (rain on the window, snow, a hot sun, someone shivering from cold, wet hair from rain). kind is one of the listed words; tempC a number only if stated or obvious, otherwise null; text a few Russian words about how it looks («моросит, лужи»). Omit "weather" when the reply says nothing about it, and during a flashback.
 - heat: how charged the WHOLE scene is at the END of this reply, 0..100 (0 calm; 20 a little tension; 40 pressure building; 60 high, on the edge; 80+ at the limit: a fight, a threat, a breaking point, the peak of arousal). Judge it against the listed previous heat and the story: it rises with what the reply shows (an argument, danger, a threat, escalating desire) and falls ONLY for a reason on page (a pause, a retreat, an apology, relief, time passing, the scene moving to something calm), never just by itself; a single beat rarely drops it by more than 20. why: a few Russian words. Omit "heat" when nothing changed, and during a flashback.
 - intimacy: ONLY while the scene is intimate (clock.mode intim). stage is where the intimate scene stands at the END of this reply: spark (looks, a charged pause, a first hint), touch (touching, clothes on), kiss (kissing and embraces), undress (clothes coming off, caresses), act (the act itself), after (the quiet afterwards). Judge only by what the reply SHOWS has happened, never by what is about to. It is a proposal the user confirms, one stage at a time: when the reply stays within the listed stage, repeat that stage or omit "intimacy". Never for a flashback.
 - place.locationId: the listed card where the scene is at the END of the reply. A place that is not listed goes to "new" (a few Russian words; parentId when it is inside a listed place) with locationId null. addTraits: permanent physical features shown for the first time (layout, furniture, smell) — not people, not weather. addNotes: temporary changes of the place (a broken window, lit candles); removeNotes: exact listed note text that is no longer true. Omit "place" when the place is unclear.
-- outfits: ONLY when clothing visibly changes or is described for the first time: the FULL current outfit in Russian, not the difference. Never for [LOCKED]. Someone off stage keeps their clothes. cardIds: of the listed "wardrobe cards on" and of the pieces in the character's closet, the ones worn AFTER the change (omit when none are listed). lookId: a listed saved look (one from the character's closet when it has one) they put on as a whole ("надел форму Тосвы"), else null. A character with a closet changes into its looks and pieces when they fit the story AND the weather; only when nothing in it fits, describe the outfit in words and leave cardIds out.
+- outfits: ONLY when clothing visibly changes or is described for the first time: the FULL current outfit in Russian, not the difference. Never for [LOCKED]. Someone off stage keeps their clothes. cardIds: of the listed "wardrobe cards on" and of the pieces in the character's closet, the ones worn AFTER the change (omit when none are listed). A listed worn card STAYS on until its ID is in takenOffCardIds: put it there only when the reply shows that piece taken off, lost, torn away or replaced by another one in the same place. A first or partial description that merely does not mention a piece, or a coat over it, is NOT taking it off. lookId: a listed saved look (one from the character's closet when it has one) they put on as a whole ("надел форму Тосвы"), else null. A character with a closet changes into its looks and pieces when they fit the story AND the weather; only when nothing in it fits, describe the outfit in words and leave cardIds out.
 - weather and clothes: when an \"Outdoor weather\" line is listed, choose clothes from a closet (or describe a new outfit in words) that suit it and the place: warm layers, a coat, a hat and boots in frost or snow, light clothes in heat, something waterproof in rain; never a T-shirt in the cold or a coat in the heat unless the reply shows why. Clothes the reply itself describes are the truth: record them as they are, never correct them for the weather. Indoors, ordinary indoor clothes are fine.
 - conditions: temporary physical states shown on page (wet, bloodied, bruise on the cheek, messy hair, drunk); days = how many story days it plausibly lasts. conditionsGone: a listed condition the reply shows ending (washed, dried, healed).
-- features: LASTING looks that appear in the story or are revealed for the first time and stay — a scar, a tattoo, a piercing, dyed or cut hair, coloured lenses, a crooked nose after a break; kind: scar|tattoo|piercing|hair|eyes|body|other. Russian, where and what ("шрам через левую бровь"). Not clothes, not make-up, not a passing state (that is a condition), not what the character card already says unless it changed. When a listed condition leaves a lasting mark (the cut healed into a scar), add the feature and put the condition into conditionsGone. featuresChanged: a listed lasting look that changes or gets a new detail (the hair dyed again, we learn where the scar is from) — the FULL new text, the old detail kept when still true. Never for [LOCKED]. featuresGone: only when it is truly gone (a tattoo removed).
+- features: LASTING looks that appear in the story or are revealed for the first time and stay — a scar, a tattoo, a piercing, dyed or cut hair, coloured lenses, a crooked nose after a break; kind: name|scar|tattoo|piercing|hair|eyes|body|other. Russian, where and what ("шрам через левую бровь"). Not clothes, not make-up, not a passing state (that is a condition), not what the character card already says unless it changed. kind "name": the character takes a new first name or surname for good (marriage, adoption, a name changed in the papers or given back) — text is ONLY the new full name; never a nickname, a pet name or a cover name for one occasion. When a listed condition leaves a lasting mark (the cut healed into a scar), add the feature and put the condition into conditionsGone. featuresChanged: a listed lasting look that changes or gets a new detail (the hair dyed again, we learn where the scar is from) — the FULL new text, the old detail kept when still true. Never for [LOCKED]. featuresGone: only when it is truly gone (a tattoo removed).
 - items: only story-relevant objects that appear, change hands, are hidden or moved — a weapon, a letter, a gift, keys, money in an envelope. Not furniture, not food or drink used at once, not a cigarette, a napkin, a cup or anything else used once and forgotten, not clothing. When in doubt, leave it out. ownerId: who has it now (null = lying somewhere, then "place" says where). importance: "key" plot-critical, "important" meaningful, "normal" otherwise. secret: true when its holder hides it from the others. Never for [LOCKED]. itemsGone: used up, destroyed or lost for good.
-- slips: continuity errors of THIS reply against the listed state, shown on page with no in-story reason — kind "outfit" (wears something other than the listed outfit without changing; never for "may have changed"), "item" (uses or shows an item they do not have, or one listed as gone), "time" (contradicts the listed time without a skip), "place" (acts as if elsewhere), "looks" (describes someone against their listed lasting looks — the old hair colour, no scar where one is listed). quote: the exact words, at most 120 characters. A slip is never written into outfits/items. An empty array is the normal answer; never guess.
+- slips: continuity errors of THIS reply against the listed state, shown on page with no in-story reason — kind "outfit" (wears something other than the listed outfit without changing; never for "may have changed"), "item" (uses or shows an item they do not have, or one listed as gone), "time" (contradicts the listed time without a skip), "place" (acts as if elsewhere), "looks" (describes someone against their listed lasting looks — the old hair colour, no scar where one is listed), "world" (ONLY when "World rules" are listed: the reply brings in a thing, notion or deed that cannot exist in this world, or goes against what is always true there; never for what the rules do not cover; the note names the rule), "persona" (ONLY when a user persona is given: the narrator\'s reply itself writes words, thoughts, feelings, decisions or deliberate actions of the persona that the player\'s posts did not state; entityId is the persona; repeating what the player wrote, others touching or looking at the persona and the persona merely being mentioned are NOT it; the note says in Russian what was written for them). quote: the exact words, at most 120 characters. A slip is never written into outfits/items. An empty array is the normal answer; never guess.
 - quests: only what the reply SHOWS. new: a task or goal that the characters have clearly taken up or been given in this reply (an agreement, an assignment, a search that starts) and that is not already in the listed quests; a mood, a wish or an idle plan is not a quest. steps: a listed step that the reply shows as DONE. ended: a listed quest whose WHOLE goal the reply shows as finished (done), or that is definitely lost, abandoned or made impossible (failed). A step toward the goal, a lead, an attempt, a partial result, a good start or one more piece of the plan is NOT the end: the quest stays open until the final outcome it names has actually happened, and when it lists steps that are not [done] it cannot be done at all. For done put in \"note\" the exact fact of the reply that proves the goal itself is achieved; no such fact, no ended. All of this is only a proposal for the user to confirm: when in doubt, leave it out. Never for a flashback.
+- positions: for EVERY character physically in the scene at the END of the reply, persona included: one short Russian line — where exactly they are, their posture, whom they touch or hold, what is in their hands («на диване слева от Рана, голова у него на плече, в руках стакан»). Only what the text shows or plainly implies.
+- offstage: registered characters who are NOT in the scene but whom the story gives something to do — they left during it, are mentioned as being elsewhere, are expected, or plausibly went on with their business: one short Russian line — where, busy with what, in what mood («на сделке в порту до восьми, раздражён»). Keep it consistent with the story, invent nothing dramatic; at most 6.
+- thoughts: for EVERY character physically in the scene at the END of the reply EXCEPT the user persona (nobody who is away from the scene gets a thought): what is going through their head at that moment — one to three sentences in Russian, first person. It is THEIR mind, not a summary of the scene: read their sheet under WHO THEY ARE (if they have one) and their past lines, and think the way this person thinks — their temper, values, fears, wants, prejudices, sense of humour, what they hide and from whom, how they see the others (with their bias, not a fair view). Use their words and manner of speaking: a rude person thinks rudely, a cold one drily, a shy one in circles, a cynic mocks; slang, swearing and pet names only if they are theirs. Their tastes and urges are part of who they are: when someone in the scene fits their type or touches a desire, weakness or fear written in their sheet, the thought may go there, but not every time: only when it is true to this moment, and never the same thought twice in a row (if it was already thought, let it move on or change). Thoughts are the one place where a person is honest: they may be franker, ruder, softer, more desperate or more desirous than anything the character says or does aloud, and may contradict their outward behaviour (the proud one admits fear, the cold one softens, the polite one sneers, the one who flirts as a joke means it). Do not mirror the words and actions of the reply. Two characters in the same moment must not think alike. It may be about the scene or about their own matters — a memory, a worry, a plan, something petty or funny — but it follows from who they are, what they know and how things stand. Never anything they could not know, never the persona\'s thoughts, no new events invented, do not retell the reply, no neutral narrator voice (\"Он думает, что…\").
 Empty arrays and omitted parts are correct and frequent.`;
 
 const ID = value => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null);
@@ -219,12 +267,13 @@ export function parseWorld(value) {
   }
   const list = (key, max) => (Array.isArray(source[key]) ? source[key] : []).filter(OBJECT).slice(0, max);
   const outfits = list('outfits', WORLD_CHRONICLE_LIMITS.outfits)
-    .filter(item => ID(item.entityId) && (clip(item.outfit, WORLD_CHRONICLE_LIMITS.outfit) || ID(item.lookId) || (Array.isArray(item.cardIds) && item.cardIds.some(ID))))
+    .filter(item => ID(item.entityId) && (clip(item.outfit, WORLD_CHRONICLE_LIMITS.outfit) || ID(item.lookId) || [item.cardIds, item.takenOffCardIds].some(ids => Array.isArray(ids) && ids.some(ID))))
     .map(item => ({
       entityId: ID(item.entityId),
       outfit: clip(item.outfit, WORLD_CHRONICLE_LIMITS.outfit),
       ...(Array.isArray(item.cardIds) ? { cardIds: item.cardIds.map(ID).filter(Boolean).slice(0, 40) } : {}),
       ...(ID(item.lookId) ? { lookId: ID(item.lookId) } : {}),
+      ...(Array.isArray(item.takenOffCardIds) ? { takenOffCardIds: item.takenOffCardIds.map(ID).filter(Boolean).slice(0, 40) } : {}),
     }));
   const conditions = list('conditions', WORLD_CHRONICLE_LIMITS.conditions)
     .filter(item => ID(item.entityId) && clip(item.text, WORLD_CHRONICLE_LIMITS.text))
@@ -270,7 +319,13 @@ export function parseWorld(value) {
       .filter(item => ID(item.questId) && (item.status === 'done' || item.status === 'failed'))
       .map(item => ({ questId: ID(item.questId), status: item.status, note: clip(item.note, 300) })),
   };
-  return { clock, weather, heat, intimacy, place, outfits, conditions, conditionsGone, features, featuresChanged, featuresGone, items, itemsGone, slips, quests };
+  const positions = peopleLines(source.positions);
+  const offstage = peopleLines(source.offstage);
+  const thoughts = thoughtLines(source.thoughts);
+  // agreements, consequences, rumours, first times, bodies (core/ledger.js)
+  const ledger = parseLedger(source);
+  return {
+    ...(ledger ? { ledger } : {}), clock, weather, heat, intimacy, place, outfits, conditions, conditionsGone, features, featuresChanged, featuresGone, items, itemsGone, slips, quests, ...(positions.length ? { positions } : {}), ...(offstage.length ? { offstage } : {}), ...(thoughts.length ? { thoughts } : {}) };
 }
 
 /**
@@ -294,10 +349,22 @@ export function materializePlace(world, api) {
     for (const payload of payloads) api.add('location.add', payload, `Место из библиотеки: ${payload.item.name}`);
     return linkedCards(api.state()).get(known.id)?.id;
   }
-  const id = uniqueId('location');
-  const parentId = place.new.parentId && locations().some(location => location.id === place.new.parentId) ? place.new.parentId : '';
-  api.add('location.add', { item: { id, name: place.new.name, traits: place.new.traits, ...(parentId ? { parentId } : {}) } }, `Новое место: ${place.new.name}`);
-  return id;
+  // A place of the encyclopedia gets the name of its record (so the record counts as the place of the scene), inside what holds it.
+  const places = api.places ?? [];
+  const record = findKnownPlace(places, place.new.name);
+  const cardNamed = name => locations().find(location => same(location.name, name));
+  const make = (name, traits, parentId) => {
+    const id = uniqueId('location');
+    api.add('location.add', { item: { id, name, traits, ...(parentId ? { parentId } : {}) } }, `Новое место: ${name}`);
+    return id;
+  };
+  const listed = place.new.parentId && locations().some(location => location.id === place.new.parentId) ? place.new.parentId : '';
+  if (!record) return make(place.new.name, place.new.traits, listed);
+  const there = cardNamed(record.name);
+  if (there) return there.id;
+  const holder = places.find(item => item.id === record.parentId);
+  const holderId = holder ? cardNamed(holder.name)?.id ?? make(holder.name, [], '') : listed;
+  return make(record.name, place.new.traits, holderId);
 }
 
 /**
@@ -437,9 +504,28 @@ export function materializeWorldRest(world, api, locationId) {
     // Worn pieces may stay on; pieces of the character's closet may be put on.
     const mine = new Set([...(entry?.cardIds ?? []), ...(api.wardrobe?.closets?.[entityId]?.cardIds ?? [])]);
     const cardIds = look ? look.cardIds : (item.cardIds ?? []).filter(id => known.has(id) && mine.has(id));
-    const outfit = item.outfit || (look ? composeOutfit(api.wardrobe, look.cardIds) : cardIds.length ? composeOutfit(api.wardrobe, cardIds) : '');
-    if (!outfit || (same(entry?.outfit ?? '', outfit) && !look)) continue;
-    add('wardrobe.set', { entityId, outfit, ...(look || cardIds.length ? { cardIds } : {}) }, `${nameOf(entityId)} одет(а): ${look ? look.name : outfit}`);
+    // A change of clothes takes nothing off the skin: the tattoos and the manicure stay.
+    const worn = entry?.cardIds ?? [];
+    const skin = api.wardrobe ? lastingCards(api.wardrobe, worn) : [];
+    // A worn piece comes off only when the reply is said to take it off (or a whole look replaces it): a description
+    // that merely says nothing about it is no reason.
+    // Nor is it, when the new words of the outfit still describe that very piece.
+    const off = new Set(look ? [] : (item.takenOffCardIds ?? []).filter(id => worn.includes(id) && !skin.includes(id)
+      && !stillDescribed(api.wardrobe?.cards.find(card => card.id === id), item.outfit)));
+    const kept = look ? [...new Set([...cardIds, ...skin])] : [...new Set([...worn.filter(id => !off.has(id)), ...cardIds.filter(id => !off.has(id))])];
+    const words = item.outfit || (look ? composeOutfit(api.wardrobe, look.cardIds) : '');
+    if (!words && !cardIds.length && !off.size) continue;
+    // what stays on and the words leave out is named after them, so the narrator keeps seeing it
+    const said = words.toLocaleLowerCase('ru-RU');
+    const silent = look || !api.wardrobe ? [] : kept.filter(id => !cardIds.includes(id) && !skin.includes(id))
+      .filter(id => !said.includes(composeOutfit(api.wardrobe, [id]).toLocaleLowerCase('ru-RU')));
+    const outfit = words ? [words, silent.length ? composeOutfit(api.wardrobe, silent) : ''].filter(Boolean).join('; ')
+      : api.wardrobe ? composeOutfit(api.wardrobe, kept) : '';
+    const changed = kept.length !== worn.length || kept.some(id => !worn.includes(id));
+    if (!look && !changed && (!outfit || same(entry?.outfit ?? '', outfit.slice(0, WORLD_CHRONICLE_LIMITS.outfit)))) continue;
+    const gone = worn.filter(id => !kept.includes(id));
+    add('wardrobe.set', { entityId, outfit, ...(look || kept.length || worn.length ? { cardIds: kept } : {}) },
+      `${nameOf(entityId)} одет(а): ${look ? look.name : outfit || 'ничего из карточек'}${gone.length && api.wardrobe ? ` · снято: ${composeOutfit(api.wardrobe, gone)}` : ''}`);
   }
 
   for (const item of world.conditionsGone) {
@@ -562,6 +648,14 @@ export function confirmSlips(world, api, before) {
   for (const slip of world?.slips ?? []) {
     const entityId = slip.entityId ? api.resolveId(slip.entityId) : null;
     if ((slip.kind === 'outfit' || slip.kind === 'item' || slip.kind === 'looks') && !entityId) continue;
+    // Written for the persona: only words that stand in the narrator's reply itself, not in her own posts.
+    if (slip.kind === 'persona') {
+      const persona = api.state().ui?.personaId || '';
+      if (!persona || !quoteInText(slip.quote, api.reply ?? '') || seen.has(`persona|${slip.quote}`)) continue;
+      seen.add(`persona|${slip.quote}`);
+      slips.push({ kind: 'persona', entityId: persona, quote: slip.quote, ...(slip.note ? { note: slip.note } : {}) });
+      continue;
+    }
     // Looks against nothing recorded is a guess, not a slip.
     if (slip.kind === 'looks' && !(before.world?.wardrobe?.[entityId]?.features ?? []).length) continue;
     if (slip.kind === 'outfit') {

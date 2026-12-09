@@ -6,7 +6,8 @@
 import { report } from '../core/guard.js';
 import { ICONS } from './icon-data.js';
 import { applyCustomIcons, icon } from './icons.js';
-import { ICON_LIMITS, isIconData, normalizeIcons, setCustomIcons } from '../../shared/custom-icons.js';
+import { CHAT_ICON_GROUPS, ICON_LIMITS, isIconData, normalizeIcons, setCustomIcons } from '../../shared/custom-icons.js';
+import { iconPlace } from '../../shared/icon-places.js';
 import { ICON_NAMES, iconSvg } from '../../ui/icons.js';
 
 export const ICON_COPYRIGHT = 'Загружайте только то, на что у вас есть права: свои рисунки, материалы с подходящей лицензией или работы, которые автор разрешил использовать. Чужие картинки без разрешения брать нельзя, будьте внимательны к авторскому праву. Файлы остаются только в настройках вашей таверны.';
@@ -69,18 +70,24 @@ export function startIconStudio(doc, { settings, save, hub, shared = {} }) {
   const openFolds = new Set();
   const persist = () => { try { save(); } catch (error) { report('иконки: сохранение', error); } };
 
+  const chatSlot = new Map(CHAT_ICON_GROUPS.flatMap(group => group.slots.map(slot => [slot[0], slot])));
   const tile = (scope, name) => {
     const own = settings.icons[scope][name];
-    const preview = own ? `<img src="${own}" alt="" draggable="false">` : (scope === 'pud' ? icon(name) : iconSvg(name));
+    const slot = scope === 'chat' ? chatSlot.get(name) : null;
+    const plain = slot ? (slot[3] ? `<i class="fa-solid ${escapeHtml(slot[3])}"></i>` : `<span class="pud-icoemoji">${escapeHtml(slot[2])}</span>`) : '';
+    const preview = own ? `<img src="${own}" alt="" draggable="false">` : (scope === 'chat' ? plain : scope === 'pud' ? icon(name) : iconSvg(name));
+    const place = iconPlace(scope, name);
     return `<div class="pud-icotile${own ? ' own' : ''}">
       <div class="pud-icoprev">${preview}</div>
+      ${place ? `<b class="pud-iconame">${escapeHtml(place[0])}</b>` : ''}
       <code>${escapeHtml(name)}</code>
+      ${place ? `<span class="pud-icowhere">${escapeHtml(place[1])}</span>` : ''}
       <label class="menu_button pud-icopick" title="Выбрать свою картинку">Заменить<input type="file" accept="image/*,.svg" hidden data-scope="${scope}" data-name="${escapeHtml(name)}"></label>
       ${own ? `<button type="button" class="menu_button" data-reset="${scope}:${escapeHtml(name)}">Сбросить</button>` : ''}
     </div>`;
   };
   const render = () => {
-    const customCount = Object.keys(settings.icons.pud).length + Object.keys(settings.icons.studio).length;
+    const customCount = Object.keys(settings.icons.pud).length + Object.keys(settings.icons.studio).length + Object.keys(settings.icons.chat).length;
     pane.innerHTML = `
       <div class="pud-card pud-card-col">
         <div>
@@ -91,6 +98,10 @@ export function startIconStudio(doc, { settings, save, hub, shared = {} }) {
         </div>
         ${customCount ? `<div class="pud-native-btns"><button type="button" class="menu_button" data-reset-all>Сбросить все свои иконки (${customCount})</button></div>` : ''}
       </div>
+      ${CHAT_ICON_GROUPS.map(group => `<details class="pud-palgroup" data-fold="chat-${group.id}"${openFolds.has(`chat-${group.id}`) ? ' open' : ''}><summary>${escapeHtml(group.title)}</summary>
+        <p class="pud-hint">${group.id === 'drawer' ? 'Кнопки рейки над полем ввода в самом чате. Если картинку не менять, там стоит значок, показанный в плитке.' : 'Маленький значок в начале пометки, которую Закулисье ставит под ответом. Меняется сразу, без перезагрузки.'}</p>
+        <div class="pud-icogrid">${group.slots.map(slot => tile('chat', slot[0])).join('')}</div>
+      </details>`).join('')}
       <details class="pud-palgroup" data-fold="pud"${openFolds.has('pud') ? ' open' : ''}><summary>Панели и окна Закулисья</summary>
         <div class="pud-icogrid">${Object.keys(ICONS).map(name => tile('pud', name)).join('')}</div>
       </details>
@@ -129,7 +140,7 @@ export function startIconStudio(doc, { settings, save, hub, shared = {} }) {
     const one = event.target.closest?.('[data-reset]');
     const all = event.target.closest?.('[data-reset-all]');
     if (!one && !all) return;
-    if (all) settings.icons = { pud: {}, studio: {} };
+    if (all) settings.icons = { pud: {}, studio: {}, chat: {} };
     else {
       const [scope, name] = one.dataset.reset.split(':');
       const next = { ...settings.icons[scope] };

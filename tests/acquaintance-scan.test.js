@@ -35,6 +35,6 @@ test('the model gets the registry, the persona and the lore; the answer is parse
   assert.deepEqual(pairs, [{ firstId: 'ran', secondId: 'rindo', status: 'known', evidence: 'братья' }]);
 });
 
-test('no lore: a clear error instead of a guess', async () => {
-  await assert.rejects(scanAcquaintances({ generateRaw: async () => '{}' }, state, {}), /Нет лора для скана/);
+test('no cards: a clear error instead of a guess', async () => {
+  await assert.rejects(scanAcquaintances({ generateRaw: async () => '{}' }, state, {}), /Нечего сканировать/);
 });

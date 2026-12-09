@@ -16,7 +16,9 @@ const PART_EN = { morning: 'morning', day: 'daytime', evening: 'evening', night:
 
 /** How much of one wardrobe card's description, and of all of one character's, goes into the scene (defaults; the user sets them). */
 export const LOOKS_LIMITS = Object.freeze({ card: 300, character: 1200 });
-export const LOOKS_RANGE = Object.freeze({ card: [80, 1000], character: [200, 4000] });
+export const LOOKS_RANGE = Object.freeze({ card: [80, 3000], character: [200, 16000] });
+/** The most the scene block may take, symbols. */
+export const SCENE_MAX = 20000;
 
 /** Limits from the settings, clamped; a character's limit is never below one card's. */
 export function normalizeLooksLimits(value = {}) {
@@ -70,7 +72,7 @@ function clip(value, max) {
 }
 
 /** Lines with priorities (lower = more important), in display order. */
-export function sceneLines(state, { library = null, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null, weather = null } = {}) {
+export function sceneLines(state, { library = null, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null, weather = null, fixed = null } = {}) {
   const limits = normalizeLooksLimits(looksLimits ?? {});
   const lines = [];
   const add = (priority, text, extra = {}) => { if (text) lines.push({ priority, text, ...extra }); };
@@ -99,11 +101,21 @@ export function sceneLines(state, { library = null, reminders = [], wardrobe = n
   const present = presentIds(state);
   for (const id of present) {
     const entry = state.world?.wardrobe?.[id];
-    if (entry?.outfit) add(3, `wears[${name(id)}]: ${clip(entry.outfit, 300)}${entry.awayDays ? ` (${entry.awayDays} day(s) since last seen: may have changed)` : ''}`);
+    if (entry?.outfit) add(3, `wears[${name(id)}]: ${clip(entry.outfit, 500)}${entry.awayDays ? ` (${entry.awayDays} day(s) since last seen: may have changed)` : ''}`);
     // Lasting looks are as important as the clothes: the model forgets them most.
-    if (entry?.features?.length) add(3, `body[${name(id)}]: ${clip(entry.features.map(feature => feature.text).join('; '), 700)}`);
+    const names = (entry?.features ?? []).filter(feature => feature.kind === 'name');
+    if (names.length) {
+      const now = names.at(-1);
+      const before = [...new Set([name(id), ...names.slice(0, -1).map(feature => feature.text)])].filter(old => old !== now.text);
+      add(3, `name[${name(id)}]: is now called «${clip(now.text, 120)}»${now.sinceDay ? ` since day ${now.sinceDay}` : ''}${before.length ? `; before: ${before.join(', ')}` : ''} (use the current name; who has not learnt of the change may still use an old one)`);
+    }
+    const looks = (entry?.features ?? []).filter(feature => feature.kind !== 'name');
+    if (looks.length) add(3, `body[${name(id)}]: ${clip(looks.map(feature => feature.text).join('; '), 700)}`);
+    // The pieces locked to them in the closet: part of the body, told every time, whatever the chat has them wear.
+    const locked = wardrobe ? wornCards(wardrobe, fixed?.[id]) : [];
+    if (locked.length) add(3, `permanent[${name(id)}] (part of them for good, never gone and never taken off): ${clip(locked.map(card => `${wornLabel(card)}${card.description ? ` — ${clip(card.description, 300)}` : ''}`).join('; '), 900)}`);
     // The wardrobe cards they have on: how those pieces look, when there is room.
-    const details = wardrobe && !entry?.awayDays ? wornCards(wardrobe, entry?.cardIds).filter(card => card.description) : [];
+    const details = wardrobe && !entry?.awayDays ? wornCards(wardrobe, entry?.cardIds).filter(card => card.description && !locked.includes(card)) : [];
     if (details.length) {
       // Per card: how much of its description the line carries after the per-card
       // and the per-character cut (`parts`, for the wardrobe and the "Проверка" page).
@@ -131,7 +143,7 @@ export function sceneLines(state, { library = null, reminders = [], wardrobe = n
       // What it would take to send all of it: the longest card and the whole line uncut.
       const fullLength = details.reduce((sum, card, index) => sum + (index ? 2 : 0) + wornLabel(card).length + 3 + String(card.description).replace(/\s+/g, ' ').trim().length, 0);
       const longestCard = Math.max(...parts.map(part => part.total));
-      add(8, `looks[${name(id)}]: ${clip(joined, limits.character)}`, { looksOf: id, cut, parts, fullLength, longestCard, hair: details.some(card => card.category === 'hair') });
+      add(8, `looks[${name(id)}]: ${clip(joined, limits.character)}`, { looksOf: id, cut, parts, fullLength, longestCard, joinedLength: joined.length + 1, hair: details.some(card => card.category === 'hair') });
     }
   }
   const skip = skipItemIds ? new Set(skipItemIds) : null;
@@ -168,8 +180,8 @@ export function sceneLines(state, { library = null, reminders = [], wardrobe = n
 }
 
 /** The wrapped block within `maxCharacters`, or '' when nothing is known. */
-export function buildScenePrompt(state, { library = null, maxCharacters = 1500, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null, weather = null } = {}) {
-  const lines = sceneLines(state, { library, reminders, wardrobe, skipItemIds, looksLimits, weather });
+export function buildScenePrompt(state, { library = null, maxCharacters = 1500, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null, weather = null, fixed = null } = {}) {
+  const lines = sceneLines(state, { library, reminders, wardrobe, skipItemIds, looksLimits, weather, fixed });
   if (!lines.length) return '';
   const { kept, budget } = fitLines(lines, maxCharacters);
   const sent = lines.filter(line => kept.has(line));
@@ -198,8 +210,8 @@ function fitLines(lines, maxCharacters) {
  * Whether the wardrobe descriptions of each character reach the narrator:
  * { [entityId]: 'full' | 'cut' (only the start of some) | 'dropped' (no room in the scene) | 'offstage' }.
  * Only characters who wear cards with a description are listed. When some did not fit,
- * `need` is the smallest scene volume (a step of 100, up to 6000) where all of them do —
- * null if even 6000 is not enough.
+ * `need` is the smallest scene volume (a step of 100, up to SCENE_MAX) where all of them do —
+ * null if even that is not enough.
  */
 export function looksFit(state, { library = null, maxCharacters = 1500, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null } = {}) {
   const result = {};
@@ -229,7 +241,7 @@ export function looksFit(state, { library = null, maxCharacters = 1500, reminder
     const needed = sceneLines(state, { library, reminders, wardrobe, skipItemIds, looksLimits: { card, character } });
     const neededLooks = needed.filter(line => line.looksOf);
     let scene = null;
-    for (let volume = Math.max(maxCharacters, 300); volume <= 6000; volume = volume === maxCharacters ? Math.ceil((maxCharacters + 1) / 100) * 100 : volume + 100) {
+    for (let volume = Math.max(maxCharacters, 300); volume <= SCENE_MAX; volume = volume === maxCharacters ? Math.ceil((maxCharacters + 1) / 100) * 100 : volume + 100) {
       const fits = fitLines(needed, volume).kept;
       if (neededLooks.every(line => fits.has(line))) { scene = volume; break; }
     }
@@ -237,12 +249,55 @@ export function looksFit(state, { library = null, maxCharacters = 1500, reminder
   }
   if (looks.some(line => !kept.has(line))) {
     result.need = null;
-    for (let volume = Math.ceil((maxCharacters + 1) / 100) * 100; volume <= 6000; volume += 100) {
+    for (let volume = Math.ceil((maxCharacters + 1) / 100) * 100; volume <= SCENE_MAX; volume += 100) {
       const fits = fitLines(lines, volume).kept;
       if (looks.every(line => fits.has(line))) { result.need = volume; break; }
     }
   }
   return result;
+}
+
+/**
+ * The user changed one of the three volumes of the clothes: what the other two must become so that nothing is held back.
+ * `edited` is the list of the settings keys just changed, `options` are the scene options with the new values already in.
+ * What was typed by hand stays as typed. «Всё надетое» grows with the size per thing (and a smaller «Всё надетое» takes
+ * the size per thing down with it); the scene volume only grows. → the changed keys only: {} when nothing has to move.
+ */
+export function followLooksLimits(state, options = {}, edited = []) {
+  const touched = key => edited.includes(key);
+  const changes = {};
+  if (!touched('looksCardCharacters') && !touched('looksCharacterCharacters')) return changes;
+  const raw = options.looksLimits ?? {};
+  let card = normalizeLooksLimits(raw).card;
+  let character = Math.round(Number(raw.character ?? LOOKS_LIMITS.character));
+  if (touched('looksCharacterCharacters')) {
+    if (card > character) { card = Math.max(LOOKS_RANGE.card[0], character); if (!touched('looksCardCharacters')) changes.looksCardCharacters = card; }
+  } else {
+    // what the longest dressed character on stage takes with this size per thing
+    const open = sceneLines(state, { ...options, looksLimits: { card, character: LOOKS_RANGE.character[1] } });
+    const wanted = Math.min(LOOKS_RANGE.character[1], Math.max(card, ...open.map(line => line.joinedLength ?? 0)));
+    if (wanted > character) { character = wanted; changes.looksCharacterCharacters = wanted; }
+  }
+  if (touched('scenePromptCharacters')) return changes;
+  const lines = sceneLines(state, { ...options, looksLimits: { card, character } });
+  if (!lines.some(line => line.looksOf)) return changes;
+  const now = options.maxCharacters ?? 1500;
+  let volume = now;
+  while (volume < SCENE_MAX && fitLines(lines, volume).kept.size < lines.length) volume = Math.min(SCENE_MAX, Math.floor(volume / 100) * 100 + 100);
+  if (volume > now) changes.scenePromptCharacters = volume;
+  return changes;
+}
+
+/**
+ * What of the scene does not reach the narrator for lack of room: { dropped: how many lines are left out whole,
+ * looks: [{ entityId, status: 'cut' | 'dropped' }] }.
+ */
+export function sceneShortage(state, options = {}) {
+  const lines = sceneLines(state, options);
+  if (!lines.length) return { dropped: 0, looks: [] };
+  const { kept } = fitLines(lines, options.maxCharacters ?? 1500);
+  const looks = lines.filter(line => line.looksOf && (line.cut || !kept.has(line))).map(line => ({ entityId: line.looksOf, status: kept.has(line) ? 'cut' : 'dropped' }));
+  return { dropped: lines.filter(line => !line.looksOf && !kept.has(line)).length, looks };
 }
 
 /**

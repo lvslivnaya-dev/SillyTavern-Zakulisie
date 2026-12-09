@@ -10,8 +10,9 @@
  * The picture travels as an OpenAI-style `image_url` part; SillyTavern's server
  * converts it for Claude, Gemini and the rest.
  */
-import { auxGenerate } from './llm.js';
-import { WARDROBE_CATEGORIES } from '../core/index.js';
+import { NO_VOICE_EFFECT, stripVoiceEffects } from '../core/voice-text.js';
+import { auxGenerate, sendByProfile } from './llm.js';
+import { PLACED_CATEGORIES, WARDROBE_CATEGORIES } from '../core/index.js';
 
 /** A 16×16 red square: enough to check that a model sees pictures at all. */
 export const TEST_IMAGE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGO4oKBAEmIY1TCqQWHYagAAS38QED44ZPAAAAAASUVORK5CYII=';
@@ -57,8 +58,8 @@ const NEVER = 'Never describe the person: no body, skin colour, face, age, figur
  */
 export function describePrompt(category = null, { placement = '' } = {}) {
   const scope = category && SECTION_SCOPE[category];
-  const where = category === 'tattoos' && String(placement ?? '').trim()
-    ? `\nThe user says this tattoo is on: "${String(placement).trim().slice(0, 120)}". Use exactly this placement in the description (in Russian); do not guess another one, even if the picture shows a different body part.`
+  const where = PLACED_CATEGORIES.includes(category) && String(placement ?? '').trim()
+    ? `\nThe user says this ${category === 'tattoos' ? 'tattoo' : 'piece'} is on: "${String(placement).trim().slice(0, 120)}". Use exactly this placement in the description (in Russian); do not guess another one, even if the picture shows a different body part.`
     : '';
   if (scope) {
     const contents = category === 'hair'
@@ -95,7 +96,7 @@ Include what does not change from scene to scene: the face (shape, eyes and thei
 Leave out everything that changes: clothes, shoes, bags, jewellery that is taken off, make-up, glasses if they look like an accessory, the pose, a single moment's expression or mood, the background, lighting.
 Describe only what the picture shows. Do not invent a personality, a past or a name.
 Never write about the voice, speech, sounds or manner of talking here: the voice is a separate part and only when it is asked for.`;
-const VOICE_RULES = `After the appearance, put a line with only ${PERSONA_VOICE_MARK} and then 2 to 3 sentences about the VOICE, and nothing else after them. Say only how the voice SOUNDS (pitch, timbre, texture such as husky, soft or clear, usual tempo and volume) and what effect that sound can have on the people who listen (calms, unsettles, makes them lean in). The picture cannot tell the voice, so build it from the look of the character and from the user's wishes, and stay general where nothing is known.
+const VOICE_RULES = `After the appearance, put a line with only ${PERSONA_VOICE_MARK} and then 2 to 3 sentences about the VOICE, and nothing else after them. Say only how the voice SOUNDS (pitch, timbre, texture such as husky, soft or clear, usual tempo and volume). ${NO_VOICE_EFFECT} The picture cannot tell the voice, so build it from the look of the character and from the user's wishes, and stay general where nothing is known.
 Do NOT describe behaviour or personality, do NOT make up how the voice changes with each emotion or situation, and do NOT give catchphrases, favourite words, speech quirks, manner of talking, example lines or quotes. The voice must not be repeated in the appearance part.`;
 
 /** The request for the model (the picture goes as a separate part). */
@@ -120,11 +121,11 @@ export function parsePersonaLook(raw, { voice = false } = {}) {
   const clean = value => String(value ?? '').replace(/^(?:вот|here(?:'s| is)|description|описание)[^\n:]{0,60}:\s*\n+/i, '').replace(/([^\n])[ \t]*\n[ \t]*(?=[^\n])/g, '$1 ').replace(/^["«»“”]+|["«»“”]+$/g, '').trim().slice(0, 3000);
   const heading = /\n[ \t]*(?:={2,}[ \t]*)?(?:#{1,4}[ \t]*)?(?:\*{1,2})?[ \t]*(?:VOICE|Voice|ГОЛОС|Голос)[ \t]*(?:={2,}|\*{1,2})?[ \t]*:?(?:\*{1,2})?[ \t]*(?:\n|$)/;
   const cut = text.match(heading);
-  if (cut) return { looks: clean(text.slice(0, cut.index)), voice: voice ? clean(text.slice(cut.index + cut[0].length)) : '' };
+  if (cut) return { looks: clean(text.slice(0, cut.index)), voice: voice ? stripVoiceEffects(clean(text.slice(cut.index + cut[0].length))) : '' };
   if (voice) {
     const parts = text.split(/\n\s*\n/);
     const last = parts.length > 1 ? parts[parts.length - 1] : '';
-    if (/голос|тембр|звучит|говорит|речь|\bvoice\b|sounds?\b|pitch/i.test(last)) return { looks: clean(parts.slice(0, -1).join('\n\n')), voice: clean(last.replace(/^(?:голос|voice)[ \t]*:?[ \t]*/i, '')) };
+    if (/голос|тембр|звучит|говорит|речь|\bvoice\b|sounds?\b|pitch/i.test(last)) return { looks: clean(parts.slice(0, -1).join('\n\n')), voice: stripVoiceEffects(clean(last.replace(/^(?:голос|voice)[ \t]*:?[ \t]*/i, ''))) };
   }
   return { looks: clean(text), voice: '' };
 }
@@ -177,7 +178,7 @@ async function askAboutImageRaw(context, rawSettings, dataUrl, prompt = DESCRIBE
     const service = context.ConnectionManagerRequestService;
     if (!service) throw new Error('В этой версии SillyTavern нет профилей подключений.');
     if (!settings.profileId) throw new Error('Выберите профиль подключения для описания картинок.');
-    return contentOf(await service.sendRequest(settings.profileId, messages, settings.maxTokens));
+    return contentOf(await sendByProfile(service, settings.profileId, messages, settings.maxTokens));
   }
   if (settings.mode === 'custom') {
     return auxGenerate(context, { mode: 'custom', url: settings.url, key: settings.key, model: settings.model, maxTokens: settings.maxTokens }, messages);

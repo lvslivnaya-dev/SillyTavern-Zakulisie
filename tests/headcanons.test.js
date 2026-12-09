@@ -32,14 +32,24 @@ test('one fact per item, duplicates and empty lines skipped', () => {
   assert.equal(pair.enabledCount, 2);
 });
 
-test('automatic filling is on for persona pairs by default, opt-in for character pairs, explicit choice wins', () => {
+test('automatic filling is on for every pair by default, a pair can be switched off', () => {
   const state = setup();
   assert.equal(isAutoHeadcanons(state, headcanonKey('a', 'p')), true);
-  assert.equal(isAutoHeadcanons(state, headcanonKey('a', 'b')), false);
-  state.ui.headcanons = updateHeadcanons(state, headcanonKey('a', 'b'), entry => { entry.auto = true; });
-  state.ui.headcanons = updateHeadcanons(state, headcanonKey('a', 'p'), entry => { entry.auto = false; });
   assert.equal(isAutoHeadcanons(state, headcanonKey('a', 'b')), true);
-  assert.equal(isAutoHeadcanons(state, headcanonKey('a', 'p')), false);
+  state.ui.headcanons = updateHeadcanons(state, headcanonKey('a', 'b'), entry => { entry.auto = false; });
+  assert.equal(isAutoHeadcanons(state, headcanonKey('a', 'b')), false);
+  assert.equal(isAutoHeadcanons(state, headcanonKey('a', 'p')), true);
+});
+
+test('twins of a fact are found by shared words when there is no model of meaning', async () => {
+  const { closestFact, wordOverlap } = await import('../src/core/index.js');
+  assert.ok(wordOverlap('Он всегда провожает её до дома', 'Всегда провожает её домой') >= 0.6);
+  assert.ok(wordOverlap('Он всегда провожает её до дома', 'Она терпеть не может кофе') < 0.3);
+  const near = closestFact('Зовёт её малявкой', [{ text: 'Она пьёт чай без сахара' }, { text: 'Он зовёт её малявкой при всех' }]);
+  assert.equal(near.item.text, 'Он зовёт её малявкой при всех');
+  const byMeaning = closestFact('x', [{ text: 'a' }, { text: 'b' }], (left, right) => (right === 'b' ? 0.97 : 0.5));
+  assert.equal(byMeaning.item.text, 'b');
+  assert.equal(byMeaning.value, 0.97);
 });
 
 test('disabled facts are never selected; selection respects limit, budget and score', () => {

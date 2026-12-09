@@ -6,7 +6,7 @@
  *
  * It lives in ST's own DOM (the drawer is not a shadow root): styled by style.css, built with textContent only.
  */
-import { WARDROBE_CATEGORIES, WARDROBE_GENDERS, cardsOf, searchCards } from '../core/wardrobe.js';
+import { WARDROBE_CATEGORIES, WARDROBE_GENDERS, cardsOf, outfitLabel, searchCards } from '../core/wardrobe.js';
 import { imageUrl } from './wardrobe-images.js';
 
 const SECTION = Object.fromEntries(WARDROBE_CATEGORIES);
@@ -56,7 +56,7 @@ function shortNames(people) {
  * @returns {() => void} the way to take both tabs away
  */
 export function registerWardrobeRooms(deps) {
-  const { panes, rerender, getState, wardrobe, heroes, persona, closetOf, wear, takeOff, notify, openCloset } = deps;
+  const { panes, rerender, getState, wardrobe, heroes, persona, closetOf, fixedOf, wear, takeOff, notify, openCloset } = deps;
   /** What each tab remembers between redraws (the drawer is rebuilt after every change). */
   const memory = {
     persona: { who: '', mode: {}, gender: '', category: '', query: '', busy: false },
@@ -114,7 +114,7 @@ export function registerWardrobeRooms(deps) {
     const lib = wardrobe();
     const byId = new Map(lib.cards.map(card => [card.id, card]));
 
-    // The closet of the card the person has: the pieces and outfits chosen there for them («Мир → Карточки → Шкаф»).
+    // The closet of the card the person has: the pieces and outfits chosen there for them («Библиотека персонажей» → Шкаф).
     const closet = closetOf(who.id);
     const closetCards = new Set(closet.cardIds);
     const closetLooks = new Set(closet.lookIds);
@@ -122,14 +122,23 @@ export function registerWardrobeRooms(deps) {
 
     // Now on: a tap takes the piece off.
     const entry = wornOf(who.id);
-    const wornCards = (entry.cardIds ?? []).map(id => byId.get(id)).filter(Boolean);
+    // locked pieces are on them whatever the chat has recorded so far
+    const fixed = new Set(fixedOf?.(who.id) ?? []);
+    const wornCards = [...new Set([...fixed, ...(entry.cardIds ?? [])])].map(id => byId.get(id)).filter(Boolean);
     const now = node('section', 'ku-wr-sec');
     now.append(node('div', 'ku-wr-title', `Надето${wornCards.length ? ` · ${wornCards.length}` : ''}`));
     if (entry.outfit) now.append(node('p', 'ku-wr-outfit', entry.outfit));
     if (wornCards.length) {
       const row = node('div', 'ku-wr-row');
       for (const card of wornCards) {
-        const item = button('', 'ku-wr-worn', () => act(m, () => takeOff({ entityId: who.id, cardId: card.id }), `${who.name} снимает: ${card.name || 'вещь'}`), 'Снять');
+        if (fixed.has(card.id)) {
+          const kept = node('span', 'ku-wr-worn');
+          kept.title = `${card.name || 'Вещь'}: не снимается (замок 🔒 в шкафу)`;
+          kept.append(tile(card, { on: true }), node('span', 'ku-wr-x', '🔒'));
+          row.append(kept);
+          continue;
+        }
+        const item = button('', 'ku-wr-worn', () => act(m, () => takeOff({ entityId: who.id, cardId: card.id }), `${who.name} снимает: ${outfitLabel(card)}`), 'Снять');
         item.append(tile(card, { on: true }), node('span', 'ku-wr-x', '✕'));
         row.append(item);
       }
@@ -137,20 +146,18 @@ export function registerWardrobeRooms(deps) {
     } else now.append(node('p', 'ku-wr-note', entry.outfit ? 'Одежда записана строкой, без карточек гардероба.' : 'Карточек гардероба на нём нет.'));
     root.append(now);
 
-    // «Шкаф» (what is chosen for them in the card) or the whole wardrobe of the shelf.
+    // «Шкаф» (what is chosen for them in the card) or the whole wardrobe of the shelf: both are shown here, in the drawer.
     const modes = node('div', 'ku-wr-chips ku-wr-modes');
     modes.append(
-      // «Шкаф» opens the wardrobe window on the closet of this character (the big one: look through it, put it together); without that, the small list.
-      button(`Шкаф${closetCards.size ? ` · ${closetCards.size}` : ''}`, `ku-wr-chip${mode === 'closet' ? ' on' : ''}`, () => {
-        if (openCloset) { openCloset(who.id); return; }
-        m.mode[who.id] = 'closet'; render(shelf, container);
-      }, 'Открыть окно гардероба на шкафе этого героя: посмотреть его и собрать'),
-      button('Вся гардеробная', `ku-wr-chip${mode === 'all' ? ' on' : ''}`, () => { m.mode[who.id] = 'all'; render(shelf, container); }, `Все вещи полки «${shelf === 'persona' ? 'Персона' : 'Персонажи'}»`),
+      button(`Шкаф${closetCards.size ? ` · ${closetCards.size}` : ''}`, `ku-wr-chip${mode === 'closet' ? ' on' : ''}`, () => { m.mode[who.id] = 'closet'; render(shelf, container); }, 'Вещи, отложенные этому герою'),
+      button('Вся гардеробная', `ku-wr-chip${mode === 'all' ? ' on' : ''}`, () => { m.mode[who.id] = 'all'; render(shelf, container); }, 'Все вещи гардероба'),
     );
+    // the big window, where a closet is put together, has its own button
+    if (openCloset && closet.hasCard) modes.append(button('Собрать шкаф', 'ku-wr-chip ku-wr-edit', () => openCloset(who.id), 'Открыть окно гардероба на шкафе этого героя: положить и убрать вещи'));
     root.append(modes);
 
     // Outfits: a tap dresses in the whole outfit (instead of what is worn).
-    const looks = mode === 'closet' ? lib.looks.filter(look => closetLooks.has(look.id)) : lib.looks.filter(look => look.shelf === shelf);
+    const looks = mode === 'closet' ? lib.looks.filter(look => closetLooks.has(look.id)) : lib.looks;
     if (looks.length) {
       const sec = node('section', 'ku-wr-sec');
       sec.append(node('div', 'ku-wr-title', 'Образы'));
@@ -188,28 +195,27 @@ export function registerWardrobeRooms(deps) {
     sec.append(grid);
     root.append(sec);
 
-    const wornSet = () => new Set(wornOf(who.id).cardIds ?? []);
+    const wornSet = () => new Set([...fixed, ...(wornOf(who.id).cardIds ?? [])]);
     const fill = () => {
       grid.replaceChildren();
       const pool = mode === 'closet' ? { ...lib, cards: lib.cards.filter(card => closetCards.has(card.id)) } : lib;
-      const scope = mode === 'closet' ? {} : { shelf };
-      const base = m.query.trim() ? searchCards(pool, m.query, scope) : cardsOf(pool, { ...scope, gender: m.gender || undefined });
+      const base = m.query.trim() ? searchCards(pool, m.query) : cardsOf(pool, { gender: m.gender || undefined });
       const list = m.gender && m.query.trim() ? base.filter(card => card.gender === m.gender) : base;
       const shown = m.category ? list.filter(card => card.category === m.category) : list;
       const wornNow = wornSet();
       if (!shown.length) {
         const empty = mode === 'closet' && !closetCards.size
-          ? (closet.hasCard ? 'Шкаф пуст: отметьте вещи в карточке (Мир → Карточки → Шкаф).' : 'У них нет карточки: подключите карточку, и её шкаф появится здесь.')
-          : mode === 'closet' || lib.cards.some(card => card.shelf === shelf) ? 'Под такие фильтры вещей нет.' : 'На этой полке гардероба пока пусто: добавьте вещи в «Мир → Гардероб».';
+          ? (closet.hasCard ? 'Шкаф пуст: нажмите «Собрать шкаф», отметьте вещи и сохраните.' : 'У них нет карточки: подключите карточку, и её шкаф появится здесь.')
+          : mode === 'closet' || lib.cards.length ? 'Под такие фильтры вещей нет.' : 'В гардеробе пока пусто: добавьте вещи в «Мир → Гардероб».';
         grid.append(node('p', 'ku-wr-note', empty));
         return;
       }
       for (const card of shown) {
         const isOn = wornNow.has(card.id);
-        const item = button('', `ku-wr-item${isOn ? ' on' : ''}`, () => act(m, () => (isOn
+        const item = button('', `ku-wr-item${isOn ? ' on' : ''}`, () => !fixed.has(card.id) && act(m, () => (isOn
           ? takeOff({ entityId: who.id, cardId: card.id })
-          : wear({ entityId: who.id, cardIds: [card.id], mode: 'add' })), isOn ? `${who.name} снимает: ${card.name || 'вещь'}` : `${who.name} надевает: ${card.name || 'вещь'}`),
-        isOn ? 'Снять' : 'Надеть поверх того, что надето');
+          : wear({ entityId: who.id, cardIds: [card.id], mode: 'add' })), isOn ? `${who.name} снимает: ${outfitLabel(card)}` : `${who.name} надевает: ${outfitLabel(card)}`),
+        fixed.has(card.id) ? 'Не снимается: замок 🔒 в шкафу' : isOn ? 'Снять' : 'Надеть поверх того, что надето');
         item.append(tile(card, { on: isOn }));
         grid.append(item);
       }

@@ -95,7 +95,7 @@ test('relationships: feelings as labelled numbers, records with who knows, headc
   const byTitle = Object.fromEntries(sections.map(section => [section.title.split(' (')[0], section.items]));
   assert.equal(byTitle['Чувства'][0].head, 'Mahito Ogai → Нода Иоко');
   assert.equal(byTitle['Чувства'][0].chips.length, 3);
-  const memories = byTitle['Общие воспоминания'];
+  const memories = byTitle['Вехи'];
   assert.deepEqual([memories[0].head, memories[0].note], ['Hajime Kokonoi, Haruchiyo Sanzu, Mahito Ogai', ''], 'знают все участники: пометка лишняя');
   assert.equal(memories[1].head, 'тайное');
   assert.equal(memories[1].note, 'знают: Нода Иоко');

@@ -1,3 +1,4 @@
+import { NO_VOICE_EFFECT } from '../../core/voice-text.js';
 /**
  * «Внешность по картинке»: описание постоянной внешности персоны по её картинке, по-русски, с пожеланиями.
  * Потом, когда текст одобрен, он переводится на английский (токенов меньше) и кладётся в описание персоны
@@ -46,7 +47,7 @@ Leave out everything that changes: clothes, shoes, bags, jewellery that is taken
 Describe only what the picture shows. Do not invent a personality, a past or a name.
 Never write about the voice, speech, sounds or manner of talking here: the voice is a separate part and only when it is asked for.`;
 
-const VOICE_RULES = `After the appearance, add a new paragraph of 2 to 3 sentences about the VOICE, and nothing else after it. Say only how the voice SOUNDS (pitch, timbre, texture such as husky, soft or clear, usual tempo and volume) and what effect that sound can have on the people who listen. The picture cannot tell the voice, so build it from the look of the character and from the user's wishes, and stay general where nothing is known.
+const VOICE_RULES = `After the appearance, add a new paragraph of 2 to 3 sentences about the VOICE, and nothing else after it. Say only how the voice SOUNDS (pitch, timbre, texture such as husky, soft or clear, usual tempo and volume). ${NO_VOICE_EFFECT} The picture cannot tell the voice, so build it from the look of the character and from the user's wishes, and stay general where nothing is known.
 Do NOT describe behaviour or personality, do NOT make up how the voice changes with each emotion, and do NOT give catchphrases, favourite words, speech quirks, manner of talking, example lines or quotes. The voice must not be repeated in the appearance part.`;
 
 /** Запрос на описание: текст для модели (картинка идёт отдельной частью). */

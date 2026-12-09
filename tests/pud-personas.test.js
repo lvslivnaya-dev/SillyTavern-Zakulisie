@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
   ALL, LEGACY_PERSONA_KEYS, NO_FOLDER, buildPersonas, connect, createFolder, deleteFolder, disconnect, exportPayload,
-  filterPersonas, folderCounts, folderOf, forgetPersona, importLegacyPersonas, moveToFolder, parsePersonaFile, personaStats,
+  filterPersonas, folderCounts, folderOf, forgetPersona, importLegacyPersonas, moveToFolder, parsePersonaFile,
 } from '../src/pud/core/personas.js';
 import { migrateSettings } from '../src/pud/core/settings.js';
-import { NATIVE_PERSONA_DRAWER, PERSONA_BUTTON_ID, startPersonas } from '../src/pud/ui/personas.js';
+import { NATIVE_PERSONA_DRAWER, startPersonas } from '../src/pud/ui/personas.js';
 
 const characters = [{ avatar: 'ran.png', name: 'Ран' }, { avatar: 'luffy.png', name: 'Луффи' }];
 const groups = [{ id: 'g1', name: 'Бонтен' }];
@@ -51,7 +51,7 @@ test('фильтры: архив отдельно, избранные первы
   assert.equal(folderOf(settings, 'suzu.png'), '', 'персона осталась без папки');
 });
 
-test('привязка: без «нескольких персон» снимается с других; отвязка; статистика', () => {
+test('привязка: без «нескольких персон» снимается с других; отвязка', () => {
   const power = makePower();
   const unlinked = connect(power.persona_descriptions, 'vesper.png', { type: 'character', id: 'ran.png' }, false);
   assert.deepEqual(unlinked, ['suzu.png']);
@@ -60,10 +60,6 @@ test('привязка: без «нескольких персон» снима�
   assert.deepEqual(connect(power.persona_descriptions, 'hina.png', { type: 'character', id: 'ran.png' }, true), [], 'с несколькими — никого не отвязывает');
   disconnect(power.persona_descriptions, 'hina.png', { type: 'character', id: 'ran.png' });
   assert.deepEqual(power.persona_descriptions['hina.png'].connections, [{ type: 'character', id: 'luffy.png' }]);
-  const stats = personaStats(buildPersonas(power, { characters, groups }), migrateSettings({}));
-  assert.equal(stats.total, 3);
-  assert.equal(stats.withLorebook, 1);
-  assert.equal(stats.words, 4);
 });
 
 test('файл одной персоны: экспорт и разбор, чужой JSON не принимается', () => {
@@ -91,202 +87,38 @@ test('избранное и папки из Persona Panel переносятся
   assert.deepEqual(settings.favorites.personas, []);
 });
 
-function tavern() {
-  return new JSDOM(`<!doctype html><body>
-    <div id="top-settings-holder"><div id="${NATIVE_PERSONA_DRAWER}" class="drawer"><div class="drawer-toggle"><div class="drawer-icon closedIcon"></div></div><div class="drawer-content closedDrawer"><div id="user_avatar_block"></div></div></div></div>
-    </body>`, { pretendToBeVisual: true }).window;
-}
-const frame = () => new Promise(resolve => setTimeout(resolve, 40));
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function fakeApi(power) {
-  const calls = [];
-  return {
-    calls,
-    ready: async () => {},
-    power: () => power,
-    current: () => 'suzu.png',
-    defaultAvatar: () => '',
-    allowMulti: () => false,
-    worldNames: () => ['Судзу', 'Бонтен'],
-    connection: () => ({ type: 'character', id: 'ran.png' }),
-    imageUrl: avatar => `User Avatars/${avatar}`,
-    thumbUrl: avatar => `/thumbnail?type=persona&file=${avatar}`,
-    isLocked: () => false,
-    wear: async avatar => { calls.push(['wear', avatar]); },
-    update: async (avatar, patch) => { calls.push(['update', avatar, patch]); Object.assign(power.persona_descriptions[avatar], patch); },
-    saveConnections: async () => { calls.push(['connections']); },
-    setDefault: async () => {},
-    setMulti: () => {},
-    toggleLock: async () => {},
-    create: async ({ name }) => { power.personas['new.png'] = name; power.persona_descriptions['new.png'] = {}; calls.push(['create', name]); return 'new.png'; },
-    duplicate: async () => '',
-    remove: async avatar => { delete power.personas[avatar]; calls.push(['remove', avatar]); return true; },
-    changeImage: () => {},
-    imageData: async () => '',
-    backup: () => {},
-    restore: () => {},
-    openLorebook: () => {},
-  };
-}
-
-test('окно персон: своя кнопка вместо родной, клик выбирает, «Надеть» надевает, описание в своём окне', async () => {
-  const { document } = tavern();
-  const power = makePower();
-  const api = fakeApi(power);
-  const settings = migrateSettings({});
-  const context = { characters, groups, getCurrentChatId: () => 'чат', eventTypes: {} };
-  const undo = startPersonas(document, { context, settings, save() {}, api, storage: null });
-  const native = document.getElementById(NATIVE_PERSONA_DRAWER);
-  assert.ok(native.classList.contains('pud-replaced'));
-  assert.equal(native.previousElementSibling.id, PERSONA_BUTTON_ID);
-
-  // таверна открывает свою шторку → открывается окно
-  native.querySelector('.drawer-icon').classList.replace('closedIcon', 'openIcon');
-  await frame();
-  const win = document.querySelector('.pud-personas');
-  assert.equal(win.hidden, false);
-  assert.ok(native.querySelector('.drawer-icon').classList.contains('closedIcon'), 'родная шторка не открылась');
-
-  const rows = () => [...win.querySelectorAll('.pud-prow')].map(row => row.dataset.avatar);
-  assert.deepEqual(rows(), ['hina.png', 'vesper.png', 'suzu.png']);
-  assert.ok(win.querySelector('.pud-pleft .pud-ptag-now'), 'слева надетая персона');
-
-  win.querySelector('.pud-prow[data-avatar="hina.png"] .pud-prow-name').click();
-  await frame();
-  assert.equal(api.calls.length, 0, 'клик только выбирает');
-  assert.equal(win.querySelector('.pud-pleft input[data-field="name"]').value, 'Акаши Хина');
-  win.querySelector('.pud-pleft [data-act="wear"]').click();
-  await frame();
-  assert.deepEqual(api.calls.at(-1), ['wear', 'hina.png']);
-
-  win.querySelector('.pud-pleft [data-act="link-here"]').click();
-  await frame();
-  assert.ok(power.persona_descriptions['hina.png'].connections.some(item => item.id === 'ran.png'), 'привязана к открытому');
-  assert.equal(power.persona_descriptions['suzu.png'].connections.some(item => item.id === 'ran.png'), false, 'у Судзу привязку сняли');
-
-  win.querySelector('.pud-prow[data-avatar="vesper.png"] [data-act="edit"]').click();
-  await frame();
-  const desc = document.querySelector('.pud-pdesc');
-  assert.equal(desc.hidden, false);
-  assert.equal(desc.querySelector('textarea').value, 'рассказчик');
-
-  undo();
-  assert.equal(document.getElementById(PERSONA_BUTTON_ID), null);
-  assert.equal(native.classList.contains('pud-replaced'), false);
-});
-
-test('выбор нескольких: в архив и удаление с подтверждением', async () => {
-  const { document } = tavern();
-  const power = makePower();
-  const api = fakeApi(power);
-  const settings = migrateSettings({});
-  let asked = 0;
-  const context = { characters, groups, getCurrentChatId: () => undefined, eventTypes: {}, POPUP_TYPE: { CONFIRM: 1 }, callGenericPopup: async () => { asked++; return true; } };
-  const undo = startPersonas(document, { context, settings, save() {}, api, storage: null });
-  document.getElementById(PERSONA_BUTTON_ID).firstElementChild.click();
-  await frame();
-  const win = document.querySelector('.pud-personas');
-  win.querySelector('[data-tool="select"]').click();
-  await frame();
-  win.querySelector('.pud-prow[data-avatar="hina.png"]').click();
-  win.querySelector('.pud-prow[data-avatar="vesper.png"]').click();
-  await frame();
-  assert.equal(win.querySelector('.pud-bulk b').textContent, '2');
-  win.querySelector('[data-bulk="archive"]').click();
-  await frame();
-  assert.deepEqual(settings.archive.personas, ['hina.png', 'vesper.png']);
-  assert.deepEqual([...win.querySelectorAll('.pud-prow')].map(row => row.dataset.avatar), ['suzu.png']);
-
-  win.querySelector('.pud-prow[data-avatar="suzu.png"]').click();
-  await frame();
-  win.querySelector('[data-bulk="delete"]').click();
-  await frame();
-  assert.equal(asked, 1);
-  assert.deepEqual(api.calls.at(-1), ['remove', 'suzu.png']);
-  undo();
-});
-
-test('окно персон с Закулисьем: слева всегда карточка (пустая создаётся сама), шестерёнка выдвигает настройки таверны над ней', async () => {
-  const { document } = tavern();
-  const power = makePower();
-  const api = fakeApi(power);
-  const settings = migrateSettings({});
-  const context = { characters, groups, getCurrentChatId: () => 'чат', eventTypes: {} };
-  const cards = { 'suzu.png': 'card-suzu' };
-  const shown = [];
-  let gear = null;
-  let destroyed = 0;
-  const made = [];
-  const bridge = {
-    cardIdFor: avatar => cards[avatar] ?? '',
-    ensureCard: ({ avatar, name }) => { made.push([avatar, name]); cards[avatar] = `card-${avatar}`; return cards[avatar]; },
-    createEditor: (container, { onGear }) => {
-      gear = onGear;
-      const node = document.createElement('div');
-      node.className = 'fake-editor';
-      container.append(node);
-      return { showCard: id => { shown.push(id); node.textContent = `карточка ${id}`; }, destroy: () => { destroyed += 1; } };
-    },
-  };
-  const undo = startPersonas(document, { context, settings, save() {}, api, storage: null, bridge });
-  document.getElementById(PERSONA_BUTTON_ID).firstElementChild.click();
-  await frame();
-  const win = document.querySelector('.pud-personas');
-  const left = () => win.querySelector('.pud-pleft');
-
-  assert.ok(win.classList.contains('pud-cardmode'), 'у надетой персоны есть карточка: слева она');
-  assert.equal(left().querySelector('.fake-editor').textContent, 'карточка card-suzu');
-  assert.equal(left().querySelector('[data-field="name"]'), null, 'настроек таверны пока не видно');
-
-  gear();
-  await frame();
-  assert.ok(win.classList.contains('pud-cardmode'), 'карточка остаётся на месте');
-  assert.ok(left().querySelector('.fake-editor'), 'и над настройками, и под ними');
-  assert.ok(left().querySelector('[data-field="position"]'), 'позиция описания');
-  assert.ok(left().querySelector('[data-field="lorebook"]'), 'лорбук персоны');
-  assert.ok(left().querySelector('[data-opt="default"]'), 'по умолчанию');
-  assert.ok(left().querySelector('[data-act="link-open"]'), 'привязки к персонажам');
-
-  gear();
-  await frame();
-  assert.equal(left().querySelector('[data-field="position"]'), null, 'панель настроек сворачивается');
-  assert.equal(left().querySelector('.fake-editor').textContent, 'карточка card-suzu');
-
-  // у Хины карточки нет: пустая создаётся сразу, при клике на персону
-  win.querySelector('.pud-prow[data-avatar="hina.png"] .pud-prow-name').click();
-  await frame();
-  assert.deepEqual(made, [['hina.png', 'Акаши Хина']]);
-  assert.ok(win.classList.contains('pud-cardmode'));
-  assert.equal(left().querySelector('.fake-editor').textContent, 'карточка card-hina.png');
-
-  undo();
-  assert.equal(destroyed, 1, 'встроенный редактор снят вместе с окном');
-});
-
-test('родная панель персон по просьбе из настроек: таверна открывает её, окно Закулисья не перехватывает; а чужое открытие по-прежнему ведёт в окно', async () => {
-  const { document } = tavern();
-  const power = makePower();
-  const api = fakeApi(power);
-  const settings = migrateSettings({});
-  const context = { characters, groups, getCurrentChatId: () => 'чат', eventTypes: {} };
-  const shared = {};
-  const undo = startPersonas(document, { context, settings, save() {}, api, storage: null, shared });
+test('своего окна у персон нет: родная шторка уводит к энциклопедии, а по просьбе открывается сама', async () => {
+  const { window } = new JSDOM(`<div id="top-settings-holder"><div id="${NATIVE_PERSONA_DRAWER}" class="drawer">
+    <div class="drawer-toggle"><div class="drawer-icon closedIcon"></div></div><div class="drawer-content closedDrawer"></div></div></div>`);
+  const { document } = window;
   const native = document.getElementById(NATIVE_PERSONA_DRAWER);
   const icon = native.querySelector('.drawer-icon');
-  // как таверна: клик по переключателю открывает шторку
   native.querySelector('.drawer-toggle').addEventListener('click', () => icon.classList.replace('closedIcon', 'openIcon'));
+  let led = 0;
+  const shared = {};
+  const bridge = { openWorldPersonas: () => { led++; }, personaWindow: {} };
+  const undo = startPersonas(document, { bridge, shared });
+  assert.ok(native.classList.contains('pud-replaced'));
+  assert.equal(document.querySelector('.pud-personas'), null);
 
-  shared.personas.openNative();
-  await frame();
-  assert.ok(icon.classList.contains('openIcon'), 'родная шторка осталась открытой');
-  assert.equal(document.querySelector('.pud-personas').hidden, true, 'окно персон не открылось поверх');
-
-  icon.classList.replace('openIcon', 'closedIcon');
-  await frame();
   native.querySelector('.drawer-toggle').click();
-  await frame();
-  assert.ok(icon.classList.contains('closedIcon'), 'без просьбы шторка по-прежнему перехватывается');
-  assert.equal(document.querySelector('.pud-personas').hidden, false, 'и открывается окно персон');
+  await tick();
+  assert.equal(led, 1);
+  assert.ok(icon.classList.contains('closedIcon'));
+
+  bridge.personaWindow.native();
+  await tick();
+  assert.equal(led, 1);
+  assert.ok(icon.classList.contains('openIcon'));
+  assert.equal(native.classList.contains('pud-replaced'), false, 'видна, пока открыта');
+  icon.classList.replace('openIcon', 'closedIcon');
+  await tick();
+  assert.ok(native.classList.contains('pud-replaced'));
+
   undo();
   assert.equal(shared.personas, undefined);
+  assert.equal(bridge.personaWindow.native, null);
+  assert.equal(native.classList.contains('pud-replaced'), false);
 });

@@ -1,12 +1,18 @@
-﻿import { shieldKeys } from './key-shield.js';
+﻿import { attachPictureRoot } from '../shared/picture-fit.js';
+import { TAGS_STYLE } from './tag-ui.js';
+import { TAG_MANAGER_STYLE } from './pages/encyclopedia-tags.js';
+import { shieldKeys } from './key-shield.js';
 import {
   button, characterId, characterName, collapseHints, createFacade, dispatch, element,
   ensureContainer, getPair, nextControlId, normalizeSnapshot, pairId, pairLabel, pairSource, pairTarget,
 } from './helpers.js';
 import { hostThemeCss } from './theme.js';
 import { icon } from './icons.js';
+import { openPopout, popoutSupported } from '../shared/popout.js';
+import { attachDrag, createResizeHandles, fitRect, nextZ } from '../shared/win-frame.js';
+import { barInsets } from '../integration/bar-position.js';
 import { looksIssues } from '../integration/world-prompt.js';
-import { DOCK_WIDTH, MOVED_SECTIONS, MOVED_TABS, NAV_GROUPS, NAV_TABS, PENDING_TABS, RELATION_TABS, clampDockWidth, effectiveMode, normalizeLayout, windowOf, WINDOWS } from './layout.js';
+import { MOVED_SECTIONS, MOVED_TABS, NAV_GROUPS, NAV_TABS, PENDING_TABS, normalizeLayout, windowOf, WINDOWS } from './layout.js';
 import { createDialogs } from './pages/dialogs.js';
 import { createCharactersPage } from './pages/characters.js';
 import { createOverviewPage } from './pages/overview.js';
@@ -23,16 +29,21 @@ import { CALENDAR_BUILDER_STYLE } from './pages/calendar-builder.js';
 import { NAMES_STYLE, createNamesPages } from './pages/names.js';
 import { SONGS_STYLE, createSongsPages } from './pages/songs.js';
 import { MEDIA_STYLE, createMediaPages } from './pages/media.js';
+import { ALBUM_STYLE, createAlbumPages } from './pages/album.js';
 import { SETUP_STYLE, createSetupPage } from './pages/setup.js';
 import { PERSONA_CARD_STYLE, createPersonaCardPage } from './pages/persona-card.js';
 import { BONDS_STYLE, createBondsPage } from './pages/bonds.js';
 import { WEATHER_STYLE, createWeatherPages } from './pages/weather.js';
 import { DICE_STYLE, createDicePages } from './pages/dice.js';
 import { QUESTS_STYLE, createQuestsPages } from './pages/quests.js';
+import { ENCYCLOPEDIA_STYLE, createEncyclopediaPages } from './pages/encyclopedia.js';
+import { createEncyclopediaToolPages } from './pages/encyclopedia-tools.js';
+import { HELP_STYLE, createHelpPage } from './pages/help.js';
 
 const STYLE = `
 ${hostThemeCss('--rs-bg:var(--k-bg);--rs-panel:var(--k-panel);--rs-inset:var(--k-inset);--rs-track:var(--k-track);--rs-line:var(--k-line);--rs-text:var(--k-text);--rs-muted:var(--k-muted);--rs-accent:var(--k-accent);--rs-danger:var(--k-danger);--rs-backdrop:var(--k-backdrop)')}
-*,*:before,*:after{box-sizing:border-box}.backdrop.embedded{position:static;inset:auto;z-index:auto;background:none;padding:0;display:block;height:100%}.studio.embed{width:100%;height:100%;border:0;border-radius:0;box-shadow:none;background:transparent;backdrop-filter:none;display:block;overflow:hidden}.embed-content{height:100%;overflow:hidden;display:flex;flex-direction:column}.embed-content>.ku-wlayer{flex:1 1 auto;min-height:0;height:auto}.embed-content>.page-embed{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 2px 24px}.studio.single{grid-template-columns:minmax(0,1fr)}.studio.single .sidebar{display:none}.backdrop{position:fixed;inset:0;z-index:2147483000;background:var(--rs-backdrop);display:grid;place-items:center;padding:clamp(8px,2vw,28px)}.backdrop[hidden]{display:none}.studio{width:min(1640px,100%);height:min(980px,100%);background:var(--rs-bg);backdrop-filter:blur(var(--k-blur));border:1px solid var(--rs-line);border-radius:18px;box-shadow:0 30px 90px var(--k-shadow);display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);overflow:hidden}.header{grid-column:1/-1;min-height:72px;border-bottom:1px solid var(--rs-line);display:flex;align-items:center;gap:14px;padding:14px 18px}.brand{margin-right:auto}.brand strong{display:block;font:700 20px/1.1 var(--k-font)}.brand span,.muted{color:var(--rs-muted);font-size:12px}.sidebar{border-right:1px solid var(--rs-line);padding:16px;overflow:auto}.content{min-width:0;overflow:auto;padding:clamp(16px,3vw,34px)}button,input,select,textarea{font:inherit}.btn,.nav button,.icon{border:1px solid var(--rs-line);background:var(--rs-panel);color:var(--rs-text);border-radius:9px;min-height:40px;padding:8px 12px;cursor:pointer}.btn:hover,.nav button:hover,.nav button.active{border-color:var(--rs-accent);background:color-mix(in srgb,var(--rs-panel) 86%,var(--rs-accent))}.btn.primary{background:color-mix(in srgb,var(--rs-accent) 30%,var(--rs-panel));border-color:var(--rs-accent);color:var(--rs-text);font-weight:700}.icon{width:42px;padding:6px;font-size:20px}.nav{display:grid;gap:7px;margin-bottom:24px}.nav button{text-align:left}.section-title{font:700 11px/1.2 inherit;letter-spacing:.13em;text-transform:uppercase;color:var(--rs-muted);margin:0 0 9px}.characters{display:grid;gap:7px}.character{display:flex;align-items:center;gap:9px;padding:8px;border-radius:9px;background:var(--rs-inset)}.avatar{width:30px;height:30px;border-radius:50%;object-fit:cover;background:color-mix(in srgb,var(--rs-line) 70%,var(--rs-bg));display:grid;place-items:center;font-weight:700}.character span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:26px}.field{display:grid;gap:6px;min-width:160px}.field.grow{flex:1}.field label{font-size:12px;color:var(--rs-muted)}select,input,textarea{width:100%;color:var(--rs-text);background:color-mix(in srgb,var(--rs-inset) 70%,var(--SmartThemeChatTintColor));border:1px solid var(--rs-line);border-radius:8px;padding:9px}textarea{min-height:90px;resize:vertical}.hero{margin-bottom:24px}.hero h2{font:700 clamp(24px,4vw,42px)/1.1 var(--k-font);margin:0 0 7px}.grid{display:grid;grid-template-columns:repeat(2,minmax(240px,1fr));gap:14px}.card{background:var(--rs-panel);border:1px solid var(--rs-line);border-radius:13px;padding:16px}.card h3{margin:0 0 14px;font-size:15px}.metric{display:grid;grid-template-columns:minmax(110px,1fr) minmax(150px,2fr) 58px;gap:12px;align-items:center;margin:13px 0}.metric output{text-align:right;font-variant-numeric:tabular-nums;color:var(--rs-accent);font-weight:700}input[type=range]{padding:0;accent-color:var(--rs-accent)}.stack{display:grid;gap:10px}.item{border:1px solid var(--rs-line);border-radius:10px;padding:12px;background:color-mix(in srgb,var(--rs-inset) 80%,var(--rs-bg))}.item-head{display:flex;gap:10px;justify-content:space-between;margin-bottom:6px}.item p{margin:0;white-space:pre-wrap;color:color-mix(in srgb,var(--rs-text) 85%,transparent)}.item time{color:var(--rs-muted);font-size:11px}.empty{border:1px dashed var(--rs-line);border-radius:10px;padding:28px;text-align:center;color:var(--rs-muted)}.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.journal-row{display:grid;grid-template-columns:150px minmax(120px,1fr) 2fr;gap:13px;border-bottom:1px solid var(--rs-line);padding:12px 3px}.settings{max-width:760px}.settings .field{margin:14px 0}.danger{color:var(--rs-danger)}.status{min-height:18px;color:var(--rs-muted);font-size:12px;margin-left:auto}
+*,*:before,*:after{box-sizing:border-box}.backdrop.embedded{position:static;inset:auto;z-index:auto;background:none;padding:0;display:block;height:100%}.studio.embed{width:100%;height:100%;border:0;border-radius:0;box-shadow:none;background:transparent;backdrop-filter:none;display:block;overflow:hidden}.embed-content{height:100%;overflow:hidden;display:flex;flex-direction:column}.embed-content>.ku-wlayer{flex:1 1 auto;min-height:0;height:auto}.embed-content>.page-status{flex:none;margin:0;padding:8px 14px;border-top:1px solid var(--rs-line);background:var(--rs-inset);font-size:13px;color:var(--rs-text)}.embed-content>.page-status.danger{color:var(--rs-danger)}.set-embed-result{margin-top:12px;padding:10px 12px;border:1px solid var(--rs-line);border-radius:10px;background:var(--rs-inset);display:grid;gap:6px}.set-embed-result:empty{display:none}.set-embed-result p{margin:0}.set-embed-result.danger{border-color:var(--rs-danger)}.set-embed-bar{height:8px;border-radius:999px;background:var(--rs-track);overflow:hidden}.set-embed-bar i{display:block;height:100%;width:40%;border-radius:999px;background:var(--rs-accent);animation:setembed 1.2s ease-in-out infinite}.set-embed-bar.determinate i{animation:none;transition:width .2s}@keyframes setembed{0%{margin-left:-40%}100%{margin-left:100%}}
+    .embed-content>.page-embed{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 2px 24px}.studio.single{grid-template-columns:minmax(0,1fr)}.studio.single .sidebar{display:none}.backdrop{position:fixed;inset:0;z-index:2147483000;background:var(--rs-backdrop);display:grid;place-items:center;padding:clamp(8px,2vw,28px)}.backdrop[hidden]{display:none}.studio{width:min(1640px,100%);height:min(980px,100%);background:var(--rs-bg);backdrop-filter:blur(var(--k-blur));border:1px solid var(--rs-line);border-radius:18px;box-shadow:0 30px 90px var(--k-shadow);display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);overflow:hidden}.header{grid-column:1/-1;min-height:72px;border-bottom:1px solid var(--rs-line);display:flex;align-items:center;gap:14px;padding:14px 18px}.brand{margin-right:auto}.brand strong{display:block;font:700 20px/1.1 var(--k-font)}.brand span,.muted{color:var(--rs-muted);font-size:12px}.sidebar{border-right:1px solid var(--rs-line);padding:16px;overflow:auto}.content{min-width:0;overflow:auto;padding:clamp(16px,3vw,34px)}button,input,select,textarea{font:inherit}.btn,.nav button,.icon{border:1px solid var(--rs-line);background:var(--rs-panel);color:var(--rs-text);border-radius:9px;min-height:40px;padding:8px 12px;cursor:pointer}.btn:hover,.nav button:hover,.nav button.active{border-color:var(--rs-accent);background:color-mix(in srgb,var(--rs-panel) 86%,var(--rs-accent))}.btn.primary{background:color-mix(in srgb,var(--rs-accent) 30%,var(--rs-panel));border-color:var(--rs-accent);color:var(--rs-text);font-weight:700}.icon{width:42px;padding:6px;font-size:20px}.nav{display:grid;gap:7px;margin-bottom:24px}.nav button{text-align:left}.section-title{font:700 11px/1.2 inherit;letter-spacing:.13em;text-transform:uppercase;color:var(--rs-muted);margin:0 0 9px}.characters{display:grid;gap:7px}.character{display:flex;align-items:center;gap:9px;padding:8px;border-radius:9px;background:var(--rs-inset)}.avatar{width:30px;height:30px;border-radius:50%;object-fit:cover;background:color-mix(in srgb,var(--rs-line) 70%,var(--rs-bg));display:grid;place-items:center;font-weight:700}.character span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:26px}.field{display:grid;gap:6px;min-width:160px}.field.grow{flex:1}.field label{font-size:12px;color:var(--rs-muted)}select,input,textarea{width:100%;color:var(--rs-text);background:color-mix(in srgb,var(--rs-inset) 70%,var(--SmartThemeChatTintColor));border:1px solid var(--rs-line);border-radius:8px;padding:9px}textarea{min-height:90px;resize:vertical}.hero{margin-bottom:24px}.hero h2{font:700 clamp(24px,4vw,42px)/1.1 var(--k-font);margin:0 0 7px}.grid{display:grid;grid-template-columns:repeat(2,minmax(240px,1fr));gap:14px}.card{background:var(--rs-panel);border:1px solid var(--rs-line);border-radius:13px;padding:16px}.card h3{margin:0 0 14px;font-size:15px}.metric{display:grid;grid-template-columns:minmax(110px,1fr) minmax(150px,2fr) 58px;gap:12px;align-items:center;margin:13px 0}.metric output{text-align:right;font-variant-numeric:tabular-nums;color:var(--rs-accent);font-weight:700}input[type=range]{padding:0;accent-color:var(--rs-accent)}.stack{display:grid;gap:10px}.item{border:1px solid var(--rs-line);border-radius:10px;padding:12px;background:color-mix(in srgb,var(--rs-inset) 80%,var(--rs-bg))}.item-head{display:flex;gap:10px;justify-content:space-between;margin-bottom:6px}.item p{margin:0;white-space:pre-wrap;color:color-mix(in srgb,var(--rs-text) 85%,transparent)}.item time{color:var(--rs-muted);font-size:11px}.empty{border:1px dashed var(--rs-line);border-radius:10px;padding:28px;text-align:center;color:var(--rs-muted)}.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.journal-row{display:grid;grid-template-columns:150px minmax(120px,1fr) 2fr;gap:13px;border-bottom:1px solid var(--rs-line);padding:12px 3px}.settings{max-width:760px}.settings .field{margin:14px 0}.danger{color:var(--rs-danger)}.status{min-height:18px;color:var(--rs-muted);font-size:12px;margin-left:auto}
 @media(max-width:760px){.backdrop{padding:0}.studio{height:100dvh;border-radius:0;grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr)}.header{min-height:62px}.sidebar{border-right:0;border-bottom:1px solid var(--rs-line);padding:8px 12px;overflow-x:auto;-webkit-overflow-scrolling:touch}.nav{display:flex;margin:0}.nav button{white-space:nowrap;min-height:44px}.characters,.sidebar .section-title{display:none}.content{padding:16px;-webkit-overflow-scrolling:touch}.grid{grid-template-columns:1fr}.metric{grid-template-columns:90px minmax(100px,1fr) 48px}.journal-row{grid-template-columns:1fr}.header{gap:8px;padding:10px 12px}.brand span{display:none}.btn,.nav button{min-height:44px;font-size:14px}.header .btn:not(.primary){display:none}.mobile-tools{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:flex-end}.mobile-tools .btn{display:inline-flex;min-height:36px;font-size:12px;padding:6px 10px}.mobile-tools .icon{width:36px;min-height:36px;font-size:16px}.busy-pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}}
 `;
 
@@ -40,10 +51,10 @@ const TABS = NAV_TABS;
 /** Page headings; tabs not listed (memories, tensions, triangles) show the selected pair. */
 const PAGE_TITLES = Object.freeze({
   scene: 'Сейчас', characters: 'Персонажи', persona: 'Персона', leaks: 'Проверка ответов', events: 'Лента событий', secrets: 'Секреты',
-  chronicle: 'Хроника', places: 'Локации', items: 'Вещи', cards: 'Карточки персонажей', wardrobe: 'Гардероб', calendar: 'Календарь',
-  weather: 'Погода', dice: 'Кубик близости', names: 'Имена', songs: 'Песни', player: 'Плеер', quests: 'Квесты', setup: 'Настройка чата',
+  chronicle: 'Хроника', encyclopedia: 'Энциклопедия миров', emap: 'Карта', egraph: 'Связи', places: 'Локации', items: 'Вещи', cards: 'Библиотека персонажей', wardrobe: 'Гардероб', calendar: 'Календарь',
+  weather: 'Погода', dice: 'Кубик близости', names: 'Имена', songs: 'Песни', player: 'Плеер', album: 'Альбом', quests: 'Квесты', setup: 'Настройка чата',
   overview: 'Все отношения', headcanons: 'Записи между героями',
-  journal: 'История изменений', lorebooks: 'Подключённые лорбуки', settings: 'Настройки',
+  help: 'Справочник', journal: 'История изменений', settings: 'Настройки',
 });
 
 export function createRelationshipStudio(options = {}) {
@@ -53,25 +64,31 @@ export function createRelationshipStudio(options = {}) {
   const cleanups = [shieldKeys(shadow)];
   let snapshot = normalizeSnapshot(options.initialState || facade.read());
   let selectedPairId = options.activePairId || snapshot.activePairId || pairId(snapshot.activePair);
-  // Window or docked panel, and the last tab: kept in extension settings via onLayoutChange.
+  // The place of the window and the last tab: kept in extension settings via onLayoutChange.
   const layout = normalizeLayout({ tab: options.initialTab, ...options.layout });
   // An embedded page: one page of the Studio (a settings section, the history…) drawn inside the settings window of the tavern.
   const pageSpec = options.embedPage ?? null;
   let tab = pageSpec?.tab ?? layout.tab;
   /** Small buttons a page puts in the header beside the cross: tab → () => [{ title, icon, onClick }]. */
   const headerTools = {};
+  /** What a page puts into the header itself: tab → () => ({ middle: node under the ornament, tools: nodes before the round buttons }). */
+  const headerExtras = {};
   /** The window of the top bar the Studio shows now: its own tabs only. */
   let scope = windowOf(tab);
   let isOpen = false;
-  let resizing = false; // the dock width handle is being dragged
+  let minimized = false; // folded to the pill at the bottom of the screen (the window mode): the pill brings it back
+  let winRect = null; // the floating window: { left, top, width, height }
+  let resizing = false; // the header or an edge of the floating window is being dragged
   let renderDeferred = false; // a render() arrived mid-drag and runs when it ends
   let returnFocus = null;
   let factorsPairId = null;
   let toolsOpen = false; // phone only: persona/pair block is collapsible
   let triangleSetupId = null; // triangle whose setup sheet is open in the factors layer
   const isPhone = () => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
+  /** The window carried out to a window of the browser of its own (shared/popout.js), or null. */
+  let popped = null;
 
-  const style = element('style', { text: STYLE + KNOWLEDGE_STYLE + SETTINGS_STYLE + WORLD_STYLE + WARDROBE_STYLE + LIBRARY_STYLE + CALENDAR_STYLE + CALENDAR_BUILDER_STYLE + NAMES_STYLE + SONGS_STYLE + MEDIA_STYLE + SETUP_STYLE + PERSONA_CARD_STYLE + BONDS_STYLE + WEATHER_STYLE + DICE_STYLE + QUESTS_STYLE + `
+  const style = element('style', { text: STYLE + KNOWLEDGE_STYLE + SETTINGS_STYLE + WORLD_STYLE + WARDROBE_STYLE + LIBRARY_STYLE + CALENDAR_STYLE + CALENDAR_BUILDER_STYLE + NAMES_STYLE + SONGS_STYLE + TAGS_STYLE + TAG_MANAGER_STYLE + MEDIA_STYLE + ALBUM_STYLE + SETUP_STYLE + PERSONA_CARD_STYLE + BONDS_STYLE + WEATHER_STYLE + DICE_STYLE + QUESTS_STYLE + ENCYCLOPEDIA_STYLE + HELP_STYLE + `
     .relationship-card{min-width:0;overflow:hidden}.relationship-card .grid{display:flex;flex-direction:column;gap:14px}.relationship-card .card{min-width:0;width:100%;position:static;grid-area:auto}.relationship-card .metric{grid-template-columns:minmax(80px,110px) minmax(0,1fr) 42px}.relationship-card input[type=range]{min-width:0;width:100%}.item p{overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.chips .active{border-color:var(--rs-accent)}.triangle-edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.header{flex-wrap:wrap}
     input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;accent-color:var(--rs-accent)}
     input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:4px;background:var(--rs-track);border:1px solid var(--rs-line)}
@@ -272,40 +289,28 @@ export function createRelationshipStudio(options = {}) {
     .nav .soon{font-size:10px;color:var(--k-faint);font-weight:400}
     .header .icon{display:inline-grid;place-items:center}
     .pending{display:grid;gap:8px;max-width:560px}
-    /* Docked panel: sits beside the chat under SillyTavern's top bar, chat stays usable. */
-    .backdrop.docked{background:transparent;pointer-events:none;display:block;padding:0}
-    /* «display:block» above outranked [hidden]: the docked panel stayed on screen after ✕ while the Studio thought it was closed. */
-    .backdrop.docked[hidden]{display:none}
+    /* Floating window: no dimmed page and no lid over the chat; it is moved by the header, resized by any edge, and stands among the other windows by the last pressed */
+    .backdrop.floating{background:transparent;pointer-events:none;display:block;padding:0}
+    .backdrop.floating[hidden]{display:none}
+    .backdrop.floating .studio{pointer-events:auto;position:fixed;box-shadow:0 18px 60px var(--k-shadow)}
+    /* The ornament of the top edge (pud/core/ornament.js): without the variables no pseudo-element is made */
+    .backdrop.floating .studio::before,.backdrop.floating .studio::after{position:absolute;top:2px;left:50%;transform:translateX(-50%);width:min(440px,60%);height:42px;pointer-events:none;z-index:2}
+    .backdrop.floating .studio::before{content:var(--zk-orn-content,none);background:var(--zk-orn-fill,var(--rs-accent));-webkit-mask:var(--zk-orn-mask,none) center/contain no-repeat;mask:var(--zk-orn-mask,none) center/contain no-repeat}
+    .backdrop.floating .studio::after{content:var(--zk-orn-flower-content,none);background:var(--k-text);-webkit-mask:var(--zk-orn-flower-mask,none) center/contain no-repeat;mask:var(--zk-orn-flower-mask,none) center/contain no-repeat}
+    .backdrop.floating .studio .header{padding-top:calc(14px + var(--zk-orn-pad,0px))}
+    /* One look for every window of Zakulisie: the same corners, title and round buttons as the windows of pud/ui/window.js */
+    .backdrop.floating .studio{border-radius:28px}
+    .backdrop.floating .studio .brand strong{font-family:var(--pud-f-head,var(--k-font));color:var(--rs-accent)}
+    .backdrop.floating .studio .header .icon{width:30px;height:30px;min-height:30px;padding:0;border-radius:50%;font-size:14px}
+    .backdrop.floating .studio .header .icon:last-of-type{background:var(--k-accent-soft);border-color:var(--rs-accent);color:var(--rs-accent)}
+    .floatwin .header{cursor:grab;user-select:none}
+    .floatwin .header .status{cursor:default}
     /* a window does not stick to the top bar of the tavern */
-    @media(min-width:761px){.backdrop:not(.docked):not(.embedded){padding-top:calc(var(--topBarBlockSize,0px) + 12px)}}
-    .backdrop.docked .studio{pointer-events:auto;position:fixed;top:calc(var(--topBarBlockSize,0px) + 10px);right:calc(var(--ku-rail-right,0px) + 10px);bottom:10px;width:min(var(--ku-dock-width,520px),calc((100vw - 330px) / var(--ku-dock-share,1)));min-width:min(360px,calc(100vw - 20px));height:auto;border-radius:18px;border-width:1px;grid-template-columns:58px minmax(0,1fr);box-shadow:-18px 0 50px var(--k-shadow)}
-    /* The left side: clear of the scene rail that stands at the left edge; the handle moves to the right edge */
-    .backdrop.docked.left .studio{right:auto;left:calc(var(--ku-rail-left,0px) + 10px);box-shadow:18px 0 50px var(--k-shadow)}
-    .backdrop.left .dock .dock-resize{left:auto;right:0}
-    .backdrop.left .dock .dock-resize::after{left:auto;right:3px}
-    .dock .header{min-height:56px;padding:8px 12px;gap:8px;flex-wrap:nowrap}
-    .backdrop.docked .studio.single{grid-template-columns:minmax(0,1fr)}
-    .dock .brand span{display:none}
-    .dock .brand strong{font-size:17px}
-    .dock .header .status{display:none}
-    .dock .sidebar{padding:10px 8px;overflow-y:auto;overflow-x:hidden}
-    .dock .nav{justify-items:center;margin:0}
-    .dock .nav button{width:42px;min-height:42px;padding:0;justify-content:center}
-    .dock .nav-label,.dock .nav .soon,.dock .sidebar-tools{display:none}
-    .dock .nav-group{width:24px;height:1px;margin:8px auto;background:var(--k-line);font-size:0;overflow:hidden}
-    .dock .nav-group:first-child{display:none}
-    .dock .content{padding:14px 16px}
-    .dock .hero{margin-bottom:14px}
-    .dock .hero h2{font-size:22px}
-    .dock .grid{grid-template-columns:minmax(0,1fr)}
-    .dock-tools{margin:0 0 14px;padding:0 12px;border:1px solid var(--k-line);border-radius:10px;background:var(--k-panel)}
-    .dock-tools>summary{cursor:pointer;padding:10px 0;font-size:13px;font-weight:600}
-    /* Width handle on the docked panel's left edge */
-    .dock-resize{display:none}
-    .dock .dock-resize{display:block;position:absolute;left:0;top:0;bottom:0;width:8px;z-index:3;cursor:ew-resize;touch-action:none;background:transparent;border:0;padding:0}
-    .dock .dock-resize::after{content:"";position:absolute;left:3px;top:50%;width:2px;height:44px;margin-top:-22px;border-radius:2px;background:var(--k-line);transition:background .15s}
-    .dock .dock-resize:hover::after,.dock .dock-resize:focus-visible::after,.dock .dock-resize.dragging::after{background:var(--k-accent)}
-    .dock .dock-resize:focus-visible{outline:none}
+    /* The window starts under the top bar of the tavern: its buttons stay pressable (another window, the help) while this one is open. */
+    @media(min-width:761px){.backdrop:not(.embedded){top:var(--ku-bar-top,var(--topBarBlockSize,0px));bottom:var(--ku-bar-bottom,0px);left:var(--ku-bar-left,0px);right:var(--ku-bar-right,0px);padding-top:12px}}
+    /* carried out to a window of the browser: the whole window is the Studio */
+    .backdrop.popped{top:0!important;bottom:0!important;left:0!important;right:0!important;padding:0;background:var(--rs-bg)}
+    .backdrop.popped .studio{width:100%;height:100%;max-width:none;border:0;border-radius:0;box-shadow:none}
     .studio.resizing{user-select:none}
     @media(max-width:760px){
       .mobile-tools{display:flex}
@@ -363,16 +368,14 @@ export function createRelationshipStudio(options = {}) {
   // Embedded: not a window but the editor of one persona card inside another window (options.container); nothing else is drawn.
   const embedded = Boolean(options.embedCard || pageSpec);
   let embedCardId = '';
-  /** Docked panels may stand on either side of the chat; two of them share the width (several windows at once). */
-  let side = options.side === 'left' ? 'left' : 'right';
-  let share = options.dockShare === 2 ? 2 : 1;
   if (embedded) { backdrop.classList.add('embedded'); panel.classList.add('embed'); }
-  const resizeHandle = createResizeHandle();
   const factorsLayer = element('div', { className: 'factors-layer', hidden: true });
   factorsLayer.addEventListener('click', event => { if (event.target === factorsLayer) closeFactors(); });
   // The pill: what stands in for a card (or a place) that is open and writing while the window is folded or closed.
   const pill = element('button', { type: 'button', className: 'ku-pill', hidden: true });
   shadow.append(style, backdrop, factorsLayer, pill);
+  // «✥» over an uploaded picture: how it sits in its card
+  cleanups.push(attachPictureRoot(shadow));
   ensureContainer(options.container).append(host);
 
   function emit(name, detail) {
@@ -397,13 +400,9 @@ export function createRelationshipStudio(options = {}) {
     }
   }
 
-  function isDocked() {
-    return effectiveMode(layout.mode, isPhone()) === 'dock';
-  }
-
   function saveLayout() {
     if (pageSpec) return; // an embedded page is not the Studio window: it keeps no layout
-    try { facade.invoke('onLayoutChange', { mode: layout.mode, tab, width: layout.width, open: isOpen, folded: layout.folded }); }
+    try { facade.invoke('onLayoutChange', { tab, folded: layout.folded, win: layout.win }); }
     catch (error) { console.error('[Kulisy] Could not save the Studio layout.', error); }
   }
 
@@ -423,82 +422,56 @@ export function createRelationshipStudio(options = {}) {
     render();
   }
 
-  function setMode(mode) {
-    layout.mode = mode;
-    saveLayout();
-    applyMode();
-    render();
-    requestAnimationFrame(() => panel.focus({ preventScroll: true }));
-  }
-
-  /** Window: modal over a dimmed page. Dock: a panel beside the chat, the page stays usable. */
+  /** The window floats over the page on a computer; on a phone, inside another window or carried out it takes the whole of its place. */
   function applyMode() {
-    const docked = isDocked();
-    panel.classList.toggle('dock', docked);
-    backdrop.classList.toggle('docked', docked);
-    backdrop.classList.toggle('left', side === 'left');
-    panel.style.setProperty('--ku-dock-share', String(share));
-    panel.style.setProperty('--ku-dock-width', `${layout.width}px`);
-    resizeHandle.setAttribute('aria-valuenow', String(layout.width));
-    backdrop.setAttribute('aria-modal', String(!docked));
+    backdrop.classList.toggle('popped', Boolean(popped));
+    const floating = isFloating();
+    backdrop.classList.toggle('floating', floating);
+    panel.classList.toggle('floatwin', floating);
+    backdrop.setAttribute('aria-modal', String(!floating));
+    if (floating) applyRect();
+    else for (const key of ['left', 'top', 'width', 'height']) panel.style[key] = '';
+    // among the windows of the extension (the help, the personas…) the last pressed is on top; a window of its own, an embedded page and the phone keep the stylesheet's place
+    if (!embedded && !popped && !isPhone()) { if (!backdrop.style.zIndex) bringFront(); } else backdrop.style.zIndex = '';
   }
 
-  function setDockWidth(width, persist) {
-    layout.width = clampDockWidth(width, window.innerWidth);
-    panel.style.setProperty('--ku-dock-width', `${layout.width}px`);
-    resizeHandle.setAttribute('aria-valuenow', String(layout.width));
-    if (persist) saveLayout();
+  function isFloating() {
+    return !embedded && !popped && !isPhone();
   }
-
-  /**
-   * Built once and re-attached on every render(). Detaching an element drops its
-   * pointer capture, so render() waits while a drag is on (see resizing) and
-   * catches up when it ends. Mouse/pen/touch drag, arrow keys, double click = default.
-   */
-  function createResizeHandle() {
-    const handle = element('button', {
-      type: 'button', className: 'dock-resize', title: 'Потяните, чтобы изменить ширину. Двойной клик — ширина по умолчанию',
-      'aria-label': 'Ширина панели', role: 'separator', 'aria-orientation': 'vertical',
-      'aria-valuemin': String(DOCK_WIDTH.min), 'aria-valuemax': String(DOCK_WIDTH.max),
-    });
-    let dragging = null;
-    handle.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      dragging = { pointerId: event.pointerId };
-      try { handle.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
-      handle.classList.add('dragging');
-      panel.classList.add('resizing');
-      resizing = true;
-    });
-    handle.addEventListener('pointermove', event => {
-      if (!dragging || event.pointerId !== dragging.pointerId) return;
-      // The panel is pinned to the right edge: its width is the distance to it.
-      setDockWidth(side === 'left' ? event.clientX - panel.getBoundingClientRect().left : panel.getBoundingClientRect().right - event.clientX, false);
-    });
-    const finish = event => {
-      if (!dragging || event.pointerId !== dragging.pointerId) return;
-      dragging = null;
-      resizing = false;
-      handle.classList.remove('dragging');
-      panel.classList.remove('resizing');
-      saveLayout();
-      if (renderDeferred) { renderDeferred = false; if (isOpen) render(); }
-    };
-    handle.addEventListener('pointerup', finish);
-    handle.addEventListener('pointercancel', finish);
-    handle.addEventListener('lostpointercapture', finish);
-    handle.addEventListener('dblclick', () => setDockWidth(DOCK_WIDTH.default, true));
-    handle.addEventListener('keydown', event => {
-      // The handle sits on the left: ← widens the panel, → narrows it.
-      const sign = side === 'left' ? -1 : 1;
-      const delta = event.key === 'ArrowLeft' ? sign * DOCK_WIDTH.step : event.key === 'ArrowRight' ? -sign * DOCK_WIDTH.step : 0;
-      if (!delta) return;
-      event.preventDefault();
-      setDockWidth(layout.width + delta, true);
-    });
-    return handle;
+  function bringFront() { backdrop.style.zIndex = String(nextZ(window)); }
+  const frameViewport = () => ({ width: window.innerWidth, height: window.innerHeight, ...barInsets(document), minWidth: 560, minHeight: 380 });
+  /** Put the floating window where it was left (or in the middle, as large as it used to be), kept inside the screen. */
+  function applyRect() {
+    const view = frameViewport();
+    winRect = fitRect(winRect ?? layout.win ?? { width: 1640, height: 980, left: (view.width - 1640) / 2, top: (view.height - 980) / 2 }, view);
+    Object.assign(panel.style, { left: `${winRect.left}px`, top: `${winRect.top}px`, width: `${winRect.width}px`, height: `${winRect.height}px` });
   }
+  const currentRect = () => winRect ?? { left: 0, top: 0, width: 800, height: 600 };
+  /** Drag by the header and resize by the edges: the render waits (see resizing) while one is on, because a render replaces what holds the pointer. */
+  const frame = createResizeHandles(document, {
+    getRect: currentRect,
+    getViewport: frameViewport,
+    setRect: next => { winRect = next; applyRect(); },
+    onStart: () => { bringFront(); beginFrameDrag(); },
+    onEnd: () => endFrameDrag(),
+  });
+  function beginFrameDrag() { resizing = true; panel.classList.add('resizing'); }
+  function endFrameDrag() {
+    resizing = false;
+    panel.classList.remove('resizing');
+    if (winRect) { layout.win = { left: Math.round(winRect.left), top: Math.round(winRect.top), width: Math.round(winRect.width), height: Math.round(winRect.height) }; saveLayout(); }
+    if (renderDeferred) { renderDeferred = false; if (isOpen) render(); }
+  }
+  attachDrag(panel, {
+    getRect: currentRect,
+    getViewport: frameViewport,
+    setRect: next => { winRect = next; applyRect(); },
+    enabled: () => isFloating(),
+    accepts: event => Boolean(event.target?.closest?.('.header')),
+    onStart: () => { bringFront(); beginFrameDrag(); },
+    onEnd: () => endFrameDrag(),
+  });
+  panel.addEventListener('pointerdown', () => { if (isFloating()) bringFront(); });
 
   /** Replace a button's text with an icon; its title and aria-label stay as the accessible name. */
   function iconOnly(node, iconName) {
@@ -512,7 +485,14 @@ export function createRelationshipStudio(options = {}) {
    * This remembers the scroll of every scrolled element inside the panel, and of the
    * panel's ancestors, by its place in the tree, and puts it back after `redraw`.
    */
+  /** The element of the page that scrolls (an embedded page or a tab of the Studio). */
+  const pageScroller = () => panel.querySelector('.page-embed') ?? panel.querySelector('main.content') ?? panel.querySelector('.content');
+  /** A page that goes to another view (a card opened, «Назад») asks for the place the next redraw puts the scroll at, instead of keeping the old one. */
+  let wantedScroll = null;
+
   function keepScroll(redraw) {
+    const wanted = wantedScroll;
+    wantedScroll = null;
     const saved = [];
     const outer = [];
     try {
@@ -555,6 +535,10 @@ export function createRelationshipStudio(options = {}) {
         if (node) moves.push([node, item.top, item.left]);
       }
       for (const item of outer) moves.push([item.node, item.top, item.left]);
+      if (wanted != null) {
+        const target = pageScroller();
+        if (target) { for (let at = moves.length - 1; at >= 0; at -= 1) if (moves[at][0] === target) moves.splice(at, 1); moves.push([target, wanted, 0]); }
+      }
       for (const [node, top, left] of moves) jump(node, top, left);
       return moves;
     };
@@ -592,11 +576,13 @@ export function createRelationshipStudio(options = {}) {
   let pageStale = false;
   function drawPage() {
     pageStale = false;
-    const pages = { leaks: renderChecks, dice: renderDice, names: renderNames, lorebooks: renderLorebooks, setup: renderSetup, journal: renderJournal, settings: renderSettings };
+    const pages = { help: renderHelp, leaks: renderChecks, dice: renderDice, names: renderNames, setup: renderSetup, journal: renderJournal, settings: renderSettings };
     const content = element('main', { className: 'content page-embed' });
     try { content.append(pages[tab]?.() ?? element('div', { className: 'empty', text: 'Страница не найдена.' })); }
     catch (error) { console.error('[Kulisy] The embedded page failed.', error); content.append(element('div', { className: 'empty', text: 'Не получилось показать страницу.' })); }
-    panel.replaceChildren(element('main', { className: 'embed-content' }, [content]));
+    // a pages of the settings window have no header with the status line: it stands under the page, so messages («Сохранено», «Проверяю…», errors) are seen
+    const status = element('div', { className: `status page-status${lastStatus.danger ? ' danger' : ''}`, role: 'status', 'aria-live': 'polite', text: lastStatus.message });
+    panel.replaceChildren(element('main', { className: 'embed-content' }, [content, status]));
     collapseHints(panel);
   }
 
@@ -611,7 +597,9 @@ export function createRelationshipStudio(options = {}) {
     // containers' contents, which can snap them back to the top.
     const scrollState = [panel, panel.querySelector('.content'), panel.querySelector('.sidebar'), panel.querySelector('.nav')]
       .map(node => node ? { top: node.scrollTop, left: node.scrollLeft } : null);
-    panel.replaceChildren(renderHeader(), renderSidebar(), renderContent(pair), resizeHandle);
+    // the page first: what it puts into the header depends on what it has just opened
+    const content = renderContent(pair);
+    panel.replaceChildren(renderHeader(), renderSidebar(), content, ...(isFloating() ? frame.handles : []));
     collapseHints(panel.querySelector('.content'));
     [panel, panel.querySelector('.content'), panel.querySelector('.sidebar'), panel.querySelector('.nav')].forEach((node, index) => {
       const saved = scrollState[index];
@@ -681,7 +669,6 @@ export function createRelationshipStudio(options = {}) {
       element('strong', { text: options.title || scope.title }),
       element('span', { text: options.subtitle || scope.subtitle || 'Кто на сцене, кто что знает и что чувствует' }),
     ]);
-    const docked = isDocked();
     const historyButton = button('Проанализировать историю', 'btn primary', async () => {
       historyButton.disabled = true;
       try {
@@ -709,21 +696,16 @@ export function createRelationshipStudio(options = {}) {
     } else {
       busyPill.hidden = true;
     }
-    if (docked) {
-      // No room for two long labels beside the chat: icons with the same titles.
-      iconOnly(historyButton, 'history');
-      iconOnly(analyzeButton, 'scan');
-      historyButton.className = analyzeButton.className = 'icon';
-    }
-    const modeButton = iconOnly(button('', 'icon mode-toggle', () => setMode(docked ? 'window' : 'dock'),
-      docked ? 'Развернуть в окно' : 'Пристегнуть к краю: чат останется виден'), docked ? 'expand' : 'dock');
-    // A phone has no room beside the chat, so it never docks.
-    modeButton.hidden = isPhone();
+    const popButton = iconOnly(button('', `icon${popped ? ' on' : ''}`, togglePopout, popped ? 'Вернуть окно в таверну' : 'Вынести в отдельное окно браузера: его можно унести на другой экран'), 'popout');
+    const extra = headerExtras[tab]?.() ?? {};
     return element('header', { className: 'header' }, [
+      ...(extra.middle ? [extra.middle] : []),
       brand, busyPill, ...(ANALYSIS_TABS.has(tab) ? [historyButton, analyzeButton] : []),
       element('span', { className: `status${lastStatus.danger ? ' danger' : ''}`, role: 'status', 'aria-live': 'polite', text: lastStatus.message }),
-      modeButton,
+      ...(extra.tools ?? []),
+      ...(popoutSupported(document) && !isPhone() ? [popButton] : []),
       ...(headerTools[tab]?.() ?? []).map(tool => iconOnly(button('', 'icon', tool.onClick, tool.title), tool.icon)),
+      ...(isFloating() ? [iconOnly(button('', 'icon', foldWindow, 'Свернуть: окно уйдёт в кнопку внизу экрана, вернуть его можно нажатием'), 'minimize')] : []),
       iconOnly(button('', 'icon', close, 'Закрыть Закулисье'), 'close'),
     ]);
   }
@@ -732,10 +714,9 @@ export function createRelationshipStudio(options = {}) {
     const nav = element('nav', { className: 'nav', 'aria-label': 'Разделы Закулисья' });
     for (const group of NAV_GROUPS) {
       if (!group.items.some(([id]) => scope.tabs.includes(id))) continue;
-      // Folding is for the wide menu only: the narrow dock shows icons and a hairline between groups.
       // The settings window is all fine-tuning: one flat list, no «Мир» / «Система» headings.
       const flat = scope.id === 'settings';
-      const foldable = !isDocked() && !flat;
+      const foldable = !flat;
       const folded = foldable && layout.folded.includes(group.id);
       if (flat) {
         // no heading
@@ -766,7 +747,7 @@ export function createRelationshipStudio(options = {}) {
       }
     }
     // The pair under edit belongs to the relations window only.
-    const tools = !isDocked() && scope.id === 'relations' ? [renderTools()] : [];
+    const tools = scope.id === 'relations' ? [renderTools()] : [];
     return element('aside', { className: 'sidebar' }, [nav, ...tools]);
   }
 
@@ -800,7 +781,7 @@ export function createRelationshipStudio(options = {}) {
     return personaForm;
   }
 
-  /** The edited pair (and a link to the persona page): under the menu in the window, atop the page when docked. */
+  /** The edited pair (and a link to the persona page): under the menu in the window. */
   function renderTools() {
     const personaForm = element('div', { className: 'field' }, [
       button(snapshot.personaBoundName ? `Персона: ${snapshot.personaBoundName}` : 'Персона не привязана', `btn small${snapshot.personaMismatch ? ' danger' : ''}`, () => options.onOpenPersonas?.(snapshot.personaAvatar ?? ''), 'Привязка персоны, её карточка и скрытый характер'),
@@ -819,12 +800,6 @@ export function createRelationshipStudio(options = {}) {
       pairForm,
     );
     tools.addEventListener('toggle', () => { if (isPhone()) toolsOpen = tools.open; });
-    if (isDocked()) {
-      // The rail has no room for forms: the same block, folded, above the page.
-      tools.className = 'dock-tools';
-      tools.open = toolsOpen;
-      tools.addEventListener('toggle', () => { toolsOpen = tools.open; });
-    }
     return tools;
   }
 
@@ -877,10 +852,14 @@ export function createRelationshipStudio(options = {}) {
       element('h2', { text: scope.tabs.length === 1 && tab !== 'cards' ? scope.title : (PAGE_TITLES[tab] ?? pairLabel(snapshot, pair)) }),
       ...(tab === 'overview' ? [element('span', { className: 'muted', text: 'Направление важно: обратная связь редактируется отдельно.' })] : []),
     ]);
-    content.append(hero);
-    const knowledgePage = { scene: renderNow, characters: renderCharacters, events: renderEvents, secrets: renderSecrets, leaks: renderChecks, chronicle: renderChronicle, places: renderPlaces, cards: renderCards, wardrobe: renderWardrobe, calendar: renderCalendar, names: renderNames, songs: renderSongs, player: renderPlayer, weather: renderWeather, dice: renderDice, quests: renderQuests, setup: renderSetup }[tab];
+    if (scope.tabs.length !== 1) content.append(hero);
+    const knowledgePage = { scene: renderNow, characters: renderCharacters, events: renderEvents, secrets: renderSecrets, leaks: renderChecks, chronicle: renderChronicle, places: renderPlaces, encyclopedia: renderEncyclopedia, emap: renderEncyclopediaMap, egraph: renderEncyclopediaGraph, help: renderHelp, cards: renderCards, wardrobe: renderWardrobe, calendar: renderCalendar, names: renderNames, songs: renderSongs, player: renderPlayer, album: renderAlbum, weather: renderWeather, dice: renderDice, quests: renderQuests, setup: renderSetup }[tab];
     if (knowledgePage) {
-      content.append(knowledgePage());
+      // a page that fails must not take the whole window with it: the menu stays and other pages open
+      try { content.append(knowledgePage()); } catch (error) {
+        console.error('[Kulisy] The page failed.', error);
+        content.append(element('div', { className: 'empty', text: `Не получилось показать страницу: ${error?.message || error}` }));
+      }
       return content;
     }
     if (PENDING_TABS.has(tab)) {
@@ -890,18 +869,16 @@ export function createRelationshipStudio(options = {}) {
       ]));
       return content;
     }
-    if (isDocked() && RELATION_TABS.has(tab)) content.append(renderTools());
-    if (!pair && !['overview', 'journal', 'settings', 'lorebooks', 'memories', 'tensions', 'triangles', 'headcanons'].includes(tab)) {
+    if (!pair && !['overview', 'journal', 'settings', 'memories', 'tensions', 'triangles', 'headcanons'].includes(tab)) {
       content.append(element('div', { className: 'empty', text: 'Для начала выберите двух разных персонажей.' }));
       return content;
     }
     const view = tab === 'overview' ? renderAllRelationships()
-      : tab === 'memories' ? renderCollection(pair, 'memories')
+      // «memories» was a tab of its own before the milestones moved to the events: an old remembered tab opens «Записи»
         : tab === 'tensions' ? renderCollection(pair, 'tensions')
           : tab === 'journal' ? renderJournal()
-            : tab === 'lorebooks' ? renderLorebooks()
               : tab === 'triangles' ? renderTriangles()
-                : tab === 'headcanons' ? renderBondsTab({ memory: () => (pair ? renderCollection(pair, 'memories') : null), tension: () => (pair ? renderCollection(pair, 'tensions') : null), headcanon: renderHeadcanons })
+                : tab === 'headcanons' || tab === 'memories' ? renderBondsTab({ tension: () => (pair ? renderCollection(pair, 'tensions') : null), headcanon: renderHeadcanons })
             : renderSettings();
     content.append(view);
     return content;
@@ -910,6 +887,14 @@ export function createRelationshipStudio(options = {}) {
   function refreshPill() {
     if (embedded) return;
     const job = isOpen ? null : ctx.libraryPending?.() ?? null;
+    if (!job && minimized && !isOpen) {
+      pill.hidden = false;
+      pill.classList.remove('busy');
+      pill.dataset.window = scope.id;
+      pill.replaceChildren(element('span', { text: `▁ ${scope.title || 'Закулисье'}: развернуть` }));
+      pill.title = 'Развернуть свёрнутое окно';
+      return;
+    }
     pill.hidden = !job;
     if (!job) return;
     pill.classList.toggle('busy', job.running);
@@ -928,6 +913,8 @@ export function createRelationshipStudio(options = {}) {
   function open() {
     if (isOpen) return;
     isOpen = true;
+    minimized = false;
+    if (!embedded && !popped && !isPhone()) bringFront();
     // Nothing was built while it was closed.
     snapshot = normalizeSnapshot(facade.read());
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -940,8 +927,32 @@ export function createRelationshipStudio(options = {}) {
     emit('open', { pairId: selectedPairId });
   }
 
-  function close() {
+  /** Carry the window out into a window of the browser (to another screen); called again it brings the window back. */
+  function togglePopout() {
+    if (popped) { popped.close(); return; }
+    if (!isOpen || embedded) return;
+    const box = panel.getBoundingClientRect();
+    const result = openPopout(host, {
+      title: scope.title ? `Закулисье: ${scope.title}` : 'Закулисье', width: box.width || 1000, height: box.height || 700, className: 'zk-popped-host',
+      onOut: () => { document.documentElement.classList.remove('kulisy-studio-open'); },
+      onBack: () => { popped = null; if (isOpen) document.documentElement.classList.add('kulisy-studio-open'); applyMode(); render(); },
+    });
+    if (!result) { globalThis.toastr?.warning?.('Браузер не открыл новое окно: разрешите всплывающие окна для таверны и нажмите ещё раз.', 'Закулисье'); return; }
+    popped = result;
+    applyMode();
+    render();
+  }
+
+  /** `keep` = true: only folded (or hidden while a model writes), so it comes back where it was. Otherwise the next opening is the start page. */
+  function close(keep) {
     if (!isOpen) return;
+    if (keep !== true && !embedded && !pageSpec) {
+      ctx.resetEncyclopedia?.();
+      ctx.resetWardrobe?.();
+      ctx.resetLibrary?.();
+      tab = scope.tabs.includes(tab) ? scope.tabs[0] : tab;
+    }
+    popped?.close();
     isOpen = false;
     closeFactors();
     backdrop.hidden = true;
@@ -953,16 +964,25 @@ export function createRelationshipStudio(options = {}) {
     emit('close', {});
   }
 
+  /** Fold the window to the pill at the bottom of the screen: closed, but one press brings it back where it was. */
+  function foldWindow() {
+    if (!isOpen) return;
+    close(true);
+    minimized = true;
+    refreshPill();
+  }
+
   function onKeyDown(event) {
     if (!isOpen) return;
     // Embedded in another window (the persona card): Esc is that window's business, it must not hide just the card half of it.
     if (embedded) return;
-    // Docked, the chat is in use too: keys typed there (Esc in the message box,
-    // Tab between fields) are not the Studio's business.
+    // The chat beside a floating window is in use too: keys typed there are not the Studio's business.
     const insideStudio = event.composedPath?.().includes(host);
-    if (isDocked() && !insideStudio && factorsLayer.hidden) return;
+    // Typed in another window of the extension that stays open beside this one (the help): not the Studio's business either.
+    if (!insideStudio && event.composedPath?.().some(node => node.classList?.contains?.('pud-win'))) return;
+    if (isFloating() && !insideStudio && factorsLayer.hidden) return;
     if (event.key === 'Escape') { if (!factorsLayer.hidden) closeFactors(); else close(); }
-    if (event.key === 'Tab' && !isDocked()) {
+    if (event.key === 'Tab' && !isFloating()) {
       const focusable = [...shadow.querySelectorAll('button,input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter((node) => !node.disabled && !node.hidden);
       if (!focusable.length) return;
       const first = focusable[0]; const last = focusable.at(-1);
@@ -974,8 +994,8 @@ export function createRelationshipStudio(options = {}) {
   // Shared context of the page modules (src/ui/pages): frame functions and
   // objects, plus the frame state they read or change, through getters/setters.
   const ctx = {
-    facade, options, shadow, factorsLayer, headerTools,
-    act, emit, render, setStatus, setTab, minimize: () => close(), openPersonasWindow: avatar => options.onOpenPersonas?.(avatar ?? ''), closeFactors, openFactors, openTriangleSetup, fitFactorsToViewport, characterSelect,
+    facade, options, shadow, factorsLayer, headerTools, headerExtras,
+    act, emit, render, setStatus, setTab, readScroll: () => pageScroller()?.scrollTop ?? 0, nextScroll: top => { wantedScroll = Math.max(0, Number(top) || 0); }, minimize: () => close(true), openPersonasWindow: avatar => options.onOpenPersonas?.(avatar ?? ''), openNativePersonas: () => options.onNativePersonas?.(), closeFactors, openFactors, openTriangleSetup, fitFactorsToViewport, characterSelect,
     get snapshot() { return snapshot; },
     get tab() { return tab; },
     get factorsPairId() { return factorsPairId; },
@@ -983,16 +1003,16 @@ export function createRelationshipStudio(options = {}) {
     get triangleSetupId() { return triangleSetupId; },
     set triangleSetupId(value) { triangleSetupId = value; },
   };
-  for (const create of [createDialogs, createCharactersPage, createOverviewPage, createRecordsPage, createHeadcanonsPage, createTrianglesPage, createSystemPages, createKnowledgePages, createWorldPages, createWardrobePages, createLibraryPages, createCalendarPages, createNamesPages, createSongsPages, createMediaPages, createSetupPage, createPersonaCardPage, createBondsPage, createWeatherPages, createDicePages, createQuestsPages]) Object.assign(ctx, create(ctx));
+  for (const create of [createDialogs, createCharactersPage, createOverviewPage, createRecordsPage, createHeadcanonsPage, createTrianglesPage, createSystemPages, createKnowledgePages, createWorldPages, createWardrobePages, createLibraryPages, createCalendarPages, createNamesPages, createSongsPages, createMediaPages, createAlbumPages, createSetupPage, createPersonaCardPage, createBondsPage, createWeatherPages, createDicePages, createQuestsPages, createEncyclopediaPages, createEncyclopediaToolPages, createHelpPage]) Object.assign(ctx, create(ctx));
   cleanups.push(() => ctx.destroyWardrobe?.(), () => ctx.destroyLibrary?.());
   const pillTimer = setInterval(refreshPill, 700);
   pillTimer?.unref?.(); // a test process may end while the page is still «open»
   cleanups.push(() => clearInterval(pillTimer));
   const {
     renderFactorsDialog, renderTriangleDialog, renderAllRelationships, renderCollection, renderJournal,
-    renderLorebooks, renderTriangles, renderHeadcanons, renderSettings,
+    renderTriangles, renderHeadcanons, renderSettings,
     renderCharacters, renderEvents, renderSecrets,
-    renderNow, renderPlaces, renderCards, renderPersonas, renderEmbeddedCard, renderChronicle, renderChecks, renderWardrobe, renderCalendar, renderNames, renderSongs, renderPlayer, renderSetup, renderPersonaCard, renderBondsTab, renderWeather, renderDice, renderQuests,
+    renderNow, renderPlaces, renderCards, renderPersonas, renderEmbeddedCard, renderChronicle, renderChecks, renderWardrobe, renderCalendar, renderNames, renderSongs, renderPlayer, renderAlbum, renderSetup, renderPersonaCard, renderBondsTab, renderWeather, renderDice, renderQuests, renderEncyclopedia, renderEncyclopediaMap, renderEncyclopediaGraph, renderHelp,
   } = ctx;
 
   document.addEventListener('keydown', onKeyDown);
@@ -1009,7 +1029,7 @@ export function createRelationshipStudio(options = {}) {
   });
   phoneQuery?.addEventListener?.('change', onLayoutChange);
   cleanups.push(() => phoneQuery?.removeEventListener?.('change', onLayoutChange));
-  backdrop.addEventListener('pointerdown', (event) => { if (event.target === backdrop && !isDocked() && options.closeOnBackdrop !== false) close(); });
+  backdrop.addEventListener('pointerdown', (event) => { if (event.target === backdrop && !isFloating() && options.closeOnBackdrop !== false) close(); });
   // Several changes of one step (a commit, the redraw of a store, the busy sign) draw the panel once: the whole page is rebuilt on each draw.
   let drawQueued = false;
   const onSnapshot = (value) => {
@@ -1049,12 +1069,6 @@ export function createRelationshipStudio(options = {}) {
       emit('scope', {});
     },
     scopeId: () => scope.id,
-    /** Which side of the chat the docked panel stands on, and whether two panels share the width. */
-    setPlace({ side: nextSide, share: nextShare } = {}) {
-      if (nextSide === 'left' || nextSide === 'right') side = nextSide;
-      if (nextShare === 1 || nextShare === 2) share = nextShare;
-      applyMode();
-    },
     /** Embedded mode: show the card of this id (a card of the persona library). */
     showCard(cardId) { embedCardId = String(cardId ?? ''); if (embedded) { isOpen = true; backdrop.hidden = false; } if (isOpen) render(); }, // embedded: always visible, even after something hid it
     isOpen: () => isOpen,

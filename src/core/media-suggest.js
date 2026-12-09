@@ -1,6 +1,6 @@
 /**
  * What to offer from the media library for the scene that is on now. No model is asked: the mood of the scene is made of what is
- * already known (the moods of the heroes on stage, the weather, the time of day), and a link fits when the words of its own field
+ * already known (the weather and the time of day), and a link fits when the words of its own field
  * «для какого настроения» (and its title and note) hold the stem of a word of that mood.
  *
  * Pure: no DOM, no SillyTavern.
@@ -23,6 +23,13 @@ export const MOOD_WORDS = Object.freeze({
   tired: ['уста', 'сон', 'вялост', 'колыбел', 'ночн', 'дремот'],
 });
 
+/** The moods a scene can lean to (the label is shown as the reason and is a word to look for too). */
+export const SCENE_MOODS = Object.freeze([
+  { id: 'calm', label: 'спокойствие' }, { id: 'happy', label: 'радость' }, { id: 'love', label: 'нежность' }, { id: 'shy', label: 'смущение' },
+  { id: 'smirk', label: 'игривость' }, { id: 'angry', label: 'злость' }, { id: 'sad', label: 'грусть' }, { id: 'scared', label: 'страх' },
+  { id: 'jealous', label: 'ревность' }, { id: 'tense', label: 'напряжение' }, { id: 'aroused', label: 'страсть' }, { id: 'tired', label: 'усталость' },
+]);
+
 /** The weather's own contribution: a kind of weather leans the scene a little toward these moods. */
 const WEATHER_LEAN = Object.freeze({ rain: ['sad', 'calm'], storm: ['tense', 'scared'], snow: ['calm', 'love'], fog: ['scared', 'tense'], sunny: ['happy'], clear: ['happy', 'calm'], heat: ['aroused', 'tired'] });
 
@@ -32,18 +39,12 @@ const stemOf = word => lower(word).replace(/[^а-яa-z]/g, '').slice(0, Math.max
 
 /**
  * The mood of the scene: [{ id, label, weight }], the strongest first.
- * moods: { name: { mood } } as the chat keeps them; present: names of the heroes on stage (empty = everyone known);
- * list: the moods in use (ready ones and the user's own), time: 'HH:MM' or text with a clock in it; weather: a kind of weather.
+ * time: 'HH:MM' or text with a clock in it; weather: a kind of weather.
  */
-export function sceneMoods({ moods = {}, present = [], list = [], weather = '', time = '' } = {}) {
+export function sceneMoods({ list = SCENE_MOODS, weather = '', time = '' } = {}) {
   const known = new Map(list.map(item => [item.id, item]));
-  const names = new Set(present.map(lower));
   const weights = new Map();
   const add = (id, weight) => { if (known.has(id)) weights.set(id, (weights.get(id) ?? 0) + weight); };
-  for (const [name, value] of Object.entries(moods)) {
-    if (names.size && !names.has(lower(name))) continue;
-    add(value?.mood, 3);
-  }
   for (const id of WEATHER_LEAN[weather] ?? []) add(id, 1);
   const hour = /(\d{1,2}):\d{2}/.exec(String(time ?? ''));
   if (hour) {

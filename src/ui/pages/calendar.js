@@ -1,5 +1,5 @@
 import { button, characterId, characterName, element } from '../helpers.js';
-import { EVENT_KINDS, INTENSITIES, MONTHS, clockOf, comingEvents, eventsWithQuests, upcoming } from '../../core/calendar.js';
+import { EVENT_KINDS, INTENSITIES, MONTHS, clockOf, comingEvents, dateOfDay, eventsWithQuests, upcoming } from '../../core/calendar.js';
 import { createCalendarBuilder } from './calendar-builder.js';
 import { WEATHER_KINDS, WEATHER_KIND_IDS, WEATHER_PARTS_MAX, WEATHER_TEMPLATES } from '../../core/weather.js';
 import { dayOfDate, weatherOnDate } from '../../core/weather-days.js';
@@ -20,6 +20,7 @@ export function createCalendarPages(ctx) {
   let month = ''; // 'YYYY-MM' on screen
   let selected = ''; // 'YYYY-MM-DD'
   let draft = null; // the event in the editor
+  let questDraft = null; // the quest window over an event: { event, draft }
   let generated = null; // { name, startMonth, events } from the generator
   let picked = new Set(); // generated events to take
   let wish = '';
@@ -206,7 +207,7 @@ export function createCalendarPages(ctx) {
       ...(event.fromQuest
         ? [button('К квестам', 'btn small', () => ctx.setTab?.('quests'), 'Срок записан у квеста: менять его нужно там')]
         : event.fromCard
-          ? [button('К карточке', 'btn small', () => ctx.setTab?.('cards'), 'День рождения записан в карточке (графа «🎂»): менять его нужно там')]
+          ? [button('К карточке', 'btn small', () => ctx.openCardInWorlds?.(event.cardId ?? ''), 'День рождения записан в карточке (графа «🎂»): менять его нужно там')]
           : [
           button('Изменить', 'btn small', () => { draft = { ...blankEvent(event.date), ...event }; render(); }),
           button('×', 'btn icon small', () => attempt(() => act('onCalendarRemoveEvent', { id: event.id }, 'calendar-remove'), 'Событие удалено'), 'Удалить событие'),
@@ -319,7 +320,11 @@ export function createCalendarPages(ctx) {
       return chip;
     }));
     const kind = element('select', { 'aria-label': 'Вид события' }, [['', 'Обычное событие'], ...Object.entries(EVENT_KINDS)].map(([value, text]) => element('option', { value, text, selected: (event.kind ?? '') === value })));
-    kind.addEventListener('change', () => { event.kind = kind.value; });
+    kind.addEventListener('change', () => {
+      event.kind = kind.value;
+      if (event.kind === 'quest' && !event.questId) openQuestWindow(event);
+      render();
+    });
     const intensity = element('select', { 'aria-label': 'Вес события' }, Object.entries(INTENSITIES).map(([value, text]) => element('option', { value, text: `${value} · ${text}`, selected: Number(event.intensity ?? 2) === Number(value) })));
     intensity.addEventListener('change', () => { event.intensity = Number(intensity.value); });
     const ahead = element('input', { type: 'number', min: 0, max: 14, value: event.ahead ?? 0, className: 'ku-short' });
@@ -338,6 +343,9 @@ export function createCalendarPages(ctx) {
       ]),
       ...(event.repeat === 'weekly' ? [weekdays] : []),
       field('Кого касается', who, 'никто не выбран — события мира, для всех'),
+      ...(event.kind === 'quest' ? [element('div', { className: 'ku-row' }, event.questId
+        ? [element('span', { className: 'ku-small', text: `Квест: ${(snapshot().world?.quests ?? []).find(quest => quest.id === event.questId)?.name ?? 'записан'}` }), button('К квестам', 'btn small', () => ctx.setTab?.('quests'), 'Шаги, награда и ход квеста')]
+        : [button('Записать квестом', 'btn small', () => { openQuestWindow(event); render(); }, 'Окно квеста поверх календаря: шаги, участники, награда')])] : []),
       element('div', { className: 'ku-cal-fields' }, [
         field('Вид', kind, 'Праздник, день рождения, квест (обязательное дело) или сентиментальный день (важный для кого-то из героев)'),
         field('Вес', intensity, 'Модель реагирует на событие всегда; вес говорит, насколько громко: слабо — мимоходом, сильно — вокруг этого строится день'),
@@ -505,10 +513,29 @@ export function createCalendarPages(ctx) {
 
   // ---- The little window over the calendar (generator, own calendar, templates) -----------------
   let modal = '';
+  /** The quest window over an event: what the event already says goes in, the saved quest fills the event back. */
+  function openQuestWindow(event) {
+    if (!ctx.questDraft) return;
+    questDraft = { event, draft: ctx.questDraft({ name: event.title ?? '', text: event.note ?? '', from: event.date ?? '', until: event.endDate || event.date || '', fromDay: dayOfDate(calendar(), event.date), dueDay: dayOfDate(calendar(), event.endDate || event.date), participantIds: [...(event.who ?? [])] }) };
+    modal = 'quest';
+  }
+
+  function questSaved(event, quest) {
+    event.questId = quest.id;
+    event.title = quest.name;
+    event.note = quest.text || event.note;
+    const date = dateOfDay(calendar(), quest.fromDay || quest.dueDay);
+    if (date) event.date = date;
+    event.endDate = quest.fromDay && quest.dueDay > quest.fromDay ? dateOfDay(calendar(), quest.dueDay) : '';
+    if (quest.participantIds?.length) event.who = [...quest.participantIds];
+    modal = '';
+    questDraft = null;
+  }
+
   function renderModal() {
     if (!modal) return null;
-    const titles = { gen: 'Сгенерировать год', builder: 'Свой календарь', tpl: 'Сохранённые шаблоны', sound: 'Звуки погоды' };
-    const body = modal === 'gen' ? renderGenerator() : modal === 'tpl' ? renderSaved() : modal === 'sound' ? renderSoundPanel() : builder.renderBuilder();
+    const titles = { quest: 'Новый квест', gen: 'Сгенерировать год', builder: 'Свой календарь', tpl: 'Сохранённые шаблоны' };
+    const body = modal === 'quest' ? ctx.questEditor(questDraft.draft, { done: quest => questSaved(questDraft.event, quest), cancel: () => { modal = ''; questDraft = null; } }) : modal === 'gen' ? renderGenerator() : modal === 'tpl' ? renderSaved() : builder.renderBuilder();
     const close = () => { modal = ''; render(); };
     const layer = element('div', { className: 'ku-cal-layer', role: 'dialog', 'aria-modal': 'true', 'aria-label': titles[modal] }, [
       element('div', { className: 'ku-cal-sheet' }, [
@@ -519,46 +546,6 @@ export function createCalendarPages(ctx) {
     layer.addEventListener('click', event => { if (event.target === layer) close(); });
     layer.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } });
     return layer;
-  }
-
-  // ---- Weather sounds: a quiet background under the story's weather (the player itself lives in src/pud/ui/weather-sound.js) -----
-  const soundPanel = () => { try { return invoke('onSoundPanel') ?? null; } catch { return null; } };
-  function renderSoundPanel() {
-    const api = soundPanel();
-    const body = element('div', { className: 'ku-sound' });
-    if (!api) { body.append(element('p', { className: 'muted', text: 'Звуки погоды сейчас выключены: модуль не запущен.' })); return body; }
-    const paint = () => {
-      const view = api.view();
-      const enabled = element('input', { type: 'checkbox', className: 'set-switch', checked: view.enabled, 'aria-label': 'Звуки погоды включены' });
-      enabled.addEventListener('change', () => api.setEnabled(enabled.checked));
-      const volume = element('input', { type: 'range', min: 0, max: 100, step: 5, value: view.volume, 'aria-label': 'Громкость' });
-      const level = element('output', { className: 'set-value', text: `${view.volume}%` });
-      volume.addEventListener('input', () => { level.textContent = `${volume.value}%`; api.setVolume(volume.value); });
-      const rows = view.kinds.map(item => {
-        const input = element('input', { type: 'file', accept: 'audio/*', hidden: true, 'aria-label': `Файл: ${item.label}` });
-        input.addEventListener('change', () => { const file = input.files?.[0]; if (file) attempt(() => api.pick(item.kind, file)); });
-        return element('div', { className: 'ku-sound-row' }, [
-          element('span', { className: 'ku-sound-name' }, [`${item.icon} `, element('strong', { text: item.label }), element('span', { className: 'muted ku-small', text: item.file ? ` — ${item.file}` : ' — нет файла: будет тишина' })]),
-          element('span', { className: 'ku-sound-acts' }, [
-            button('Выбрать файл', 'btn small', () => input.click(), 'Звук с вашего компьютера: mp3, ogg, wav'),
-            ...(item.file ? [button('Проверить', 'btn small', () => attempt(() => api.test(item.kind)), 'Включить этот звук сейчас'), button('Убрать', 'btn small', () => attempt(() => api.remove(item.kind)))] : []),
-            input,
-          ]),
-        ]);
-      });
-      body.replaceChildren(
-        element('p', { className: 'muted ku-small', text: 'Тихий фон под погоду сюжета: дождь, ветер, гроза. Файлы вы выбираете сами: они остаются в браузере и никуда не отправляются, Слива их только проигрывает. Берите записи подлиннее (от минуты): стык скрывается плавным наложением. Бесплатные звуки ищите на Freesound (лицензия CC0) и на Pixabay (Sound Effects).' }),
-        element('label', { className: 'ku-inline' }, [enabled, 'Звуки погоды включены']),
-        element('label', { className: 'ku-sound-vol' }, [element('span', { text: 'Громкость' }), volume, level]),
-        element('p', { className: 'muted ku-small', text: `В шторке сцены появится кнопка 🔊: она ставит звук на паузу и снимает с паузы.${view.available ? '' : ' В этом браузере звук недоступен.'}` }),
-        ...(view.status ? [element('p', { className: 'ku-small', style: { color: 'var(--rs-danger)' }, text: view.status })] : []),
-        element('div', { className: 'ku-sound-list' }, rows),
-        ...(view.testing ? [element('div', { className: 'row' }, [button('Закончить проверку', 'btn small', () => api.endTest())])] : []),
-      );
-    };
-    paint();
-    const stop = api.subscribe(() => { if (!body.isConnected) { stop(); return; } paint(); });
-    return body;
   }
 
   // ---- The planner under the month: the days, stretches of a day, ready templates, the generator ------------------
@@ -619,6 +606,15 @@ export function createCalendarPages(ctx) {
     ]));
     card.append(element('p', { className: 'muted ku-small', style: { margin: '6px 0 0' }, text: 'Если погода в течение дня меняется, рассказчик знает об этом заранее и повернёт её, когда время истории дойдёт до часа. Повторяется в каждый из выбранных дней.' }));
 
+    // Weather by chance, by the climate: no model, a new one on every press.
+    card.append(element('p', { className: 'section-title', style: { margin: '14px 0 6px' }, text: 'Случайная погода' }));
+    const howMany = element('input', { type: 'number', min: 1, max: 31, value: wp.randomDays || count, 'aria-label': 'На сколько дней случайная погода', style: { width: '5em' } });
+    howMany.addEventListener('input', () => { wp.randomDays = Math.max(0, Math.min(31, Math.round(Number(howMany.value)) || 0)); });
+    card.append(element('div', { className: 'row' }, [
+      element('span', { className: 'muted ku-small', text: 'Дней с первого выбранного:' }), howMany,
+      button('🎲 Придумать', 'btn small', () => run(() => act('onWeatherRandom', { startDay: start, days: wp.randomDays || count }, 'weather-random'), 'Случайная погода поставлена'), 'Ночь, утро, день и вечер на каждый день, по климату этого чата'),
+    ]));
+
     // Ready templates: one day, three, seven.
     card.append(element('p', { className: 'section-title', style: { margin: '14px 0 6px' }, text: 'Готовые заготовки' }));
     for (const span of [1, 3, 7]) {
@@ -665,13 +661,27 @@ export function createCalendarPages(ctx) {
       button('✨ Сгенерировать год', 'btn small', () => { modal = 'gen'; render(); }, 'Модель спланирует год: учёба, праздники, события'),
       button('Свой календарь', 'btn small', () => { modal = 'builder'; render(); }, 'Месяцы, дни недели и сезоны своего мира'),
       button(`Шаблоны · ${templates.length}`, 'btn small', () => { modal = 'tpl'; render(); }, 'Сохранённые шаблоны годов'),
-      button('🔊 Звуки погоды', 'btn small', () => { modal = 'sound'; render(); }, 'Тихий фон под погоду сюжета: свои файлы на дождь, ветер, грозу'),
     ]);
   }
 
   const builder = createCalendarBuilder(ctx, { attempt });
 
+  /** Which calendar the page's own state (the month on screen, the picked day, what is being typed) belongs to. */
+  let shownFor = null;
+  function forgetOtherCalendar() {
+    const clock = cal();
+    const key = [clock.id, clock.weekdayCount, ...clock.monthNames].join('|');
+    // a date of one calendar means nothing in another: December would be a month that a calendar of ten months does not have
+    if (shownFor !== null && shownFor !== key) {
+      month = ''; selected = ''; draft = null; questDraft = null;
+      wp = { ...wp, from: '', to: '', generated: null, generatedStart: 0 };
+      wx = { kind: '', temp: '', text: '', to: '' };
+    }
+    shownFor = key;
+  }
+
   function renderCalendar() {
+    forgetOtherCalendar();
     if (!selected && today()) selected = today();
     if (draft && !parseDate(draft.date)) draft.date = selected;
     const view = element('div', { className: 'records-view ku-calendar' });
@@ -679,7 +689,7 @@ export function createCalendarPages(ctx) {
     return view;
   }
 
-  return { renderCalendar };
+  return { renderCalendar, calendarDateInput: dateInput };
 }
 
 export const CALENDAR_STYLE = `
@@ -691,13 +701,6 @@ export const CALENDAR_STYLE = `
 @container (max-width:860px){.ku-cal-split{grid-template-columns:minmax(0,1fr)}}
 .ku-cal-sep{width:1px;height:20px;margin:0 6px;background:var(--k-line)}
 .ku-cal-tools{gap:8px;flex-wrap:wrap}
-.ku-sound{display:flex;flex-direction:column;gap:10px}
-.ku-sound p{margin:0}
-.ku-sound-vol{display:flex;align-items:center;gap:10px}.ku-sound-vol input{flex:1;min-width:0}
-.ku-sound-list{display:flex;flex-direction:column;gap:6px}
-.ku-sound-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:8px 10px;border:1px solid var(--k-line);border-radius:10px}
-.ku-sound-name{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
-.ku-sound-acts{display:flex;flex-wrap:wrap;gap:6px}
 .ku-cal-layer{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--k-shadow) 80%,transparent);display:grid;place-items:center;padding:16px}
 .ku-cal-sheet{width:min(760px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--k-line);border-radius:16px;background:var(--k-panel);box-shadow:0 20px 60px var(--k-shadow)}
 .ku-cal-modal-body{display:flex;flex-direction:column;gap:6px}

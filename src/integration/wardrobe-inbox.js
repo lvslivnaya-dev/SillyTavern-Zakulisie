@@ -30,14 +30,14 @@ const CATEGORIES = lookup(WARDROBE_CATEGORIES);
 export const THINGS_DIR = 'Вещи';
 
 /**
- * The folders made up front: only «Вещи» (for the library's things). The sections of the wardrobe (90 of them: shelf × gender × section)
- * are NOT made all at once: a folder appears when its section is opened on the page, or when a picture is saved into it.
+ * The folders made up front: the whole tree («Вещи» and shelf × gender × section), so that every section has its place to drop pictures into
+ * and none is missing when one looks into the folder. Only these are made; nothing outside the tree ever is.
  */
 export function inboxDirectories() {
-  return [THINGS_DIR];
+  return allInboxDirectories();
 }
 
-/** Every possible folder of the tree, relative to «Гардероб» (for checks and for tidying; never made all at once). */
+/** Every possible folder of the tree, relative to «Гардероб». */
 export function allInboxDirectories() {
   const dirs = [THINGS_DIR];
   for (const shelf of Object.values(WARDROBE_SHELVES)) {

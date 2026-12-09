@@ -11,11 +11,11 @@ export { createSnapshot, restoreSnapshot } from './snapshots.js';
 export { exportState, importState, migrateState } from './persistence.js';
 export { selectRuntimePrompt } from './prompt.js';
 export {
-  addHeadcanons, dropAutoHeadcanons, headcanonKey, headcanonPairIds, isAutoHeadcanons, listHeadcanonPairs, remapAutoHeadcanons, selectHeadcanons, updateHeadcanons,
+  addHeadcanons, closestFact, dropAutoHeadcanons, headcanonKey, headcanonPairIds, isAutoHeadcanons, listHeadcanonPairs, remapAutoHeadcanons, selectHeadcanons, updateHeadcanons, wordOverlap,
 } from './headcanons.js';
 export {
   ACQUAINTANCE_STATUSES, KNOWLEDGE_LIMITS, KNOWLEDGE_OPERATION_TYPES, KNOWLEDGE_SOURCES,
-  acquaintanceOf, deathOf, dossier, emptyKnowledge, howKnows, isDead, pairKey, presentIds, validateKnowledge, whoKnows,
+  acquaintanceOf, archivedEventIds, deathOf, dossier, emptyKnowledge, howKnows, isDead, pairKey, presentIds, validateKnowledge, whoKnows,
 } from './knowledge.js';
 export {
   DAY_PARTS, SCENE_MODES, FEATURE_KINDS, ITEM_IMPORTANCE, WORLD_LIMITS, WORLD_OPERATION_TYPES,
@@ -34,18 +34,19 @@ export {
 export {
   CHRONICLE_KEEP, CHRONICLE_LEVELS, CHRONICLE_MARKER, CHRONICLE_PRESETS, activeSummaries, addScene, buildChroniclePrompt, chronicleConfig,
   chronicleStats, editSummary, emptyChronicle, levelLabel, markStale, mergeCandidates, mergeSummaries, normalizeChronicle, pinSummary,
-  looksRefused, rebuildScene, refusedSummaries, removeScene, removeSummary, scenesOf, unfoldSummary,
+  looksRefused, rebuildMerged, rebuildScene, refusedSummaries, removeScene, removeSummary, scenesOf, spanOf, staleAncestors, summaryLabel, unfoldSummary,
+  CHRONICLE_MODES, auditChronicle, editSummaryMeta, freshView, sceneItems, setChronicleMode, tagList,
 } from './chronicle.js';
 export {
-  CALENDAR_LIMITS, EVENT_KINDS, INTENSITIES, MONTHS, REPEATS, addDays, anchorFor, calendarShortDate, clockOf, buildCalendarPrompt, comingEvents, dateOfDay, eventsOn, eventsWithQuests, monthView, questDeadlines, formatDate, fromTemplate, humanDate,
-  normalizeCalendar, normalizeEvent, normalizeTemplates, occursOn, parseDate, shortDate, toTemplate, upcoming, weekdayOf,
+  CALENDAR_LIMITS, EVENT_KINDS, INTENSITIES, MONTHS, REPEATS, addDays, anchorFor, parseTypedDate, calendarShortDate, clockOf, worldCalendarStep, buildCalendarPrompt, comingEvents, randomStart, dateOfDay, eventsOn, eventsWithQuests, monthView, questDeadlines, formatDate, fromTemplate, humanDate,
+  holidayEvents, normalizeCalendar, normalizeEvent, normalizeTemplates, occursOn, parseDate, shortDate, toTemplate, upcoming, weekdayOf,
 } from './calendar.js';
-export { LORE_SECRET_LIMITS, cleanSecretText, isSecretEntry, loreSecretEvent, parseSecretMark, secretEntriesOf, stripSecretEntries } from './lore-secrets.js';
+export { SECRET_TEXT_LIMIT, cleanSecretText } from './secret-text.js';
 export { SETUP_STEPS, setupProgress, setupReminderDue, setupSteps } from './setup-guide.js';
 export { KNOWLEDGE_PROMPT_DEFAULTS, KNOWLEDGE_RULES, buildKnowledgePrompt, selectKnowledgeLines } from './knowledge-prompt.js';
 export {
-  WARDROBE_CATEGORIES, WARDROBE_GENDERS, WARDROBE_LIMITS, WARDROBE_SHELVES, WARDROBE_VERSION, addCard, addLook, addToWorn, cardLabel, cardsOf, cleanImagePath,
-  composeOutfit, outfitLabel, emptyWardrobe, normalizeWardrobe, removeCard, removeLook, searchCards, updateCard, updateLook, wornCards, wornLabel,
+  WARDROBE_CATEGORIES, cleanTags, hasTag, wardrobeTags, WARDROBE_GENDERS, WARDROBE_LIMITS, WARDROBE_SHELVES, WARDROBE_VERSION, addCard, addLook, addToWorn, cardLabel, cardsOf, cleanImagePath,
+  composeOutfit, fixedByEntity, missingFixed, outfitLabel, lastingCards, PLACED_CATEGORIES, emptyWardrobe, normalizeWardrobe, removeCard, removeLook, searchCards, updateCard, updateLook, wornCards, wornLabel,
 } from './wardrobe.js';
 export {
   PERSONA_LIMITS, PERSONA_TAG, buildPersonaPrompt, cleanRecords, emptyPersonaCards, findPersonaCard, migratePersonaCards, normalizePersonaCards, selectPersonaRecords, splitPeople,
@@ -71,7 +72,7 @@ export { HEAT_LEVELS, HEAT_MAX_DROP, HEAT_RULE, cleanHeat, heatFromReply, heatLe
 export { EARTH_CLOCK, READY_SYSTEMS, SYSTEM_LIMITS, makeClock, normalizeSystem, normalizeSystems, systemClimate, yearLength } from './calendar-system.js';
 export {
   QUEST_LABELS, QUEST_LIMITS, QUEST_OPERATION_TYPES, QUEST_STATUSES,
-  buildQuestsPrompt, cleanShifts, closingLine, closingShifts, currentStep, daysLeft, dueText, groupQuests, progressOf, questCue, questId, questsForPrompt, questsOf,
+  buildQuestsPrompt, cleanShifts, closingLine, closingShifts, currentStep, daysLeft, dueText, startText, groupQuests, progressOf, questCue, questId, questsForPrompt, questsOf,
 } from './quests.js';
 export { privateText } from './character-cards.js';
 export { BOND_LIMITS, BOND_TAG, BOND_TYPES, addBond, buildBondsPrompt, cleanBonds, pruneBonds, removeBond, selectBonds, updateBond } from './bond-records.js';
@@ -79,3 +80,9 @@ export { BOND_LIMITS, BOND_TAG, BOND_TYPES, addBond, buildBondsPrompt, cleanBond
 export { AU_FIELDS, AU_LIMIT, auIsEmpty, auParsePrompt, auPrompt, auSummary, folderAu, normalizeAu, parseAuAnswer, sameAu } from './au-notes.js';
 
 export { CLEANER_KIND, PROTECTED_KEYS, buildCleanerBackup, cleanerFilename, formatBytes, hasFolderFor, parseCleanerBackup, removeSettings, restoreSettings, scanSettings } from './settings-cleaner.js';
+
+export * as encyclopedia from './worlds.js';
+export * as encyclopediaChat from './worlds-chat.js';
+export * as encyclopediaTemplates from './worlds-templates.js';
+export * as encyclopediaMaps from './worlds-maps.js';
+export * as encyclopediaTravel from './worlds-travel.js';

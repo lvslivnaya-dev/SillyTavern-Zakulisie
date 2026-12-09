@@ -1,3 +1,5 @@
+import { tagFilter, tagRow } from '../tag-ui.js';
+import { hasTags, tagKey } from '../../core/tags.js';
 import { button, element } from '../helpers.js';
 import { MEDIA_SERVICES, parseMediaLink, searchMedia } from '../../core/index.js';
 import { frameHeight } from '../media-dock.js';
@@ -19,6 +21,7 @@ export function createMediaPages(ctx) {
   const open = new Set(); // ids of the rows unfolded for editing
   let armed = ''; // the id whose delete button was pressed once
   let query = '';
+  const picked = new Set();
   // the library as a list or as a gallery of covers (only the look; remembered in this browser)
   let viewMode = (() => { try { return globalThis.localStorage?.getItem('kulisy-media-view') === 'gallery' ? 'gallery' : 'list'; } catch { return 'list'; } })();
   const setViewMode = mode => { viewMode = mode; try { globalThis.localStorage?.setItem('kulisy-media-view', mode); } catch { /* no storage: the choice lasts until the page is closed */ } render(); };
@@ -145,6 +148,7 @@ export function createMediaPages(ctx) {
     return element('div', { className: 'ku-media-edit' }, [
       cover,
       ...fields,
+      tagRow('media', item.id, { changed: render, report: setStatus }),
       element('div', { className: 'ku-row' }, [save, button('Закрыть', 'btn small', () => { open.delete(item.id); render(); }), element('span', { className: 'ku-push' }), element('a', { className: 'btn small', href: item.url, target: '_blank', rel: 'noopener noreferrer', text: 'Открыть на сайте ↗' })]),
     ]);
   }
@@ -192,13 +196,17 @@ export function createMediaPages(ctx) {
   function renderPlayer() {
     const view = element('div', { className: 'records-view ku-media' });
     const lib = library();
-    const items = searchMedia(lib, query);
+    const matched = searchMedia(lib, query);
+    const wanted = tagKey(query.replace(/^#/, ''));
+    const found = query ? [...matched, ...lib.items.filter(item => !matched.some(other => other.id === item.id) && (item.tags ?? []).some(tag => tagKey(tag).includes(wanted)))] : matched;
+    const bar = tagFilter(found, picked, render);
+    const items = found.filter(item => hasTags(item, picked));
     const now = snapshot().mediaNow ?? '';
     const search = element('input', { type: 'search', value: query, placeholder: 'Поиск по названию, настроению, заметке', 'aria-label': 'Поиск по библиотеке' });
     search.addEventListener('change', () => { query = search.value; render(); });
     const stop = now ? [button('■ Остановить', 'btn small', () => attempt(() => act('onMediaStop', {}, 'media-stop')), 'Закрыть плеер')] : [];
     const list = element('div', { className: 'card' }, [
-      element('div', { className: 'ku-row' }, [element('h3', { text: `Библиотека · ${lib.items.length}${query ? ` · найдено ${items.length}` : ''}` }), element('span', { className: 'ku-push' }), ...stop,
+      element('div', { className: 'ku-row' }, [element('h3', { text: `Библиотека · ${lib.items.length}${query || picked.size ? ` · найдено ${items.length}` : ''}` }), element('span', { className: 'ku-push' }), ...stop,
         element('span', { className: 'ku-seg', role: 'tablist', 'aria-label': 'Вид библиотеки' }, [['list', 'Список'], ['gallery', 'Галерея']].map(([mode, label]) => {
           const node = button(label, mode === viewMode ? 'on' : '', () => setViewMode(mode));
           node.setAttribute('role', 'tab');
@@ -206,6 +214,7 @@ export function createMediaPages(ctx) {
           return node;
         })), button('+', 'btn primary small ku-media-plus', () => { adding = true; draft = blankDraft(); render(); }, 'Добавить ссылку')]),
       search,
+      ...(bar ? [bar] : []),
     ]);
     if (!lib.items.length) list.append(element('p', { className: 'muted ku-small', text: 'Пока пусто. Вставьте ссылку выше: плеер сам поймёт, что это за сервис. Закреплённое будет стоять сверху.' }));
     else if (!items.length) list.append(element('p', { className: 'muted ku-small', text: 'Ничего не нашлось.' }));

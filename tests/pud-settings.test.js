@@ -12,7 +12,7 @@ test('сохранённое не теряется, недостающее до�
   assert.equal(out.enabled, false);
   assert.deepEqual(out.chips, raw.chips);
   assert.deepEqual(out.folders.personas, raw.folders.personas);
-  assert.deepEqual(out.folders.lorebooks, []);
+  assert.equal(out.folders.lorebooks, undefined, 'папок для лорбуков больше нет');
   assert.deepEqual(out.archive, { personas: [], characters: [] });
   assert.equal(out.custom, 1);
   assert.equal(out.version, SETTINGS_VERSION);

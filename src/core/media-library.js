@@ -10,6 +10,7 @@
  *
  * Pure: no DOM, no SillyTavern. Every function returns a new library and never mutates its input.
  */
+import { tagged } from './tags.js';
 import { uniqueId } from './ids.js';
 import { cleanImagePath } from './wardrobe.js';
 
@@ -77,6 +78,7 @@ function cleanItem(raw) {
     mood: clip(raw?.mood, MEDIA_LIMITS.mood),
     pinned: raw?.pinned === true,
     service: parsed.service,
+    ...tagged(raw),
     ...(cleanImagePath(raw?.image) ? { image: cleanImagePath(raw.image) } : {}),
   };
 }

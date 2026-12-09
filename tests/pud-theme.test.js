@@ -32,7 +32,7 @@ test('каждое правило темы живёт под body.pud-on: вык
   const list = selectors(CSS);
   assert.ok(list.length > 30);
   for (const group of list) {
-    for (const selector of group.split(',').map(s => s.trim()).filter(Boolean)) {
+    for (const selector of group.replace(/:is\(#ku-scene-chips, #ku-scene-tech\)/g, '#ku-scene-chips').split(',').map(s => s.trim()).filter(Boolean)) {
       assert.ok(selector.startsWith('body.pud-on'), `без области: ${selector}`);
     }
   }

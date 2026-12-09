@@ -71,3 +71,8 @@ test('translation has a model of its own (settings.translate): used even when th
   assert.deepEqual(sent, ['tr-1']);
   assert.equal(await routedContext(context, settings, 'analysis').generateRaw({ prompt: 'hi' }), 'main', 'the others go to the chat model while the auxiliary API is off');
 });
+
+test('a failed connection profile says what the provider answered', async () => {
+  const context = { ...mainContext(), ConnectionManagerRequestService: { sendRequest: async () => { throw new Error('API request failed', { cause: new Error('Insufficient credits') }); } } };
+  await assert.rejects(routedContext(context, { aux: { mode: 'profile', profileId: 'p1', purposes: {} } }, 'generation').generateRaw({ prompt: 'x' }), /Профиль подключения не ответил: Insufficient credits/);
+});

@@ -53,3 +53,26 @@ test('сохранённая позиция берётся из настроек
   win.destroy();
   assert.equal(document.getElementById('pud-layer'), null);
 });
+
+test('размер меняется за любой край и угол, а нажатое окно встаёт поверх остальных по общему счётчику', () => {
+  const dom = page();
+  const { document } = dom;
+  const store = {};
+  const first = createWindow(document, { id: 'a', title: 'A', icon: 'book', width: 600, height: 400, store, save: () => {} });
+  const second = createWindow(document, { id: 'b', title: 'B', icon: 'book', width: 600, height: 400, store, save: () => {} });
+  first.open();
+  second.open();
+  assert.equal(first.element.querySelectorAll('.zk-resize').length, 8, 'восемь ручек: четыре края и четыре угла');
+  assert.ok(Number(second.element.style.zIndex) > Number(first.element.style.zIndex), 'открытое позже лежит выше');
+  first.element.dispatchEvent(new dom.MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+  assert.ok(Number(first.element.style.zIndex) > Number(second.element.style.zIndex), 'нажатое встаёт поверх');
+  const before = first.rect;
+  const west = first.element.querySelector('.zk-resize-w');
+  west.dispatchEvent(new dom.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
+  west.dispatchEvent(new dom.MouseEvent('pointermove', { bubbles: true, clientX: 60, clientY: 100 }));
+  west.dispatchEvent(new dom.MouseEvent('pointerup', { bubbles: true }));
+  const after = first.rect;
+  assert.equal(after.width, before.width + 40, 'западный край шире на сдвиг');
+  assert.equal(after.left + after.width, before.left + before.width, 'правый край на месте');
+  assert.equal(store.a.width, after.width, 'размер запомнился');
+});

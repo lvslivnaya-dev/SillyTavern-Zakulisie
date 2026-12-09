@@ -9,15 +9,18 @@ const custom = (() => { const copy = makeCustomPalette(paletteById('noir'), []);
 const now = () => ({
   background: 'night.jpg',
   palette: { id: custom.id, custom, paws: { background: false, chat: true } },
+  relations: { mode: 'bars', colors: { grow: '#112233' }, perScale: { trust: { grow: '#445566' } } },
   icons: { pud: { heart: PNG }, studio: {} },
   mood: { enabled: true, strength: 60 },
 });
 
-test('пресет — любые из четырёх частей; пустое и сломанное в него не попадает', () => {
-  assert.deepEqual(PART_IDS, ['background', 'palette', 'icons', 'mood']);
+test('пресет — любые из пяти частей; пустое и сломанное в него не попадает', () => {
+  assert.deepEqual(PART_IDS, ['background', 'palette', 'relations', 'icons', 'mood']);
   const only = capture({ background: '', palette: { id: 'matcha' }, icons: { pud: {}, studio: {} }, mood: null });
   assert.deepEqual(Object.keys(only), ['palette'], 'без фона, без иконок и без темы — их в пресете нет');
   assert.equal(cleanPart('palette', { id: 'нет-такой' }), null);
+  assert.equal(cleanPart('relations', { mode: 'stickers' }), null, 'стикеры как они есть — своего цвета нет, части нет');
+  assert.deepEqual(cleanPart('relations', { mode: 'bars', colors: { grow: '#112233', fall: 'мусор' }, perScale: { trust: { grow: '#445566' } } }), { mode: 'bars', colors: { grow: '#112233', fall: 'pal:danger', growMax: '', fallMax: '' }, perScale: { trust: { grow: '#445566' } } }, 'цвета чистятся, мусор заменяется обычным');
   assert.equal(cleanPart('background', { name: '  ' }), null);
   assert.equal(cleanPart('icons', { pud: { 'плохое имя!': PNG, ok: 'http://x' } }), null);
 });
@@ -32,6 +35,8 @@ test('сохранить текущий вид: выбранные части, �
   const all = addPreset(list, '', now());
   assert.equal(all[1].name, 'Пресет 2');
   assert.deepEqual(Object.keys(all[1].parts), PART_IDS);
+  assert.equal(all[1].parts.relations.mode, 'bars');
+  assert.equal(describe(all[1]).find(item => item.id === 'relations').note, 'полоски, своих значков: 1');
   assert.throws(() => addPreset([], 'пусто', { background: '', palette: null, icons: null, mood: null }), /Нечего сохранять/);
   assert.throws(() => addPreset([], 'x', now(), []), /Нечего сохранять/);
 });
@@ -55,10 +60,10 @@ test('части пресета можно добавлять и убирать;
 test('описание пресета и сохранение в настройках: список переживает перезапуск, лишнее чистится', () => {
   const list = addPreset([], 'Ночь', now());
   const words = describe(list[0]);
-  assert.deepEqual(words.map(item => item.label), ['Фон', 'Палитра', 'Иконки', 'Тема по настроению']);
+  assert.deepEqual(words.map(item => item.label), ['Фон', 'Палитра', 'Палитра отношений', 'Иконки', 'Тема по настроению']);
   assert.equal(words[1].note, 'Моя ночь');
-  assert.equal(words[2].note, '1 шт.');
-  assert.equal(words[3].note, 'включена');
+  assert.equal(words[3].note, '1 шт.');
+  assert.equal(words[4].note, 'включена');
   assert.deepEqual(defaultSettings().visualPresets, []);
   const migrated = migrateSettings(JSON.parse(JSON.stringify({ visualPresets: list })));
   assert.equal(normalizePresets(migrated.visualPresets).length, 1);

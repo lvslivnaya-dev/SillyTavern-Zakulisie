@@ -29,7 +29,8 @@ export function cleanTranslation(raw) {
 
 const countOf = (text, pattern) => (String(text).match(pattern) ?? []).length;
 const cyrillicShare = text => { const cyrillic = countOf(text, /[А-Яа-яЁё]/g); const latin = countOf(text, /[A-Za-z]/g); return cyrillic + latin ? cyrillic / (cyrillic + latin) : 0; };
-const CHATTER = /^(?:I (?:received|got|see)|It looks like|Looks like|This (?:is|looks|appears)|You(?:'ve| have) (?:sent|provided|shared)|Could you|What would you like|Sure|Of course|Here(?:'s| is))/i;
+// Only what a model says ABOUT the text: a translation may well begin with «This is…», «Here is…» or «Sure-footed…» («Это…», «Вот…»).
+const CHATTER = /^(?:I (?:received|got|see) (?:the|your|a|this)|It looks like|Looks like|This (?:is|looks like|appears to be) (?:a |an |the )?(?:\w+ ){0,2}(?:card|description|text|request|translation)\b|You(?:'ve| have) (?:sent|provided|shared)|Could you|What would you like|Sure[,!.:]|Of course[,!] (?:I|here)|Here(?:'s| is) (?:the|your|a|my) (?:\w+ ){0,2}translation)/i;
 
 /**
  * Is this really a translation of that text? A model that did not take the task answers the text itself («Принял текст — но вы не написали,
@@ -47,11 +48,19 @@ export function translationProblem(source, result) {
 
 const TASK = 'Translate the text between the [TEXT] markers from Russian into English. Reply with the translation ONLY: no comments, no questions, no summary, no review.';
 
+/** Russian can leave the gender unsaid where English cannot: tell the model whose card it is. '' when the gender is not set. */
+export function genderNote(about) {
+  const gender = about?.gender;
+  if (gender !== 'female' && gender !== 'male') return '';
+  const name = String(about.name ?? '').replace(/s+/g, ' ').trim();
+  return ` The text is from the card of ${name || 'one character'}, who is ${gender}: refer to this character as ${gender === 'female' ? 'she/her' : 'he/him'}, even where the Russian wording leaves it open. Other people in the text keep their own gender.`;
+}
+
 /**
  * One text into English. The task is told in the user message too (a system message may not reach the model through a proxy, and then
  * the model only «receives the text»). An answer that is not a translation is asked for once more, then it is an error: nothing is replaced.
  */
-export async function translateText(context, text, label = 'перевод карточки…') {
+export async function translateText(context, text, label = 'перевод карточки…', about = null) {
   const source = String(text ?? '').trim();
   if (!source) return '';
   let problem = '';
@@ -59,7 +68,7 @@ export async function translateText(context, text, label = 'перевод ка�
     const raw = await withBusy(label, () => context.generateRaw({
       prompt: [
         { role: 'system', content: TRANSLATE_SYSTEM },
-        { role: 'user', content: `${TASK}${attempt ? ' Your previous answer was not a translation: translate every sentence of the text, even if it looks like a card, a description or a request.' : ''}\n\n[TEXT]\n${source}\n[/TEXT]` },
+        { role: 'user', content: `${TASK}${genderNote(about)}${attempt ? ' Your previous answer was not a translation: translate every sentence of the text, even if it looks like a card, a description or a request.' : ''}\n\n[TEXT]\n${source}\n[/TEXT]` },
       ],
       trimNames: false,
     }));
@@ -72,7 +81,7 @@ export async function translateText(context, text, label = 'перевод ка�
 }
 
 /**
- * The sections of a card, one by one: [{ id, title, text }] → [{ id, text }] in English. Any failure stops everything (nothing is half-translated).
+ * The sections of a card, one by one: [{ id, title, text, about? }] → [{ id, text }] in English. Any failure stops everything (nothing is half-translated).
  * `onProgress(done, total, title)` is told before each section.
  */
 export async function translateSections(context, sections, onProgress) {
@@ -80,7 +89,7 @@ export async function translateSections(context, sections, onProgress) {
   const result = [];
   for (const [index, section] of todo.entries()) {
     onProgress?.(index, todo.length, section.title);
-    try { result.push({ id: section.id, text: await translateText(context, section.text, `перевод: ${section.title} (${index + 1} из ${todo.length})…`) }); }
+    try { result.push({ id: section.id, text: await translateText(context, section.text, `перевод: ${section.title} (${index + 1} из ${todo.length})…`, section.about) }); }
     catch (error) { throw new Error(`Раздел «${section.title}» не переведён: ${error?.message ?? error}`); }
   }
   return result;

@@ -18,6 +18,7 @@
  *
  * Pure: no DOM, no SillyTavern. Every function returns a new library and never mutates its input.
  */
+import { tagged } from './tags.js';
 import { uniqueId } from './ids.js';
 
 export const SONGS_VERSION = 1;
@@ -82,6 +83,7 @@ function cleanSong(raw) {
     off: raw.off === true,
     folderId: typeof raw.folderId === 'string' ? raw.folderId : '',
     favorite: raw.favorite === true,
+    ...tagged(raw),
   };
 }
 
@@ -125,7 +127,7 @@ function assertFree(library, song, exceptId = '') {
   if (clash) throw new Error(`Такая песня уже есть: «${songLabel(clash)}»`);
 }
 
-const FIELDS = ['title', 'artist', 'aliases', 'keys', 'mood', 'sound', 'lyrics', 'off', 'folderId', 'favorite'];
+const FIELDS = ['title', 'artist', 'aliases', 'keys', 'mood', 'sound', 'lyrics', 'off', 'folderId', 'favorite', 'tags'];
 
 /** → { library, song }. A song needs a title; the same title by the same artist is not added twice. */
 export function addSong(library, fields = {}) {
