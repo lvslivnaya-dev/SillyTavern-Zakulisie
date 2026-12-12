@@ -10,7 +10,7 @@
  * Pure: no DOM, no SillyTavern.
  */
 export const GM_VERSION = 1;
-export const GM_LIMITS = Object.freeze({ messages: 200, messageText: 4000, conclusions: 40, conclusionText: 900, promptCharacters: 3200, name: 40, prompt: 6000, contextMessages: 60, contextCharacters: 60000, historyForModel: 60, worldNotes: 100000 });
+export const GM_LIMITS = Object.freeze({ messages: 200, messageText: 4000, conclusions: 40, conclusionText: 900, promptCharacters: 3200, name: 40, prompt: 6000, contextMessages: 14, contextCharacters: 6000, historyForModel: 24, worldNotes: 100000 });
 export const GM_TAG = 'GM NOTES';
 /** The line after which the assistant writes the conclusion it proposes. */
 export const PROPOSAL_MARK = '===ВЫВОД===';
