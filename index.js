@@ -1811,7 +1811,8 @@ ${replyText}` });
       if (encyclopedia.status !== 'ready') return '';
       const sources = askSources(encyclopedia.data, encyclopedia.selection(), { library: locationLibrary.get(), onlyWorld: encyclopedia.chatWorld(), narratorIds: currentNarratorIds(), secrets: Boolean(settings.askWorld?.secrets), typeLabel: type => ENTRY_TYPE_LABELS[type] });
       if (!sources.worlds.length || !sources.cards.length) return '';
-      const opened = [...new Set([...namedCards(sources.cards, question), ...rankCards(sources.cards, question, postsText)])].slice(0, 12);
+      // the cards of those named in the question first, then the likeliest by the words, then those named in the latest posts (the talk is about them even when the question does not say so)
+      const opened = [...new Set([...namedCards(sources.cards, question), ...rankCards(sources.cards, question, postsText), ...namedCards(sources.cards, postsText)])].slice(0, 12);
       // every opened card gets its own share of the room: one whole card of a hero is about 9000 symbols, and a card that did not fit was dropped (one brother told, the other guessed)
       const packed = packRecords(sources.cards, opened, [], GM_LIMITS.worldNotes, Math.max(2000, Math.floor(GM_LIMITS.worldNotes / Math.max(1, opened.length)) - 300)); // minus the heading of each
       return packed.text ? `Миры в чате: ${sources.worlds.map(name => `«${name}»`).join(', ')}.\n\n${packed.text}` : '';

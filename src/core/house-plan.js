@@ -478,5 +478,6 @@ export function describePlan(plan, house = '', about = {}) {
       lines.push(`- ${/балкон|лоджи|террас|веранд/i.test(title) ? name(balcony) : `Балкон ${name(balcony)}`} (открытая площадка снаружи, под небом): ${way}.${inside ? ` Там: ${inside}.` : ''}`);
     }
   }
-  return lines.join('\n').slice(0, 12000);
+  // the model fills a gap with a room of its own: it is told outright that the list is the whole house
+  return `${lines.join('\n').slice(0, 11700)}\nЭто ВСЕ комнаты дома: других в нём нет. Не придумывай новых комнат, дверей и этажей; если героям нужна комната, которой тут нет, её в доме нет.`;
 }

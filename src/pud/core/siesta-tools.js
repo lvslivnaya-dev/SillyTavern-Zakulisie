@@ -206,7 +206,7 @@ export function prompterMessages({ character = '', userName = '', chat = [], wor
     'Если не уверена в факте, скажи это прямо, не выдумывай. Если в записях мира есть ответ, опирайся на них. Отвечай по-русски, без разметки (без звёздочек и решёток), перечень — строками с «—».',
     userName ? `Автора зовут ${userName}.` : '',
     posts.length ? `Последние посты игры:\n${posts.join('\n')}` : 'Игровой чат пока пуст.',
-    worldNotes ? `Записи энциклопедии мира этого чата по теме (опирайся на них; не выдумывай того, чего в них нет):\n${String(worldNotes).slice(0, PROMPTER_LIMITS.worldNotes)}` : '',
+    worldNotes ? `Записи энциклопедии мира этого чата по теме. Правила: 1) опирайся только на эти записи: чего в них нет, того для тебя нет; скажи «в записях этого нет» и не придумывай ни комнат, ни людей, ни мест, ни вещей, ни родства. 2) Если в заголовке записи после «также:» стоят другие имена, это один и тот же герой или место: например, «Коко» и «Хаджиме» в одной записи — один человек, не разделяй их. 3) В разделе «Планировка» перечислены все комнаты дома по этажам: комнат, которых там нет, в доме нет.\n${String(worldNotes).slice(0, PROMPTER_LIMITS.worldNotes)}` : '',
   ].filter(Boolean).join('\n\n');
   const talk = history.slice(-PROMPTER_LIMITS.history).map(item => ({ role: item.role, content: String(item.text ?? '') }));
   return [{ role: 'system', content: system }, ...talk, { role: 'user', content: String(request).slice(0, PROMPTER_LIMITS.question) }];
