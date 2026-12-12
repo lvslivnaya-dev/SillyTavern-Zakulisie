@@ -176,7 +176,7 @@ export const plainAnswer = text => String(text ?? '').replace(/\*\*([^*\n]+)\*\*
 
 // ───────────────────────── суфлёр ─────────────────────────
 
-export const PROMPTER_LIMITS = Object.freeze({ chat: 7000, history: 12, question: 2000, worldNotes: 16000 });
+export const PROMPTER_LIMITS = Object.freeze({ chat: 60000, history: 40, question: 8000, worldNotes: 100000 });
 
 /** Что просят у суфлёра: каждая кнопка — своя задача; остальное автор пишет словами. */
 export const PROMPTER_KINDS = Object.freeze({

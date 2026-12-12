@@ -98,5 +98,5 @@ test('суфлёр знает мир чата: записи энциклопед
   const withWorld = buildGmRequest({ prompt: '', assistant: resolveAssistant({}), gm, worldNotes: 'Миры в чате: «Йорлуг».\n\n## Эльфы — Раса\nЖивут в лесу.' })[0].content;
   assert.ok(withWorld.includes('Ты знаешь мир этого чата') && withWorld.includes('Живут в лесу.'));
   assert.ok(!buildGmPrompt(gm).includes('Живут'), 'рассказчику не уходит');
-  assert.ok(buildGmRequest({ prompt: '', gm, worldNotes: 'x'.repeat(50000) })[0].content.length < 30000, 'записей не больше предела');
+  assert.ok(buildGmRequest({ prompt: '', gm, worldNotes: 'x'.repeat(200000) })[0].content.length < 130000, 'записей не больше предела');
 });
