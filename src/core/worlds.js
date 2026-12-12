@@ -6,7 +6,7 @@
  *   version: 1,
  *   worlds:  [{ id, name, kind: 'original'|'fandom', image?, narrators: 'all'|[ids], modes?: [ways of moving, see worlds-travel.js] }]
  *   entries: [{ id, worldId, type, folderId?, parentId?, kinOf? (a variant of another species: flora/fauna/creature), name, aliases[], image?,
- *               sections: [{ id, kind, title, text, when, keys[], knows[] }],     first section: kind 'essence' («Базовая информация»)
+ *               sections: [{ id, kind, title, text, ru?, when, keys[], knows[] }],     first section: kind 'essence' («Базовая информация»)
  *               fields: { …by type }, tags[] }]
  *   links:   [{ fromId, toId, rel }]                  «входит в», «правит», «член рода»…
  *   members: [{ clanId, cardId?, name?, role, branch }]   clans/roles refer to character cards
@@ -102,7 +102,7 @@ function number(value, { min = 0, max = 1e9 } = {}) {
 /* ---------------------------------------------------------------- sections */
 
 /** `knows`: for the rule «secret», the names of those who know it (the section goes only to them, when one of them is on stage). */
-export function makeEntrySection({ kind = 'text', title = '', text = '', when, keys = [], knows = [], cards = [], id } = {}) {
+export function makeEntrySection({ kind = 'text', title = '', text = '', when, keys = [], knows = [], cards = [], id, ru = '' } = {}) {
   const isEssence = kind === 'essence';
   const attached = [...new Set((Array.isArray(cards) ? cards : []).map(item => String(item)).filter(Boolean))].slice(0, WORLDS_LIMITS.attached);
   return {
@@ -115,6 +115,8 @@ export function makeEntrySection({ kind = 'text', title = '', text = '', when, k
     knows: cleanList(knows, WORLDS_LIMITS.knows, WORLDS_LIMITS.know),
     // the cards put into this section (ids of entries of the same world): shown inside it, they go to the model by their own rules
     ...(attached.length ? { cards: attached } : {}),
+    // the Russian original of a translated section: for the author and for Siesta's check of the translation; it never goes to the model
+    ...(String(ru ?? '').trim() ? { ru: cleanProse(ru, WORLDS_LIMITS.text) } : {}),
   };
 }
 

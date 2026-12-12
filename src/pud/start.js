@@ -17,6 +17,7 @@ import { startHub } from './ui/hub.js';
 import { startKulisyPages } from './ui/kulisy-pages.js';
 import { startConnection } from './ui/connection.js';
 import { startChips } from './ui/chips.js';
+import { startProfileTabs } from './ui/profile-tabs.js';
 import { startPalette } from './ui/palette.js';
 import { startPrompts } from './ui/prompts.js';
 import { startHome } from './ui/home.js';
@@ -65,6 +66,10 @@ const MODULES = [
   {
     name: 'кнопки пресета',
     start: ({ context, settings, shared }) => startChips(document, { context, settings, save: () => context.saveSettingsDebounced?.(), hub: shared.hub }),
+  },
+  {
+    name: 'закладки профилей',
+    start: ({ context, settings }) => startProfileTabs(document, { context, settings, save: () => context.saveSettingsDebounced?.() }),
   },
   {
     name: 'мессенджер ассистента',

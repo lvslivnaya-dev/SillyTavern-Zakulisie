@@ -234,7 +234,7 @@ test('the drawer has the scene type: three buttons when open, a mark when closed
     const bar = document.getElementById('ku-scene-chips');
     assert.ok(bar.querySelector('.ku-dir-mode'), 'the choice is in «Сцена», with the time and the heat');
     assert.equal(tileOf(bar, 'Тип'), undefined, 'no tile of its own any more');
-    const buttons = [...bar.querySelectorAll('.ku-dir-mode .ku-dir-btn')];
+    const buttons = [...bar.querySelectorAll('.ku-dir-mode [data-ku-action="dir-mode"]')];
     assert.deepEqual(buttons.map(item => item.textContent), ['☕ Быт', '⚔ Бой', '🔥 Близость']);
     assert.deepEqual(buttons.map(item => item.getAttribute('aria-pressed')), ['false', 'false', 'true']);
     buttons[1].click();
@@ -283,9 +283,9 @@ test('the event card has ready genres; one press arms an event cue with the genr
     const bar = document.getElementById('ku-scene-chips');
     tileOf(bar, 'Новый кадр').click();
     const genres = [...bar.querySelectorAll('.ku-dir-genres .ku-genre')];
-    assert.deepEqual(genres.map(item => item.getAttribute('aria-label')), ['Драка', 'Конфликт', 'Драма', 'Резня', 'Изнасилование', 'Насилие', 'Психологическое давление'], 'directions are icons, named for the ear and the pointer');
+    assert.deepEqual(genres.map(item => item.getAttribute('aria-label')), ['Драка', 'Конфликт', 'Драма', 'Резня', 'Изнасилование', 'Насилие', 'Психологическое давление', 'Что-нибудь случится', 'Три варианта'], 'directions are icons, named for the ear and the pointer');
     assert.ok(genres.every(item => !/[А-Яа-я]/.test(item.textContent)));
-    assert.match(bar.querySelector('.ku-dir-events').textContent, /Что-нибудь случится/, 'events keep their words');
+    assert.ok(genres.some(item => item.textContent === '🎲'), 'the dice is an icon among the directions, with no words');
     genres.find(item => item.getAttribute('aria-label') === 'Драма').click();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(cues.at(-1).kind, 'event');
@@ -817,7 +817,7 @@ test('each drawer has its own column in the set order; «Пнуть» is at the 
   try {
     overlay.render(view({ director: { open: true }, sceneMode: 'intim', cycle: { name: 'Уно' } }));
     const names = id => [...document.getElementById(id).querySelectorAll('.ku-rail .ku-tile .ku-tile-name')].map(item => item.textContent);
-    assert.deepEqual(names('ku-scene-chips'), ['Сцена', 'Кубик', 'Новый кадр', 'Медиа', 'Дневник', 'Одежда', 'Путь', 'Нити', 'Связи', 'Пнуть']);
+    assert.deepEqual(names('ku-scene-chips'), ['Сцена', 'Мелочи', 'Кубик', 'Новый кадр', 'Медиа', 'Дневник', 'Состояние', 'Одежда', 'Путь', 'Нити', 'Связи', 'Пнуть']);
     assert.deepEqual(names('ku-scene-tech'), ['Настройка', 'Время', 'Женский', 'Погода', 'Квесты', 'Секреты', 'Рассказчику / повторы', 'Что уходит']);
     const left = document.getElementById('ku-scene-chips');
     assert.ok(left.querySelector('.ku-rail-grow'), 'the kick is pushed to the foot');
@@ -877,6 +877,8 @@ test('a new frame: picking who takes part keeps the drawer where it was scrolled
     const data = view({ director: { open: true, people: [{ id: 'a', name: 'Майки' }] }, heights });
     overlay.render(data);
     const bar = document.getElementById('ku-scene-chips');
+    tileOf(bar, 'Мелочи').click();
+    overlay.render(data);
     assert.deepEqual([...bar.querySelectorAll('.ku-height-name')].map(item => item.textContent), ['Ран', 'Майки']);
     assert.match(bar.querySelector('.ku-heights summary').textContent, /выше всех Ран/);
     const input = bar.querySelector('[data-ku-field="height-a"]');
@@ -1002,5 +1004,125 @@ test('a frame that waits for the post goes back into the form to be edited', asy
     assert.equal(bar.querySelector('[data-ku-field="step-1"]').value, 'Звонок');
     assert.equal(bar.querySelector('[data-ku-field="story-min"]').value, '9000');
     assert.equal(bar.querySelector('[data-ku-field="place"]').value, 'Палуба');
+  } finally { overlay.unmount(); }
+});
+test('the button «Состояние» lists every character: temporary states with the day they end; the persona is marked; those off stage too', () => {
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {}, onConditionOff: () => {} });
+  try {
+    overlay.render(view({ director: { open: true }, states: [
+      { entityId: 'a', name: 'Мицуя', here: true, known: true, persona: true, items: [{ id: 'c1', text: 'синяк', until: 'до 15 марта' }], notes: [{ text: 'ПМС · до 17 марта' }] },
+      { entityId: 'b', name: 'Какучо', here: false, known: true, items: [], notes: [] },
+    ] }));
+    const bar = document.getElementById('ku-scene-chips');
+    tileOf(bar, 'Состояние').click();
+    const text = bar.querySelector('.ku-dir-body, .ku-dir-inner')?.textContent ?? bar.textContent;
+    assert.match(text, /Мицуя/);
+    assert.match(text, /Мицуя · персона/);
+    assert.doesNotMatch(text, /Усталость|Сытость|Возбуждение/, 'only the temporary is shown');
+    assert.match(text, /синяк · до 15 марта/);
+    assert.match(text, /ПМС · до 17 марта/);
+    assert.match(text, /Модель видит это, чтобы герои правильно реагировали/);
+    assert.match(text, /Какучо · не на сцене/);
+    assert.match(text, /Временное: ничего/);
+    assert.doesNotMatch(text.slice(text.indexOf('Какучо')), /Модель видит это/, 'the note is only for the persona');
+  } finally { overlay.unmount(); }
+});
+
+test('the cards of the drawer fold and move; the persona stays on top; «Сцена» shows the last thoughts of those on stage; «Мелочи» holds who is where and the heights', () => {
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: () => {}, onConditionOff: () => {} });
+  try {
+    const person = (entityId, name, extra = {}) => ({ entityId, name, here: true, known: true, items: [], notes: [], tired: 'бодр(а)', aroused: 'нет', fed: 'в норме', ...extra });
+    const data = view({
+      director: { open: true },
+      cast: [{ id: 'a', name: 'Мицуя', present: true, persona: true }, { id: 'b', name: 'Какучо', present: true }, { id: 'c', name: 'Рандо', present: true }, { id: 'd', name: 'Ушла', present: false }],
+      diary: [{ entityId: 'b', name: 'Какучо', pages: [{ index: 7, text: 'Он опять молчит.', latest: true }] }, { entityId: 'd', name: 'Ушла', pages: [{ index: 3, text: 'Меня здесь нет.', latest: false }] }],
+      positions: [{ name: 'Какучо', text: 'у окна' }], offstage: [], heights: [{ id: 'b', name: 'Какучо', cm: 170, present: true }],
+      states: [person('b', 'Какучо'), person('c', 'Рандо'), person('a', 'Мицуя', { persona: true })],
+    });
+    overlay.render(data);
+    const bar = document.getElementById('ku-scene-chips');
+    // «Сцена»: thoughts of those on stage only, «кто где» and the height are not here any more
+    const scene = bar.querySelector('.ku-dir-inner').textContent;
+    assert.match(scene, /Он опять молчит/);
+    assert.doesNotMatch(scene, /Меня здесь нет/);
+    assert.doesNotMatch(scene, /Кто где/);
+    assert.equal(bar.querySelector('.ku-heights'), null);
+    assert.deepEqual([...bar.querySelectorAll('.ku-rail .ku-tile-name')].slice(0, 2).map(item => item.textContent), ['Сцена', 'Мелочи']);
+    tileOf(bar, 'Мелочи').click();
+    overlay.render(data);
+    assert.match(bar.querySelector('.ku-dir-inner').textContent, /Кто где/);
+    assert.ok(bar.querySelector('.ku-heights'));
+    // «Состояние»: the persona first, whatever the order; the others move with the arrows; a fold hides the body
+    tileOf(bar, 'Состояние').click();
+    overlay.render(data);
+    const heads = () => [...bar.querySelectorAll('.ku-card-title')].map(item => item.textContent.replace(/^[▾▸] /, ''));
+    assert.deepEqual(heads(), ['Мицуя · персона', 'Какучо', 'Рандо']);
+    assert.equal(bar.querySelectorAll('.ku-card-bar')[0].querySelectorAll('.ku-card-move').length, 0, 'the persona does not move');
+    bar.querySelectorAll('.ku-card-bar')[1].querySelectorAll('.ku-card-move')[1].click();
+    assert.deepEqual(heads(), ['Мицуя · персона', 'Рандо', 'Какучо']);
+    bar.querySelectorAll('.ku-card-title')[1].click();
+    assert.ok(bar.querySelectorAll('.ku-dir-states')[1].classList.contains('ku-card-folded'));
+    assert.match(bar.querySelectorAll('.ku-card-title')[1].textContent, /^▸ /);
+  } finally { overlay.unmount(); }
+});
+
+test('«Новый кадр»: the text, then who, when it works and the send buttons, then the directions (with the variants and the dice as icons); where and when are folded at the very bottom', () => {
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onCue: () => true });
+  try {
+    overlay.render(view({ director: { open: true, cues: [], people: [{ id: 'a', name: 'Майки' }] } }));
+    const bar = document.getElementById('ku-scene-chips');
+    tileOf(bar, 'Новый кадр').click();
+    const card = bar.querySelector('.ku-dir-frame');
+    const at = selector => [...card.children].findIndex(child => child.matches(selector) || child.querySelector(selector));
+    const order = [at('[data-ku-field="scene"]'), at('[data-ku-action="dir-cast"]'), at('[data-ku-action="dir-wait"]'), at('[data-ku-action="dir-silent"]'), at('.ku-dir-genres'), at('.ku-dir-wherewhen')];
+    assert.ok(order.every(index => index >= 0), 'all blocks are there');
+    assert.deepEqual([...order].sort((left, right) => left - right), order, 'in the asked order');
+    assert.equal(card.lastElementChild.className.includes('ku-dir-wherewhen'), true, 'where and when are the last');
+    assert.ok(card.querySelector('.ku-dir-wherewhen [data-ku-action="dir-skip"]'));
+    assert.ok(card.querySelector('.ku-dir-genres [aria-label="Три варианта"]'));
+    assert.equal(card.querySelector('.ku-dir-genres').textContent.match(/Три варианта/), null, 'the variants have no words, only an icon');
+  } finally { overlay.unmount(); }
+});
+
+
+test('«Мелочи»: a line of «Кто где» is corrected by hand (a pencil, a field, Enter or «Сохранить»); an empty text is sent too', async () => {
+  const saved = [];
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onWhere: payload => { saved.push(payload); return Promise.resolve(); } });
+  try {
+    const data = view({ director: { open: true }, positions: [{ entityId: 'a', name: 'Юи', text: 'сидит за столом' }], offstage: [{ entityId: 'z', name: 'Зен', text: 'в дороге' }] });
+    overlay.render(data);
+    const bar = document.getElementById('ku-scene-chips');
+    tileOf(bar, 'Мелочи').click();
+    overlay.render(data);
+    bar.querySelector('[data-ku-action="dir-where-edit"]').click();
+    const input = bar.querySelector('[data-ku-field="where-edit"]');
+    assert.equal(input.value, 'сидит за столом');
+    input.value = 'за ноутбуком';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    [...bar.querySelectorAll('button')].find(item => item.textContent === 'Сохранить').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(saved, [{ kind: 'positions', entityId: 'a', text: 'за ноутбуком' }]);
+  } finally { overlay.unmount(); }
+});
+
+test('«Мелочи»: «Кто где» is always there; someone on stage without a line gets an empty one to fill in', async () => {
+  const saved = [];
+  const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onWhere: payload => { saved.push(payload); return Promise.resolve(); } });
+  try {
+    const data = view({ director: { open: true }, positions: [], offstage: [] });
+    overlay.render(data);
+    const bar = document.getElementById('ku-scene-chips');
+    tileOf(bar, 'Мелочи').click();
+    overlay.render(data);
+    assert.match(bar.querySelector('.ku-dir-inner').textContent, /Кто где/);
+    assert.match(bar.querySelector('.ku-dir-inner').textContent, /не записано/);
+    bar.querySelector('[data-ku-action="dir-where-edit"]').click();
+    const input = bar.querySelector('[data-ku-field="where-edit"]');
+    input.value = 'у окна';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    [...bar.querySelectorAll('button')].find(item => item.textContent === 'Сохранить').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].text, 'у окна');
   } finally { overlay.unmount(); }
 });

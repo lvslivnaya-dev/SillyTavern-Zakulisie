@@ -48,6 +48,8 @@ export function createWardrobePages(ctx) {
   let closetTag = '';
   let bulkTag = ''; // the tag picked for the ticked pieces
   let goneOpen = false;
+  let closetTab = ''; // 'chat' | 'characters' | 'personas'; '' = the tab of the open closet
+  let facesScroll = 0; // the list of faces keeps its place through a redraw
   const closetDrafts = new Map(); // card id → the closet as changed on this page and not saved yet
   let tagFilter = ''; // the wardrobe shows the pieces of one tag ('' = all)
   const LOOKS = '__looks'; // the section «Образы»: outfits as collages of their pieces, and the board to put one together
@@ -404,7 +406,11 @@ export function createWardrobePages(ctx) {
     const library = snapshot().locationLibrary?.characters ?? [];
     const entityOf = new Map(Object.entries(snapshot().cardByEntity ?? {}).map(([entityId, card]) => [card.id, entityId]));
     if (!library.length) { pane.append(element('p', { className: 'muted', text: 'В библиотеке пока нет карточек персонажей: сначала создайте карточку в окне «Библиотека персонажей», и для неё здесь можно будет собрать шкаф.' })); return pane; }
-    const ordered = [...library].sort((left, right) => Number(entityOf.has(right.id)) - Number(entityOf.has(left.id)) || Number(Boolean(right.persona)) - Number(Boolean(left.persona)) || left.name.localeCompare(right.name, 'ru'));
+    // The persona of this chat is «in this chat» even when no card of it is switched on; other personas are not.
+    const mine = library.some(item => item.id === snapshot().personaCardId) ? snapshot().personaCardId : '';
+    if (mine && !entityOf.has(mine) && personaId()) entityOf.set(mine, personaId());
+    const inChat = item => item.id === mine || (entityOf.has(item.id) && !(mine && item.persona));
+    const ordered = [...library].sort((left, right) => Number(right.id === mine) - Number(left.id === mine) || Number(inChat(right)) - Number(inChat(left)) || Number(Boolean(right.persona)) - Number(Boolean(left.persona)) || left.name.localeCompare(right.name, 'ru'));
     const here = ordered.find(item => !personaGone(item, snapshot().tavernAvatars));
     if (!library.some(card => card.id === closetFor)) closetFor = (here ?? ordered[0]).id;
     const card = library.find(item => item.id === closetFor);
@@ -412,9 +418,8 @@ export function createWardrobePages(ctx) {
     const draft = closetDrafts.get(card.id);
     const closet = draft ?? closetOfCard(card);
 
-    // Who: every card of the library, those in this chat first.
+    // Who: tabs «in this chat / characters / personas» and a row of faces, so nobody is buried at the end of one long list.
     const who = element('nav', { className: 'ku-closet-who', 'aria-label': 'Чей шкаф' });
-    // Two groups, characters and personas, with a search by name and a filter by folder.
     const folders = snapshot().locationLibrary?.folders ?? [];
     const folderName = id => folders.find(folder => folder.id === id)?.name ?? '';
     const encyclopedia = ctx.options?.encyclopedia;
@@ -423,8 +428,18 @@ export function createWardrobePages(ctx) {
     const inWorld = new Set(worlds.map(world => world.id));
     if (closetWorld && closetWorld !== '__archive' && !inWorld.has(closetWorld)) closetWorld = '';
     const ofWorld = item => !closetWorld || (closetWorld === '__archive' ? !inWorld.has(item.worldId) : item.worldId === closetWorld);
-    const whoSearch = element('input', { type: 'search', value: closetWho, placeholder: 'Найти по имени', 'aria-label': 'Найти героя или персону', className: 'ku-search' });
-    whoSearch.addEventListener('change', () => { closetWho = whoSearch.value; render(); });
+    const gone = item => personaGone(item, snapshot().tavernAvatars);
+    const inTab = {
+      chat: inChat,
+      characters: item => !item.persona,
+      personas: item => Boolean(item.persona),
+    };
+    if (!closetTab) closetTab = inChat(card) ? 'chat' : card.persona ? 'personas' : 'characters';
+    const worldShown = closetTab !== 'chat';
+    const tabs = seg([['chat', 'В этом чате'], ['characters', 'Персонажи'], ['personas', 'Персоны']]
+      .map(([key, label]) => [key, `${label} · ${ordered.filter(item => inTab[key](item) && !gone(item)).length}`]),
+    closetTab, 'Чьи шкафы показать', key => { closetTab = key; closetWho = ''; facesScroll = 0; render(); });
+    const whoSearch = element('input', { type: 'search', value: closetWho, placeholder: 'Найти по имени (среди всех)', 'aria-label': 'Найти героя или персону', className: 'ku-search' });
     const whoWorld = element('select', { 'aria-label': 'Мир' }, [
       element('option', { value: '', text: 'Все миры', selected: !closetWorld }),
       ...worlds.map(world => element('option', { value: world.id, text: world.name, selected: closetWorld === world.id })),
@@ -432,36 +447,50 @@ export function createWardrobePages(ctx) {
     ]);
     whoWorld.addEventListener('change', () => {
       closetWorld = whoWorld.value;
-      // the hero follows the world: the first one of it
-      closetFor = ordered.find(ofWorld)?.id ?? closetFor;
+      facesScroll = 0;
+      // the hero follows the world: the first one of it on this tab
+      closetFor = ordered.find(item => inTab[closetTab](item) && !gone(item) && ofWorld(item))?.id ?? closetFor;
       render();
     });
-    who.append(whoWorld, whoSearch);
-    const whoText = closetWho.trim().toLocaleLowerCase('ru-RU');
-    const visibleWho = item => (!whoText || `${item.name} ${(item.aliases ?? []).join(' ')}`.toLocaleLowerCase('ru-RU').includes(whoText))
-      && ofWorld(item);
-    const gone = item => personaGone(item, snapshot().tavernAvatars);
-    for (const [title, isPersona, isGone] of [['Персонажи', false, false], ['Персоны', true, false], ['Нет в таверне', true, true]]) {
-      const group = ordered.filter(item => Boolean(item.persona) === isPersona && gone(item) === isGone && visibleWho(item));
-      if (isGone && !group.length) continue;
-      let into = who;
-      if (isGone) {
+    const faces = element('div', { className: 'ku-faces' });
+    faces.addEventListener('scroll', () => { facesScroll = faces.scrollTop; });
+    const face = item => {
+      const count = (item.closet?.cardIds?.length ?? 0) + (item.closet?.lookIds?.length ?? 0);
+      const node = element('button', { type: 'button', className: `ku-face${item.id === closetFor ? ' on' : ''}`, 'aria-current': item.id === closetFor ? 'true' : null, title: `${item.name} · в шкафу ${count}${item.persona ? ' · персона' : ''} · ${inChat(item) ? 'в этом чате' : 'не в этом чате'}${folderName(item.folderId) ? ` · папка «${folderName(item.folderId)}»` : ''}` }, [
+        element('span', { className: 'ku-face-pic' }, [
+          item.image ? element('img', { src: imageUrl(item.image), alt: '', loading: 'lazy' }) : element('span', { className: 'ku-face-letter', 'aria-hidden': 'true', text: item.name.slice(0, 1) }),
+          element('i', { text: String(count) }),
+        ]),
+        element('span', { className: 'ku-face-name', text: item.name }),
+        ...(closetDrafts.has(item.id) ? [element('b', { className: 'ku-wsb-dirty', text: 'не сохранён' })] : []),
+      ]);
+      node.addEventListener('click', () => { closetFor = item.id; render(); });
+      return node;
+    };
+    // The search goes through every tab; it refills the faces only, so the field keeps the cursor while typing.
+    const fillFaces = () => {
+      const text = closetWho.trim().toLocaleLowerCase('ru-RU');
+      const found = ordered.filter(item => (!worldShown || ofWorld(item))
+        && (text ? `${item.name} ${(item.aliases ?? []).join(' ')}`.toLocaleLowerCase('ru-RU').includes(text) : inTab[closetTab](item)));
+      const here = found.filter(item => !gone(item));
+      const removed = found.filter(gone);
+      faces.replaceChildren(...here.map(face));
+      if (!here.length && !removed.length) faces.append(element('p', { className: 'muted ku-small', text: closetTab === 'chat' && !text ? 'В этом чате нет включённых карточек: загляните в «Персонажи» или «Персоны».' : 'Никого не нашлось.' }));
+      if (removed.length) {
         // folded: these personas were removed in SillyTavern, their cards stay in the library until removed in the Archive
-        into = element('details', { className: 'ku-closet-gone', title: 'Эти персоны удалены в самой таверне, а их карточки и шкафы сохранены. Удалить карточки насовсем можно в «Энциклопедия миров → Архив».' }, [element('summary', { className: 'ku-closet-group', text: `${title} · ${group.length}` })]);
-        into.open = goneOpen || group.some(item => item.id === closetFor);
+        const into = element('details', { className: 'ku-closet-gone', title: 'Эти персоны удалены в самой таверне, а их карточки и шкафы сохранены. Удалить карточки насовсем можно в «Энциклопедия миров → Архив».' }, [
+          element('summary', { className: 'ku-closet-group', text: `Нет в таверне · ${removed.length}` }),
+          element('div', { className: 'ku-faces-gone' }, removed.map(face)),
+        ]);
+        into.open = goneOpen || removed.some(item => item.id === closetFor);
         into.addEventListener('toggle', () => { goneOpen = into.open; });
-        who.append(into);
-      } else who.append(element('div', { className: 'ku-closet-group', text: `${title} · ${group.length}` }));
-      if (!group.length) who.append(element('p', { className: 'muted ku-small', text: 'Никого не нашлось.' }));
-      for (const item of group) {
-        const count = (item.closet?.cardIds?.length ?? 0) + (item.closet?.lookIds?.length ?? 0);
-        const node = element('button', { type: 'button', className: `ku-wsb${item.id === closetFor ? ' on' : ''}`, 'aria-current': item.id === closetFor ? 'true' : null, title: `${entityOf.has(item.id) ? 'Карточка включена в этом чате' : 'Карточка не включена в этом чате'}${folderName(item.folderId) ? ` · папка «${folderName(item.folderId)}»` : ''}` }, [
-          ...(item.image ? [element('img', { className: 'ku-wsb-face', src: imageUrl(item.image), alt: '', loading: 'lazy' })] : []),
-          element('span', { text: `${entityOf.has(item.id) ? '● ' : ''}${item.name}` }), ...(closetDrafts.has(item.id) ? [element('b', { className: 'ku-wsb-dirty', text: 'не сохранён' })] : []), element('i', { text: String(count) })]);
-        node.addEventListener('click', () => { closetFor = item.id; render(); });
-        into.append(node);
+        faces.append(into);
       }
-    }
+    };
+    whoSearch.addEventListener('input', () => { closetWho = whoSearch.value; facesScroll = 0; fillFaces(); });
+    fillFaces();
+    who.append(element('div', { className: 'ku-row ku-closet-whobar' }, [tabs, whoSearch, ...(worldShown ? [whoWorld] : [])]), faces);
+    queueMicrotask(() => { faces.scrollTop = facesScroll; });
 
     const main = element('div', { className: 'ku-closet-main' });
     const owner = entityOf.get(card.id) ?? '';
@@ -493,7 +522,7 @@ export function createWardrobePages(ctx) {
       && (!closetOnly || closet.cardIds.includes(item.id)) && (!closetTag || hasTag(item, closetTag)) && (!text || `${cardLabel(item)} ${item.description ?? ''}`.toLocaleLowerCase('ru-RU').includes(text)));
     const wornNow = owner ? (worn()[owner]?.cardIds ?? []).filter(id => everything.some(item => item.id === id)) : [];
     const tie = (list, ids, on) => { const set = new Set(list); for (const id of ids) { if (on) set.add(id); else set.delete(id); } return [...set]; };
-    main.append(element('div', { className: 'ku-row ku-wtools' }, [
+    main.append(element('div', { className: 'ku-row ku-wtools ku-closet-tools' }, [
       search, category, genderSelect, ...[tagSelect(closetTag, value => { closetTag = value; render(); })].filter(Boolean),
       Object.assign(button(closetOnly ? 'Показаны только выбранные' : 'Только выбранные', `btn small${closetOnly ? ' primary' : ''}`, () => { closetOnly = !closetOnly; render(); }, 'Спрятать всё, чего ещё нет в шкафу'), {}),
     ]));
@@ -542,7 +571,7 @@ export function createWardrobePages(ctx) {
       main.append(element('p', { className: 'muted ku-small', text: `Показано ${closetLimit} из ${shown.length}: сузьте поиск или раздел, либо покажите ещё.` }));
       main.append(button('Показать ещё 240', 'btn small', () => { closetLimit += 240; render(); }), button('Показать все', 'btn small', () => { closetLimit = shown.length; render(); }));
     }
-    pane.append(element('div', { className: 'ku-closet-split' }, [who, main]));
+    pane.append(who, main);
     return pane;
   }
 
@@ -581,7 +610,7 @@ export function createWardrobePages(ctx) {
     // The drawer asked for a closet: open this section on it.
     if (wardrobeFocus.closets) {
       section = CLOSETS;
-      if (wardrobeFocus.cardId) closetFor = wardrobeFocus.cardId;
+      if (wardrobeFocus.cardId) { closetFor = wardrobeFocus.cardId; closetTab = ''; closetWho = ''; closetWorld = ''; }
       wardrobeFocus.closets = false;
       wardrobeFocus.cardId = '';
     }
@@ -620,6 +649,10 @@ export function createWardrobePages(ctx) {
     const ofShelf = cardsOf(wardrobe(), { gender });
     const waiting = (snapshot().inbox?.places ?? []).filter(place => !place.gender || place.gender === gender);
     const fresh = count => (count ? [element('b', { className: 'ku-wnew', text: `+${count}`, title: 'Новых картинок в папке «Гардероб»: нажмите «Забрать»' })] : []);
+    const closetsCount = (snapshot().locationLibrary?.characters ?? []).filter(item => item.closet?.cardIds?.length || item.closet?.lookIds?.length).length;
+    const closetsNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-closets${closetsTab ? ' on' : ''}`, 'aria-current': closetsTab ? 'true' : null, title: 'Шкафы персонажей: соберите, какие вещи и образы есть у каждого героя' }, [element('span', { text: 'Шкафы' }), element('i', { text: String(closetsCount) })]);
+    closetsNode.addEventListener('click', () => { section = CLOSETS; render(); });
+    sections.append(closetsNode);
     for (const [key, label] of [['', 'Всё'], ...WARDROBE_CATEGORIES]) {
       const count = key ? ofShelf.filter(card => card.category === key).length : ofShelf.length;
       const node = element('button', { type: 'button', className: `ku-wsb${section === key ? ' on' : ''}`, 'aria-current': section === key ? 'true' : null }, [element('span', { text: label }), ...fresh(key ? waiting.filter(place => place.category === key).length : waiting.length), element('i', { text: String(count) })]);
@@ -632,10 +665,7 @@ export function createWardrobePages(ctx) {
     const thingsCount = (snapshot().locationLibrary?.items ?? []).length + (world().items ?? []).filter(item => !item.libraryId).length;
     const thingsNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-things${things ? ' on' : ''}`, 'aria-current': things ? 'true' : null, title: 'Любые предметы, не одежда: телефон, оружие, ноутбук, портсигар… Библиотека и то, что есть только в этом чате' }, [element('span', { text: 'Вещи' }), ...fresh(snapshot().inbox?.things ?? 0), element('i', { text: String(thingsCount) })]);
     thingsNode.addEventListener('click', () => { section = THINGS; render(); });
-    const closetsCount = (snapshot().locationLibrary?.characters ?? []).filter(item => item.closet?.cardIds?.length || item.closet?.lookIds?.length).length;
-    const closetsNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-things${closetsTab ? ' on' : ''}`, 'aria-current': closetsTab ? 'true' : null, title: 'Шкафы персонажей: соберите, какие вещи и образы есть у каждого героя' }, [element('span', { text: 'Шкафы' }), element('i', { text: String(closetsCount) })]);
-    closetsNode.addEventListener('click', () => { section = CLOSETS; render(); });
-    sections.append(looksNode, thingsNode, closetsNode);
+    sections.append(looksNode, thingsNode);
     body.append(sections);
     if (things) { body.append(renderThings()); view.append(body); return view; }
     if (looksTab) { body.append(renderLooksTab()); view.append(body); return view; }
@@ -689,6 +719,7 @@ export function createWardrobePages(ctx) {
         button('Все показанные', 'btn small', () => { for (const card of list) chosen.add(card.id); render(); }),
         button('Снять отметки', 'btn small', () => { chosen.clear(); render(); }),
         ...tagChosen(),
+        ...(chosen.size ? [moveChosen()] : []),
         ...(chosen.size ? [button(`Удалить отмеченные (${chosen.size})`, 'btn small danger', () => attempt(
           () => act('onWardrobeRemoveCards', { cardIds: [...chosen] }, 'wardrobe-remove'),
           count => { if (count) { chosen.clear(); openId = ''; } return count ? `Удалено карточек: ${count}` : ''; }), 'Удалить все отмеченные карточки; сначала спросит')] : []),
@@ -1061,12 +1092,31 @@ export function createWardrobePages(ctx) {
     return box;
   }
 
+  /** «Перенести отмеченные в…»: the ticked pieces move to another shelf (female / unisex / male); the section stays. */
+  function moveChosen() {
+    const pick = element('select', { 'aria-label': 'Перенести отмеченные в раздел пола', title: 'Перенести отмеченные вещи в женское, унисекс или мужское; раздел (верх, обувь…) не меняется' }, [
+      element('option', { value: '', text: 'Перенести в…' }),
+      ...Object.entries(WARDROBE_GENDERS).filter(([key]) => key !== gender).map(([key, text]) => element('option', { value: key, text })),
+    ]);
+    pick.addEventListener('change', () => {
+      const target = pick.value;
+      if (!target) return;
+      const ids = wardrobe().cards.filter(item => chosen.has(item.id) && item.gender !== target).map(item => item.id);
+      attempt(async () => {
+        for (const cardId of ids) await act('onWardrobeUpdateCard', { cardId, changes: { gender: target } }, 'wardrobe-update');
+        chosen.clear();
+        return ids.length;
+      }, count => `Перенесено вещей: ${count}, в «${WARDROBE_GENDERS[target]}»`);
+    });
+    return pick;
+  }
+
   /** The page «Гардероб» on its section «Вещи» (the library of things lives there). */
   function openWardrobeThings() { section = THINGS; ctx.setTab('wardrobe'); }
 
   /** The window was closed: the next opening starts from the first page. Closets not saved yet and a card being typed stay. */
   function resetWardrobe() {
-    section = ''; query = ''; sortMode = 'section'; sortPerson = ''; closetFor = ''; closetQuery = ''; closetWho = ''; closetWorld = ''; tagFilter = ''; lookId = ''; target = '';
+    section = ''; query = ''; sortMode = 'section'; sortPerson = ''; closetFor = ''; closetQuery = ''; closetWho = ''; closetWorld = ''; closetTab = ''; facesScroll = 0; tagFilter = ''; lookId = ''; target = '';
     if (!draft) openId = '';
   }
 
@@ -1095,11 +1145,24 @@ export const WARDROBE_STYLE = `
 .ku-wsb i{font-style:normal;font-size:11px;opacity:.8}
 .ku-wsb .ku-wnew{margin-left:auto;padding:0 6px;border-radius:999px;background:var(--k-accent);color:var(--k-bg);font-size:10.5px;font-weight:800;line-height:16px}
 .ku-chatthings{margin-bottom:8px}
-.ku-closet-split{display:grid;grid-template-columns:200px minmax(0,1fr);gap:14px;align-items:start}
-@container (max-width:760px){.ku-closet-split{grid-template-columns:minmax(0,1fr)}}
-.ku-closet-who{display:flex;flex-direction:column;gap:1px;max-height:70vh;overflow-y:auto}
+.ku-closet-who{display:flex;flex-direction:column;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--k-line)}
+.ku-closet-whobar{gap:8px;flex-wrap:wrap}
+.ku-closet-whobar .ku-search{flex:1 1 180px;min-width:140px;width:auto}
+.ku-closet-whobar select{width:auto;max-width:200px}
+.ku-faces{display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;max-height:218px;overflow-y:auto;overscroll-behavior:contain}
+.ku-face{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;width:80px;height:auto;padding:6px 2px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--k-muted);font:inherit;font-size:12px;font-weight:600;line-height:1.2;text-align:center;cursor:pointer}
+.ku-face:hover{color:var(--k-text);background:var(--k-inset)}
+.ku-face.on{background:var(--k-accent-soft);border-color:var(--k-accent);color:var(--k-accent);font-weight:800}
+.ku-face-pic{position:relative;display:block;width:52px;height:52px;flex:none}
+.ku-face-pic img,.ku-face-letter{width:52px;height:52px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:var(--k-inset);font-size:20px}
+.ku-face-pic i{position:absolute;right:-4px;bottom:-2px;min-width:18px;padding:0 4px;border-radius:999px;border:1px solid var(--k-line);background:var(--k-bg);color:var(--k-text);font-style:normal;font-size:10.5px;line-height:16px}
+.ku-face-name{max-width:100%;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ku-closet-gone{flex:1 1 100%}
+.ku-closet-tools{flex-wrap:wrap}
+.ku-closet-tools .ku-search{flex:1 1 180px;min-width:140px;width:auto}
+.ku-closet-tools select{flex:0 1 auto;width:auto;max-width:200px;min-width:0}
+.ku-faces-gone{display:flex;flex-wrap:wrap;gap:4px}
 .ku-closet-group{margin:8px 0 2px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--k-muted)}
-.ku-closet-who select,.ku-closet-who .ku-search{width:100%;margin-bottom:4px}
 .ku-closet-main{min-width:0;display:flex;flex-direction:column;gap:8px}
 .ku-closet-looks{display:flex;flex-wrap:wrap;gap:6px}
 .ku-ctile.in{border-color:var(--k-accent);box-shadow:0 0 0 2px var(--k-accent-soft)}
@@ -1109,10 +1172,10 @@ export const WARDROBE_STYLE = `
 .ku-cpin.on{opacity:1;border-color:var(--k-accent);background:var(--k-accent-soft)}
 .ku-cpin.ku-cfix{top:40px}
 .ku-closet-save{position:sticky;top:0;z-index:3;background:var(--rs-panel)}
-.ku-wsb-face{width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none}
 .ku-wsb-dirty{font-size:11px;font-weight:600;color:var(--k-accent)}
 .ku-closet-tick{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--k-bg);color:var(--k-accent);border:1px solid var(--k-line)}
 .ku-ctile.in .ku-closet-tick{background:var(--k-accent);color:var(--k-bg);border-color:var(--k-accent)}
+.ku-wsb-closets{margin-bottom:8px;border-bottom:1px solid var(--k-line);border-radius:8px 8px 0 0}
 .ku-wsb-things{margin-top:8px;border-top:1px solid var(--k-line);border-radius:0 0 8px 8px}
 .ku-wsb-things+.ku-wsb-things{margin-top:0;border-top:0;border-radius:8px}
 .ku-scenebar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

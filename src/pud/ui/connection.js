@@ -14,6 +14,7 @@
  * Библиотека адресов — settings.connectionUrls: [{ id, label, url }], общая для всех профилей.
  */
 import { report } from '../core/guard.js';
+import { LOOK_EVENT, forgetLook, iconOf, lookFields } from './profile-tabs.js';
 
 const NONE = '<None>';
 const NATIVE_OFF = 'pud-conn-native-off';
@@ -121,7 +122,7 @@ export function startConnection(doc, { context, settings = {}, save = () => {} }
         </div>
         <div class="pud-conn-grid" role="group" aria-label="Профили соединения">
           ${tile('', 'Без профиля', 'настройки как есть', '∅', ' pud-conn-none')}
-          ${list.map(item => tile(item.id, titleOf(item), labels()[item.id] ? item.name : (item.model || item.api || ''), initialOf(item))).join('')}
+          ${list.map(item => tile(item.id, titleOf(item), labels()[item.id] ? item.name : (item.model || item.api || ''), iconOf(settings, item.id) || initialOf(item))).join('')}
         </div>
         ${list.length ? '' : '<p class="pud-hint">Профилей пока нет. Значок «+» запишет в профиль то соединение, которое включено сейчас.</p>'}`;
     };
@@ -145,6 +146,7 @@ export function startConnection(doc, { context, settings = {}, save = () => {} }
       const wasSelected = profile.id === selectedId();
       state.profiles.splice(index, 1);
       delete labels()[id];
+      forgetLook(settings, id);
       saveLabels();
       select.querySelector(`option[value="${cssEscape(id)}"]`)?.remove();
       if (wasSelected) {
@@ -293,6 +295,8 @@ export function startConnection(doc, { context, settings = {}, save = () => {} }
         <div class="pud-conn-testrow"><button type="button" class="menu_button" data-test><i class="fa-solid fa-plug-circle-check"></i><span>Проверить подключение</span></button><span class="pud-conn-testout" role="status" aria-live="polite"></span></div>
         ${absent.length ? `<div class="pud-conn-add"><select class="text_pole" data-add><option value="">＋ Добавить в профиль настройку…</option>${absent.map(key => `<option value="${key}">${FIELDS[key].label}</option>`).join('')}</select></div>` : ''}
         <p class="pud-hint">«Не хранить»: профиль перестанет менять эту настройку при включении. Включённый профиль после сохранения применится заново.</p>`;
+      const look = lookFields(doc, settings, id);
+      box.querySelector('[data-caption]').closest('.pud-conn-field').after(look.node);
       const valueOf = key => box.querySelector(`[data-value="${key}"]`)?.value ?? '';
       const syncUrlPick = () => {
         const pick = box.querySelector('[data-urlpick]');
@@ -421,6 +425,7 @@ export function startConnection(doc, { context, settings = {}, save = () => {} }
       }
       const caption = String(box.querySelector('[data-caption]')?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, LABEL_LIMIT);
       if (caption) labels()[id] = caption; else delete labels()[id];
+      look.save();
       saveLabels();
 
       live().saveSettingsDebounced?.();
@@ -459,12 +464,14 @@ export function startConnection(doc, { context, settings = {}, save = () => {} }
     const later = () => { view.clearTimeout(timer); timer = view.setTimeout(() => { try { render(); } catch (error) { report('соединение: перерисовка', error); } }, 30); };
     for (const name of names) live().eventSource?.on?.(name, later);
     select.addEventListener('change', later);
+    doc.addEventListener(LOOK_EVENT, later);
     render();
 
     return () => {
       view.clearTimeout(timer);
       for (const name of names) live().eventSource?.removeListener?.(name, later);
       select.removeEventListener('change', later);
+      doc.removeEventListener(LOOK_EVENT, later);
       panel.removeEventListener('click', onClick);
       panel.remove();
       row.classList.remove(NATIVE_OFF);

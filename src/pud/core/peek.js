@@ -4,38 +4,10 @@
  * Тексты написаны без родов обращения («пора перекусить»), чтобы подходили любому человеку.
  */
 
-import { atPose } from './siesta-walk.js';
+import { FACE_STATES } from './siesta-state.js';
 
-/**
- * Какие анимации Сиесты (assets/siesta/<номер>.webp, 3–4 кадра в ряд) могут играть под каждое «лицо»: одна наугад, чтобы не приедалось.
- * Сначала берутся листы той позы, в которой она сейчас (сидит в кресле — отвечает из кресла), иначе она туда переходит.
- */
-export const PEEK_FACES = {
-  normal: { anims: ['46', '52', '47', '53', '32', '01', '10', '03'] },
-  sleepy: { anims: ['25', '09', '12'] },
-  happy: { anims: ['32', '39', '52', '02'] },
-  cold: { anims: ['02', '03'] },
-  hungry: { anims: ['31'] },
-  wink: { anims: ['36', '8.2'] },
-  sad: { anims: ['3.1', '33'] },
-  stern: { anims: ['16', '22'] },
-  shy: { anims: ['20', '24', '05', '54', '55'] },
-  smug: { anims: ['21', '36', '07'] },
-  approve: { anims: ['32', '52', '39'] },
-  love: { anims: ['20'] },
-  pout: { anims: ['13', '37', '23'] },
-  grumpy: { anims: ['14', '13', '22'] },
-  scared: { anims: ['34'] },
-  panic: { anims: ['34', '3.2'] },
-};
-
-/** Лист под лицо: наугад из нарисованных (atlas), неизвестное лицо — как «normal». */
-export function faceAnim(face, rand = Math.random, atlas = null, pose = null) {
-  const all = (PEEK_FACES[face] ?? PEEK_FACES.normal).anims;
-  const list = atlas ? all.filter(anim => atlas[anim]) : all;
-  const pool = atPose(list.length ? list : all, pose);
-  return pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))];
-}
+/** Лица Сиесты (ключи: normal, happy…) и какие картинки состояний им подходят — см. core/siesta-state.js. */
+export const PEEK_FACES = FACE_STATES;
 
 /**
  * Лица, которые Сиеста может выбрать для своего комментария, и когда какое подходит (это читает модель).
@@ -55,6 +27,12 @@ export const COMMENT_MOODS = {
   happy: 'радуешься: хороший поворот, победа, тёплый и весёлый момент',
   wink: 'шутишь по-доброму, мимоходом подбадриваешь, лёгкая ирония',
   normal: 'спокойно комментируешь, ничего особого не чувствуешь',
+  laugh: 'смеёшься: смешная сцена, нелепая ситуация, удачная шутка',
+  surprised: 'удивлена: неожиданный поворот, «а вот этого я не ждала»',
+  angry: 'злишься: подлость, несправедливость, «да как он смеет»',
+  touched: 'растрогана: трогательная сцена, красивый момент, хочется всплакнуть от умиления',
+  doubt: 'не веришь: скептично хмыкаешь, «ну-ну», «вот прям так и было»',
+  beg: 'просишь и выпрашиваешь: «ну пожалуйста», хочешь, чтобы случилось именно так',
 };
 /** Если модель не назвала лицо (или назвала неизвестное), берётся случайное из мягких. */
 export const COMMENT_FACES = ['wink', 'wink', 'normal', 'happy'];
@@ -122,8 +100,8 @@ export const WEATHER_KINDS = ['storm', 'snow', 'rain', 'cold', 'hot'];
 export function defaultPeekSettings() {
   return {
     enabled: true,
-    // left | center | right — над какой частью строки ввода выглядывать
-    side: 'left',
+    // в каком углу окна она живёт: right | left
+    corner: 'right',
     // размер в процентах
     size: 100,
     // не чаще, чем раз в столько минут

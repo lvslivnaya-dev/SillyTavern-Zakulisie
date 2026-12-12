@@ -8,6 +8,8 @@
  *   → ordinary things → the library description of the place → of the things.
  */
 import { HEAT_RULE, STAGE_RULE, activeConditions, currentLocation, heatLine, locationPath, presentIds, stageLine, weatherLine } from '../core/index.js';
+import { conditionUntil } from '../core/state-view.js';
+import { freshMakeovers, makeoverText } from '../core/makeover.js';
 import { effectiveLocation } from './location-links.js';
 import { effectiveItem } from './item-links.js';
 import { cardLabel, wornCards, wornLabel } from '../core/index.js';
@@ -53,6 +55,10 @@ const RULES = `Rules:
 // Only when a weather line is sent.
 const WEATHER_RULE = '- weather is outdoors: keep it consistent from reply to reply and let it change only gradually or when the story says so. Mention it only when it matters to the scene (rain on the window, cold breath); indoors it is just background. Dress for it: someone who goes out in frost or snow wears warm clothes (a coat, a hat, boots), in heat light ones, in rain something waterproof; a character shown underdressed for the weather is cold or hot and notices it, or has a reason.';
 
+// Only when a state[...] line is sent.
+const STATES_RULE = '- state[...] is how a character is RIGHT NOW (injury, illness, cold, mood, marks of the weather): show them in behaviour, speech and how others react, in the character\'s own way, consistently. "lasts through <date>": keep it until that date; it is over the day after. For the persona (the player\'s character) others react to it; never write the persona\'s words, actions or feelings.';
+const PERSONA_STATE_NOTE = ' (the player\'s own character: others notice and react; never write their actions, words or feelings for them)';
+
 // Only when someone on stage wears a hairstyle card: older cards may still name a colour.
 const HAIR_RULE = '- Never take the hair colour from a hairstyle card: use body[...], else the character card or persona.';
 
@@ -63,6 +69,7 @@ function rulesFor(lines) {
   if (lines.some(line => line.heat)) rules += `\n${HEAT_RULE}`;
   if (lines.some(line => line.stage)) rules += `\n${STAGE_RULE}`;
   if (lines.some(line => line.hair)) rules += `\n${HAIR_RULE}`;
+  if (lines.some(line => line.states)) rules += `\n${STATES_RULE}`;
   return rules;
 }
 
@@ -160,7 +167,21 @@ export function sceneLines(state, { library = null, reminders = [], wardrobe = n
     const ordinary = held.filter(item => item.importance === 'normal');
     if (important.length) add(4, `holds[${name(id)}]: ${important.map(itemText).join('; ')}`);
     const conditions = activeConditions(state, id);
-    if (conditions.length) add(5, `state[${name(id)}]: ${conditions.map(condition => condition.text).join('; ')}`);
+    // Temporary states with the date they last through (core/state-view.js): the narrator keeps them up until then and lets them end after it.
+    const isPersona = id === state.ui?.personaId;
+    if (conditions.length) {
+      const told = conditions.map(condition => {
+        const until = conditionUntil(state, condition);
+        return until ? `${condition.text} (lasts through ${until.words}; over the next day)` : condition.text;
+      }).join('; ');
+      add(5, `state[${name(id)}]: ${told}${isPersona ? PERSONA_STATE_NOTE : ''}`, { states: true });
+    }
+    // A change of look worth noticing: who knows reacts as one who knows, the rest as to news (core/makeover.js).
+    if (!clock.flashback) {
+      for (const makeover of freshMakeovers(state.world?.wardrobe?.[id], clock.day)) {
+        add(3, `new-look[${name(id)}]: ${makeoverText(makeover, { owner: id, present, name, persona: id === state.ui?.personaId })}`);
+      }
+    }
     if (ordinary.length) add(7, `also-has[${name(id)}]: ${ordinary.map(itemText).join('; ')}`);
   }
   const loose = items.filter(item => !item.ownerId && item.importance !== 'normal');

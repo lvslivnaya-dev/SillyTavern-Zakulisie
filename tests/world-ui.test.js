@@ -96,11 +96,15 @@ test('«Напомнить рассказчику» puts a correction into the n
 function snapshotOf() {
   let state = base();
   state = applyOperations(state, [createOperation('condition.add', { entityId: mikey.id, item: { id: 'b', text: 'синяк', days: 3 } }, { messageId: '5', messageIndex: 5, reason: 'Майки: синяк' })]);
+  state = applyOperations(state, [
+    createOperation('vitals.set', { entityId: mikey.id, kind: 'fed', size: 'heavy' }),
+    createOperation('makeover.add', { entityId: mikey.id, item: { id: 'mk', text: 'платье и каблуки', was: 'оверсайз', knownBy: [ran.id] } }),
+  ]);
   const shelf = addFolder(emptyLibrary(), { name: 'ТР' });
   const lib = addLocation(shelf.library, { folderId: shelf.folder.id, name: 'Гараж Тосвы', traits: ['байки'] }).library;
   return {
     ...state,
-    pairs: [],
+    pairs: [], personaId: mikey.id, cycleSigns: ['Месячные', 'бледная'],
     dossiers: Object.fromEntries(Object.keys(state.entities).map(id => [id, dossier(state, id)])),
     leaks: [],
     slips: [{ kind: 'outfit', entityId: mikey.id, quote: 'поправил галстук', note: '', messageIndex: 7, slipIndex: 0, label: 'одежда', name: 'Майки', canSwipe: false }],
@@ -138,11 +142,27 @@ test('«Сейчас» shows clothes, conditions, things and what the last reply
     assert.match(shadow.querySelector('.ku-clock').textContent, /23:30.*день 2/);
     const actor = shadow.querySelector('.ku-actor');
     assert.match(actor.textContent, /форма Тосвы/);
-    assert.match(actor.textContent, /синяк/);
+    assert.doesNotMatch(actor.textContent, /синяк/, 'temporary states live in the «Состояние» tab, not on the tile');
     assert.match(shadow.querySelector('.ku-things').textContent, /пистолет/);
     assert.match(shadow.querySelector('.ku-feed').textContent, /Последний ответ · #5[\s\S]*Майки: синяк/);
     actor.click();
     assert.ok(shadow.querySelector('textarea[aria-label="Одежда"]'), 'the dossier opened on «Гардероб»');
+  } finally { studio.destroy(); }
+});
+
+test('the «Состояние» tab of a dossier: temporary, the women\'s journal, a change of look with who knows', () => {
+  const { studio, shadow, calls, errors } = open('scene');
+  try {
+    shadow.querySelector('.ku-actor').click();
+    buttonByText(shadow, 'Состояние').click();
+    const text = shadow.textContent;
+    for (const part of ['Из женского журнала', 'Месячные', 'Временное', 'Перемена облика · 1', 'платье и каблуки', 'было: оверсайз', 'Ран ×', 'Внешность']) {
+      assert.ok(text.includes(part), `the tab shows: ${part}`);
+    }
+    assert.ok([...shadow.querySelectorAll('input')].some(input => input.value === 'синяк'), 'the condition is editable here');
+    buttonByText(shadow, 'Ран ×').click();
+    assert.deepEqual(calls.at(-1), ['onUpdateMakeover', { entityId: mikey.id, makeoverId: 'mk', changes: { knownBy: [] } }]);
+    assert.deepEqual(errors, []);
   } finally { studio.destroy(); }
 });
 

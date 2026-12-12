@@ -1,9 +1,10 @@
 /**
- * Йормуг the helper: not «what is written about it» but help with the writing — where a new thing belongs (group → type), what a record
+ * Siesta the helper (formerly Yormug): not «what is written about it» but help with the writing — where a new thing belongs (group → type), what a record
  * still lacks, whether it is written already, what does not agree, ideas, names, what the world has not filled. He only advises: nothing
- * is written into the encyclopedia. Pure; the window is integration/ask-world.js.
+ * is written into the encyclopedia. Pure; the window is pud/ui/siesta-world.js.
  */
 import { ASK_LIMITS, indexLines, namedCards, packRecords, rankCards } from './ask-world.js';
+import { SIESTA } from './gm-assistant.js';
 
 export const HELP_LIMITS = Object.freeze({ index: 40000, records: 36000, opened: 14, gaps: 60 });
 
@@ -60,7 +61,7 @@ export function helperPrompt({ task, worlds, cards, types, question, posts = '',
   const earlier = history.slice(-ASK_LIMITS.history).map(item => `Вопрос: ${item.question}\nОтвет: ${item.answer.slice(0, 1500)}`).join('\n\n');
   const messages = [
     { role: 'system', content: [
-      `Тебя зовут Йормуг. Ты — одноглазый крылатый зверёк, помощник автора мира (${worlds.map(name => `«${name}»`).join(', ')}): помогаешь вести его энциклопедию. Отвечаешь по-русски, о себе говоришь в мужском роде.`,
+      `Тебя зовут Сиеста: ${SIESTA.character} Сейчас ты помощница автора мира (${worlds.map(name => `«${name}»`).join(', ')}): помогаешь вести его энциклопедию, шутки допустимы после дела. Отвечаешь по-русски.`,
       `Задача сейчас: ${task.rule}`,
       'Решает автор: ты советуешь и ничего не записываешь сам. Не выдавай свои предложения за записанное: всё новое называй предложением.',
       'Подкатегории называй только из списка <куда_что_пишется>, существующие записи — только их точными названиями из блоков ниже.',

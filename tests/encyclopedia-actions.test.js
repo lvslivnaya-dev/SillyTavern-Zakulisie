@@ -236,3 +236,33 @@ test('pictures of namesakes: the card of the world of the chat, never of another
   assert.deepEqual(pickPortraits(entities, library, new Map(), 'w2'), { e1: 'other.jpg', e2: 'far.jpg' });
   assert.equal(pickPortraits(entities, library, new Map([['e1', library.characters[1]]]), '').e1, 'other.jpg');
 });
+
+test('the Russian original stays under the section after translation, and only «Сиеста, проверь» reads both texts', async () => {
+  const asked = [];
+  const { enc, callbacks, entry } = await setup({ extra: {
+    translateSections: async parts => parts.map(part => ({ id: part.id, text: 'A port town.' })),
+    checkTranslation: async payload => { asked.push(payload); return 'Расхождений нет.'; },
+  } });
+  enc.apply(data => updateEntry(data, entry.id, { essence: 'Портовый город.' }));
+  await assert.rejects(callbacks.onEncyclopediaCheck({ entryId: entry.id, sectionId: enc.data.entries[0].sections[0].id }), /Нет русского текста/, 'до перевода сверять нечего');
+  await callbacks.onEncyclopediaTranslate({ entryId: entry.id });
+  const section = enc.data.entries[0].sections[0];
+  assert.equal(section.text, 'A port town.');
+  assert.equal(section.ru, 'Портовый город.', 'русский оригинал сохранён');
+  // повторный перевод не затирает уже сохранённый оригинал
+  enc.apply(data => updateEntry(data, entry.id, { sections: enc.data.entries[0].sections.map(item => ({ ...item, text: 'Порт.' })) }));
+  await callbacks.onEncyclopediaTranslate({ entryId: entry.id });
+  assert.equal(enc.data.entries[0].sections[0].ru, 'Портовый город.');
+  const answer = await callbacks.onEncyclopediaCheck({ entryId: entry.id, sectionId: section.id });
+  assert.equal(answer, 'Расхождений нет.');
+  assert.deepEqual(asked[0], { name: 'Мизарис', title: 'Базовая информация', ru: 'Портовый город.', en: 'A port town.' });
+});
+
+test('the Russian original of a section is kept clean and an empty one is not stored at all', async () => {
+  const { makeEntrySection } = await import('../src/core/worlds.js');
+  const section = makeEntrySection({ title: 'Быт', text: 'Live in the forest.', ru: 'Живут в лесу.' });
+  assert.equal(section.ru, 'Живут в лесу.');
+  assert.equal(section.text, 'Live in the forest.');
+  assert.equal(makeEntrySection({ text: 'x' }).ru, undefined, 'пустого оригинала нет вовсе');
+  assert.equal(makeEntrySection({ text: 'x', ru: '   ' }).ru, undefined);
+});

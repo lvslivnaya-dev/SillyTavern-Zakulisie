@@ -16,13 +16,13 @@ const state = {
   config: { scales: [] },
 };
 
-test('a group key is unordered and holds 2..8 characters', () => {
+test('a group key is unordered and holds two or more characters', () => {
   assert.equal(headcanonKey('c', 'a', 'b'), 'a|b|c');
   assert.equal(headcanonKey(['b', 'c', 'a']), 'a|b|c');
   assert.equal(headcanonKey('a', 'b'), 'a|b', 'pairs work as before');
   assert.equal(headcanonKey(['a', 'a', 'b']), 'a|b', 'duplicates collapse');
   assert.throws(() => headcanonKey(['a']), /хотя бы двух/);
-  assert.throws(() => headcanonKey([...'abcdefghi']), /не больше 8/);
+  assert.equal(headcanonKey([...'abcdefghijkl']), 'a|b|c|d|e|f|g|h|i|j|k|l', 'a big company has no cap');
 });
 
 test('group headcanons are listed with every name and reach whoever of the group is in the scene', () => {

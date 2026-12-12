@@ -1,6 +1,6 @@
 /**
  * «Спросить у энциклопедии»: which records of the worlds that are on in the chat may answer a question, how they are found, and what
- * the model is told. Pure functions; the window and the request live in integration/ask-world.js.
+ * the model is told. Pure functions; the window is pud/ui/siesta-world.js, the request is in index.js.
  *
  * The way of one question in a big world:
  *  1. the model reads the list of records and names the ones to open, and also the words to search for (synonyms of what is asked);
@@ -13,6 +13,7 @@ import { activeEntries, worldIsOn } from './worlds-chat.js';
 import { narratorAllowed } from './worlds-prompt.js';
 import { liveData } from './worlds.js';
 import { stemWord } from './help-search.js';
+import { SIESTA } from './gm-assistant.js';
 
 export const ASK_LIMITS = Object.freeze({
   question: 2000,
@@ -54,10 +55,12 @@ const sectionText = part => `### ${part.title}${part.secret ? ' (тайна)' : 
  * get), the characters and personas that live in those worlds, and — only with `secrets` — the notes of the passport.
  * → { worlds: string[], cards: [{ name, aliases, kind, world, brief, sections: [{ title, text, secret }], text }] }
  */
-export function askSources(data, selection, { library = null, narratorIds = [], secrets = false, typeLabel = type => type } = {}) {
+export function askSources(data, selection, { library = null, narratorIds = [], secrets = false, typeLabel = type => type, onlyWorld = '' } = {}) {
   if (!data) return { worlds: [], cards: [] };
   const live = liveData(data);
-  const worlds = live.worlds.filter(world => worldIsOn(selection, world) && narratorAllowed(world.narrators, narratorIds));
+  const allowed = live.worlds.filter(world => worldIsOn(selection, world) && narratorAllowed(world.narrators, narratorIds));
+  // the chat has a world of its own: cards of the other worlds (the same names, other people) are not mixed in
+  const worlds = onlyWorld && allowed.some(world => world.id === onlyWorld) ? allowed.filter(world => world.id === onlyWorld) : allowed;
   const byId = new Map(worlds.map(world => [world.id, world]));
   const cards = [];
   const add = (name, aliases, kind, world, sections, id = '') => {
@@ -304,7 +307,7 @@ export function packRecords(cards, opened, passages = [], budget = ASK_LIMITS.re
 export function answerPrompt({ worlds, records, question, posts, history, who = '', catalogue = '' }) {
   return [
     { role: 'system', content: [
-      `Тебя зовут Йормуг. Ты — одноглазый крылатый зверёк, умный и внимательный хранитель энциклопедии мира (${worlds.map(name => `«${name}»`).join(', ')}). Отвечаешь по-русски, о себе говоришь в мужском роде.`,
+      `Тебя зовут Сиеста: ${SIESTA.character} Сейчас ты хранительница энциклопедии мира (${worlds.map(name => `«${name}»`).join(', ')}): шутки допустимы, но только после прямого ответа и не вместо него. Отвечаешь по-русски.`,
       'Сначала пойми, что человек хочет узнать на самом деле: прости опечатки и разговорные слова, раскрой «он», «там», «это» по прошлым вопросам и постам; «я» и «мой» — персона спрашивающего.',
       'Факты о мире берёшь ТОЛЬКО из записей в блоке <энциклопедия>. Знания из других книг и игр и выдумка запрещены.',
       'Но думай, а не только ищи дословное совпадение: сопоставляй несколько записей, прикладывай общие правила (о расе, стране, законе, цикле, цене) к частному случаю, считай сроки и расстояния, замечай оговорки и исключения. То, что следует из записей, говори уверенно и коротко поясняй, из чего это следует («по записям выходит…»).',

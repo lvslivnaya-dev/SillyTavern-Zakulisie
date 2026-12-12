@@ -16,7 +16,7 @@ import { namesSoundAlike } from './phonetic.js';
 import { normalizeAlias, uniqueId } from './ids.js';
 
 export const NAMES_VERSION = 1;
-export const NAME_LIMITS = Object.freeze({ folders: 60, folderName: 50, entries: 400, name: 80, aliases: 10, alias: 60, form: 60, prompt: 12, promptCharacters: 1800, others: 60, othersCharacters: 2500 });
+export const NAME_LIMITS = Object.freeze({ folders: 60, folderName: 50, entries: 400, name: 80, aliases: 10, alias: 60, form: 60, prompt: 12, promptCharacters: 6000, others: 60, othersCharacters: 2500 });
 export const NAME_CASES = Object.freeze([['gen', 'род.', 'кого'], ['dat', 'дат.', 'кому'], ['acc', 'вин.', 'кого (видеть)'], ['ins', 'тв.', 'кем'], ['pre', 'пр.', 'о ком']]);
 export const NAMES_TAG = 'NAMES';
 
@@ -377,16 +377,37 @@ function neededOnly(entry, text) {
 }
 
 /**
+ * One person may have several cards, and one of them may say a word declines while another says it does not («Коконой»).
+ * Then the model gets contradicting lines and picks the declined one. «Не склоняется» wins: the word is indeclinable
+ * everywhere, and a phrase whose every word is such goes the same way.
+ */
+export function agreeOnIndeclinable(entries) {
+  const same = new Set();
+  for (const entry of entries) for (const item of entry.words) if (item.same) same.add(wordKey(item.word));
+  if (!same.size) return entries;
+  const fixed = item => ({ ...item, same: true, gen: '', dat: '', acc: '', ins: '', pre: '' });
+  return entries.map(entry => ({
+    ...entry,
+    words: entry.words.map(item => {
+      if (item.same) return item;
+      const parts = splitWords(item.word).map(wordKey);
+      return parts.length && parts.every(part => same.has(part)) ? fixed(item) : item;
+    }),
+  }));
+}
+
+/**
  * The wrapped block, or '' when nobody is on the list. Whoever is on stage (`linkedIds`) goes with every word that has forms, named or not:
  * they may come in by description alone. `needed`: the others (only named in the posts) go with the main name and the nicknames that were said.
  */
 export function buildNamesPrompt(library, state, options = {}) {
-  const entries = selectNames(library, state, options).slice(0, NAME_LIMITS.prompt).map(entry => (options.needed && !(options.linkedIds ?? []).includes(entry.id) ? neededOnly(entry, options.text) : entry));
+  const entries = agreeOnIndeclinable(selectNames(library, state, options).slice(0, NAME_LIMITS.prompt).map(entry => (options.needed && !(options.linkedIds ?? []).includes(entry.id) ? neededOnly(entry, options.text) : entry)));
   const lines = [];
   let size = 0;
   for (const entry of entries) {
     const line = nameLine(entry);
-    if (size + line.length > NAME_LIMITS.promptCharacters) break;
+    // a long line does not shut out the shorter ones after it (it used to: everybody past the fifth person silently fell out of the block)
+    if (size + line.length > NAME_LIMITS.promptCharacters) continue;
     size += line.length;
     lines.push(line);
   }

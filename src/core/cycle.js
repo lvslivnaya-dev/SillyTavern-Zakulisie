@@ -88,6 +88,24 @@ export function signsToday(raw, today) {
   return [...new Set([...autoSigns(cycle, today).filter(id => !cycle.signs.mute.includes(id)), ...cycle.signs.add])];
 }
 
+/** Russian words of what shows today, for the «Состояние» tab: the phase and the signs (nothing hidden). [] when the journal is off. */
+export function cycleSignList(raw, today) {
+  const view = describeCycle(raw, today);
+  if (!view.on || !view.phase) return [];
+  return [view.label, ...view.signs.filter(sign => sign.on).map(sign => sign.ru), ...(view.signText ? [view.signText] : [])];
+}
+
+/** The last day of the bleeding or of the premenstrual days that go on today: { phase, lastDay } or null (other days, a pregnancy, the journal off). */
+export function phaseEnd(raw, today) {
+  const cycle = normalizeCycle(raw);
+  if (!cycle.on || !(today > 0) || pregnancyKnown(cycle, today) || (cycle.pregnancy && today >= cycle.pregnancy.due)) return null;
+  const phase = phaseOf(cycle, cycleDay(cycle, today));
+  if (phase !== 'period' && phase !== 'pms') return null;
+  let last = today;
+  while (last - today < 14 && phaseOf(cycle, cycleDay(cycle, last + 1)) === phase) last += 1;
+  return { phase, lastDay: last };
+}
+
 /** The coming stretches by story days: [{ phase, from, to }] (nothing while a delay or a known pregnancy stops the count). */
 export function cycleAhead(raw, today, count = 6) {
   const cycle = normalizeCycle(raw);

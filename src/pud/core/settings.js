@@ -34,6 +34,9 @@ export function defaultSettings() {
     extensionsSort: 'name',
     // Соединение: подпись плашки профиля (id профиля → текст), только для окна Закулисья
     connectionLabels: {},
+    // Закладки профилей над чатом: значок (id → смайлик) и профили без закладки
+    connectionIcons: {},
+    connectionHidden: [],
     // Соединение: библиотека адресов серверов [{ id, label, url }], общая для всех профилей
     connectionUrls: [],
     // «Внешность по картинке»: чем описывать (профиль подключения или модель чата) и что запомнено у каждой персоны
@@ -53,6 +56,8 @@ export function defaultSettings() {
     windows: {},
     // «Слива выглядывает»: маскот-напоминалка, см. core/peek.js
     peek: defaultPeekSettings(),
+    // Сиеста: таймер помодоро (минуты), его состояние между перезагрузками и блокнот (модели не уходит), см. core/siesta-tools.js
+    siesta: { timer: { work: 25, short: 5, long: 15, every: 4 }, timerState: null, notes: [] },
     // Повторы (core/repeats.js), нити (core/threads.js), тема по настроению (mood-theme.js), график отношений
     repeats: { send: true, lastMessages: 60, minMessages: 3, bans: [], ignored: [] },
     threads: { send: true, max: 5 },

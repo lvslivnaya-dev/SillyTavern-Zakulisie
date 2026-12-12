@@ -352,17 +352,6 @@ export function createEncyclopediaPages(ctx) {
 
   // ---- Header and toolbar ----------------------------------------------------------------
 
-  /** The switch of «Йормуг-помощник»: while it is on, Йормуг lives on the page. */
-  function askButton() {
-    const ask = enc()?.ask;
-    if (!ask) return null;
-    const on = ask.isOn();
-    const node = button('Йормуг-помощник', on ? 'btn small primary ke-ask' : 'btn small ke-ask', () => { ask.set(!on); setStatus(on ? 'Йормуг улетел' : 'Йормуг прилетел: нажмите на него и спросите о мире этого чата'); ctx.render(); },
-      on ? 'Отпустить Йормуга' : 'Позвать Йормуга: зверёк полетит по экрану, нажмите на него и задайте вопрос о мире чата');
-    node.setAttribute('aria-pressed', String(on));
-    return node;
-  }
-
   /** The name of the world under the ornament: a double click turns it into a field, a click aside keeps what was typed. */
   function worldName(world) {
     if (!s.renaming) {
@@ -400,13 +389,12 @@ export function createEncyclopediaPages(ctx) {
     return field;
   }
 
-  /** What stands in the header of the window: the name of the open world, Йормуг and the passport. */
+  /** What stands in the header of the window: the name of the open world and the passport. */
   function headerExtras() {
     const api = enc();
     if (!api || api.status !== 'ready' && !api.data) return {};
     const world = s.worldId && !s.everywhere && !s.tagManager ? api.data?.worlds.find(item => item.id === s.worldId) : null;
-    const ask = askButton();
-    if (!world) return { tools: ask ? [ask] : [] };
+    if (!world) return { tools: [] };
     const narrator = worldNarrator(world);
     const middle = element('div', { className: 'ke-whead' }, [
       worldName(world),
@@ -423,7 +411,7 @@ export function createEncyclopediaPages(ctx) {
     passport.setAttribute('aria-pressed', String(s.showAu));
     const tagLists = button('', 'icon', openTags, 'Теги: списки тегов каждой подкатегории, создать и удалить');
     tagLists.append(icon('hash'));
-    return { middle, tools: [...(ask ? [ask] : []), tagLists, passport] };
+    return { middle, tools: [tagLists, passport] };
   }
   if (ctx.headerExtras) ctx.headerExtras.encyclopedia = headerExtras;
 
@@ -1562,11 +1550,31 @@ export function createEncyclopediaPages(ctx) {
     }, 'Удалить раздел')];
     const keysField = field('Ключевые слова', keys);
     keysField.hidden = section.when !== 'keys';
+    // under each section its own shutter with the Russian text: the author's original, never sent to the model; Siesta reads it only on the button
+    s.ruOpen ??= new Set();
+    s.checks ??= {};
+    const ruText = element('textarea', { value: section.ru ?? '', rows: 5, maxLength: 12000, placeholder: 'Русский оригинал этого раздела. Модели он не уходит: его читает только Сиеста, и только по кнопке ниже. После «🌐» он заполняется сам.', 'aria-label': 'Русский текст раздела' });
+    ruText.addEventListener('change', () => changeSection(entry, section.id, { ru: ruText.value }, { silent: true }));
+    const checking = s.checking === section.id;
+    const check = button(checking ? 'Сиеста сверяет…' : '🌱 Сиеста, проверь перевод', 'btn small', () => attempt(async () => {
+      if (s.checking) return;
+      changeSection(entry, section.id, { ru: ruText.value }, { silent: true });
+      s.checking = section.id; ctx.render();
+      try { s.checks = { ...s.checks, [section.id]: await invoke('onEncyclopediaCheck', { entryId: entry.id, sectionId: section.id }) }; }
+      finally { s.checking = ''; ctx.render(); }
+    }), 'Сиеста сравнит русский текст с английским и назовёт расхождения: пропуски, лишнее, перепутанные имена и числа. Только по этой кнопке: больше русский текст никуда не уходит.');
+    check.disabled = checking;
+    const verdict = s.checks[section.id] ? element('div', { className: 'ke-ru-verdict' }, [element('b', { text: 'Сиеста:' }), element('p', { text: s.checks[section.id] }), button('Убрать', 'btn small', () => { delete s.checks[section.id]; ctx.render(); })]) : null;
+    const ruBox = element('details', { className: 'ke-ru', open: s.ruOpen.has(section.id) }, [
+      element('summary', { text: section.ru?.trim() ? 'Русский текст' : 'Русский текст (пусто)' }), ruText, element('div', { className: 'ke-ru-row' }, [check]), ...(verdict ? [verdict] : []),
+    ]);
+    ruBox.addEventListener('toggle', () => { if (ruBox.open) s.ruOpen.add(section.id); else s.ruOpen.delete(section.id); });
     return element('div', { className: 'ke-secedit' }, [
       element('div', { className: 'ke-secrow' }, [field('Название раздела', title), field('Когда отправлять модели', rule), keysField,
         button(s.translating === section.id ? '…' : '🌐', 'ke-ib2', () => translateEntry(entry.id, section.id), 'Перевести только этот раздел на английский'), ...remove]),
       ...(section.when === 'keys' ? [regexRow] : []),
       text,
+      ruBox,
       ...(section.when === 'secret' ? [renderKnows(entry, section)] : []),
       element('span', { className: 'muted ku-small ke-sectok', text: isEssence ? 'Базовая информация: одна-две строки, что это. Уходит вместе с любым разделом.' : `Весит ${tokensText(Math.ceil(section.text.length / 3))}` }),
     ]);
@@ -2479,6 +2487,12 @@ img.ke-looksample{object-fit:contain}
 .ke-secrow input,.ke-secrow select{width:100%;min-width:0}
 .ke-page .ke-secedit textarea{width:100%;box-sizing:border-box;min-height:260px;max-height:70vh;field-sizing:content}
 .ke-sectok{font-size:12px}
+.ke-ru{border:1px dashed var(--rs-line);border-radius:10px;padding:6px 10px}
+.ke-ru>summary{cursor:pointer;color:var(--k-muted);font-size:13px}
+.ke-ru textarea{margin-top:6px;min-height:90px!important}
+.ke-ru-row{display:flex;gap:6px;margin-top:6px}
+.ke-ru-verdict{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--k-accent-soft)}
+.ke-ru-verdict p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .ke-attform{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:8px;border:1px dashed var(--rs-line);border-radius:10px}
 .ke-attform select,.ke-attform input{flex:1 1 160px;min-width:0}
 .ke-kids{display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -2587,7 +2601,6 @@ button.ke-wname:hover,button.ke-wname:focus-visible{border-color:var(--k-line)}
 .header:has(.ke-whead) .status{position:absolute;right:18px;bottom:0;max-width:30%;font-size:11.5px;text-align:right;margin:0}
 .ke-everywhere select.ke-scope{width:auto;flex:0 1 260px}
 .ke-whead .ke-swrow{font-size:12px}
-.header .btn.ke-ask{white-space:nowrap}
 .header .icon.ke-passbtn.on{background:var(--k-accent-soft);border-color:var(--rs-accent);color:var(--rs-accent)}
 .btn.ke-tool{width:32px;height:32px;min-height:32px;padding:0;display:inline-grid;place-items:center}
 .btn.ke-tool .ku-ico,.btn.ke-tool .ku-ico svg,.btn.ke-tool .ku-ico img{width:17px;height:17px}

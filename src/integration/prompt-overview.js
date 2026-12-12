@@ -230,7 +230,7 @@ function readableScene(text) {
   const items = lines.map(line => {
     const keyed = /^([a-z-]+)\[(.+?)\]:\s*(.*)$/.exec(line);
     if (keyed) {
-      const head = { wears: 'Одет(а)', 'also-has': 'Ещё при себе', holds: 'Держит', body: 'Постоянные изменения тела', carries: 'Несёт' }[keyed[1]] ?? keyed[1];
+      const head = { wears: 'Одет(а)', 'also-has': 'Ещё при себе', holds: 'Держит', body: 'Постоянные изменения тела', carries: 'Несёт', state: 'Состояние', vitals: 'Сытость и силы', 'new-look': 'Новый облик' }[keyed[1]] ?? keyed[1];
       return { head: `${head}: ${keyed[2]}`, text: keyed[3] };
     }
     const plain = /^([a-z-]+):\s*(.*)$/.exec(line);

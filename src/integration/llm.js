@@ -13,7 +13,7 @@ export const AUX_PURPOSES = Object.freeze({
   discovery: 'Поиск персонажей',
   generation: 'Генерация факторов, целей и хедканонов',
   cardgen: 'Написание разделов карточек',
-  ask: 'Йормуг (вопросы к энциклопедии)',
+  ask: 'Сиеста (вопросы к энциклопедии)',
 });
 
 /** The purposes that may have a model of their own, and where its settings lie. */

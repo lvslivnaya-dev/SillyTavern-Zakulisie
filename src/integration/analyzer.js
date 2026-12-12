@@ -198,11 +198,11 @@ export function parseAnalysis(raw) {
   data.participants = Array.isArray(data.participants) ? data.participants.map(String).slice(0, 20) : [];
   data.newCharacters = parseNewCharacters(data.newCharacters);
   data.headcanons = (Array.isArray(data.headcanons) ? data.headcanons : [])
-    .filter(item => Array.isArray(item?.participantIds) && item.participantIds.length >= 2 && item.participantIds.length <= 8 && typeof item.text === 'string' && item.text.trim())
+    .filter(item => Array.isArray(item?.participantIds) && item.participantIds.length >= 2 && typeof item.text === 'string' && item.text.trim())
     .slice(0, 3)
     .map(item => ({
       participantIds: item.participantIds.map(String), text: item.text.trim().slice(0, 400),
-      ...(Array.isArray(item.knownBy) ? { knownBy: [...new Set(item.knownBy.filter(id => typeof id === 'string'))].slice(0, 20) } : {}),
+      ...(Array.isArray(item.knownBy) ? { knownBy: [...new Set(item.knownBy.filter(id => typeof id === 'string'))] } : {}),
     }));
   data.headcanonUpdates = (Array.isArray(data.headcanonUpdates) ? data.headcanonUpdates : [])
     .filter(item => typeof item?.id === 'string' && item.id && typeof (item.text ?? '') === 'string')

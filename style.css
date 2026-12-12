@@ -186,6 +186,7 @@
 /* «Три варианта», «Кто где», «Альбом» and the lines under the last reply */
 :is(#ku-scene-chips, #ku-scene-tech) .ku-dir-fork { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; white-space: normal; height: auto; }
 :is(#ku-scene-chips, #ku-scene-tech) .ku-dir-whereline { font-size: .92em; line-height: 1.35; margin-top: 4px; }
+:is(#ku-scene-chips, #ku-scene-tech) .ku-dir-state { display: inline-flex; align-items: center; gap: 4px; margin: 3px 0 0 6px; padding: 1px 4px 1px 8px; border: 1px solid var(--golden); border-radius: 999px; color: color-mix(in srgb, var(--golden) 60%, var(--SmartThemeBodyColor)); }
 .mes_block .ku-turn { margin-top: 8px; font-size: .85em; }
 .mes_block .ku-turn-speed { opacity: .65; }
 .mes_block .ku-turn-wish summary { cursor: pointer; opacity: .8; }
@@ -537,6 +538,13 @@
 .ku-dir-noteacts .ku-dir-btn { flex: 1 1 0; min-width: 0; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
 .ku-dir-every { width: 52px; flex: 0 0 52px; }
 .ku-dir-fold { width: 100%; text-align: left; font-weight: 600; }
+/* a card of the drawer: its name folds it, the arrows move it */
+.ku-card-bar { display: flex; align-items: center; gap: 4px; }
+.ku-card-bar .ku-card-title { flex: 1 1 auto; min-width: 0; }
+.ku-card-move { flex: 0 0 auto; padding: 2px 8px; }
+.ku-card-move[disabled] { opacity: .35; cursor: default; }
+.ku-card-folded > :not(.ku-card-bar) { display: none; }
+.ku-heights > summary .ku-card-move { margin-left: 4px; }
 .ku-dir-notelist { display: flex; flex-direction: column; gap: 4px; max-height: 190px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 .ku-dir-noterow { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
 .ku-dir-notebody { flex: 1 1 auto; min-width: 0; }
@@ -907,53 +915,6 @@ body {
 :is(#ku-scene-chips, #ku-scene-tech) .ku-pl-card.here { border-width: 2px; border-color: var(--SmartThemeQuoteColor); background: color-mix(in srgb, var(--SmartThemeQuoteColor) 24%, transparent); }
 :is(#ku-scene-chips, #ku-scene-tech) .ku-pl-card.going { border-width: 2px; }
 
-/* «Спросить у энциклопедии»: Йормуг and his window (integration/ask-world.js, integration/ask-creature.js) */
-#ku-eye { position: fixed; left: 0; top: 0; z-index: 31000; width: 120px; height: 128px; margin: 0; padding: 0; border: 0; background: transparent; cursor: grab; touch-action: none; will-change: transform; }
-#ku-eye.held { cursor: grabbing; }
-#ku-eye:focus-visible { outline: 2px dashed var(--SmartThemeQuoteColor); border-radius: 16px; }
-.ku-eye-art { position: absolute; display: block; pointer-events: none; filter: drop-shadow(0 6px 7px var(--SmartThemeShadowColor)); }
-.ku-eye-art canvas { display: block; width: 100%; height: 100%; }
-.ku-eye-art.plain { font-size: 64px; line-height: 189px; text-align: center; }
-.ku-eye-face { width: 56px; height: 56px; max-width: none; margin: 0; border-radius: 50%; object-fit: cover; background: var(--white30a); }
-#ku-eye-panel { position: fixed; z-index: 30999; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 10px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 16px; background: var(--SmartThemeBlurTintColor); backdrop-filter: blur(14px); color: var(--SmartThemeBodyColor); font-family: var(--mainFontFamily); font-size: var(--mainFontSize); box-shadow: 0 12px 40px var(--SmartThemeShadowColor); text-align: left; }
-.ku-eye-head { display: flex; align-items: center; gap: 8px; }
-.ku-eye-head b { flex: 1; }
-#ku-eye-panel .menu_button { width: auto; margin: 0; }
-.ku-eye-log { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; padding: 4px; }
-.ku-eye-msg { max-width: 92%; padding: 7px 11px; border-radius: 14px 14px 14px 4px; background: var(--black30a); overflow-wrap: anywhere; user-select: text; }
-.ku-eye-msg p { margin: 0; white-space: pre-wrap; }
-.ku-eye-msg small { display: block; margin-top: 4px; opacity: .65; }
-.ku-eye-msg.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--white30a); }
-.ku-eye-msg.wait { opacity: .7; font-style: italic; }
-.ku-eye-msg.error { border-left: 3px solid var(--fullred); }
-.ku-eye-hint { margin: auto; padding: 0 12px; text-align: center; opacity: .65; }
-.ku-eye-posts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-#ku-eye-panel .ku-eye-posts input { width: 84px; margin: 0; }
-.ku-eye-posts small { opacity: .65; }
-#ku-eye-panel textarea { margin: 0; resize: none; }
-.ku-eye-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ku-eye-foot label { display: flex; align-items: center; gap: 6px; margin: 0; }
-.ku-eye-head .menu_button { white-space: nowrap; }
-.ku-eye-grip { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; opacity: .55; border-right: 2px solid var(--SmartThemeBodyColor); border-bottom: 2px solid var(--SmartThemeBodyColor); border-bottom-right-radius: 11px; }
-.ku-eye-grip:hover { opacity: 1; }
-#ku-eye-panel .ku-eye-foot { padding-right: 12px; }
-.ku-eye-tabs, .ku-eye-tasks { display: flex; flex-wrap: wrap; gap: 6px; }
-.ku-eye-tasks[hidden] { display: none; }
-.ku-eye-tabs .menu_button { flex: 1; }
-#ku-eye-panel .ku-eye-task { padding: 2px 9px; font-size: .85em; border-radius: 999px; }
-#ku-eye-panel .ku-eye-tab.on, #ku-eye-panel .ku-eye-task.on { border-color: var(--SmartThemeQuoteColor); font-weight: 700; }
-.ku-eye-res { padding: 8px 10px; border-radius: 12px; background: var(--black30a); overflow-wrap: anywhere; user-select: text; }
-.ku-eye-res-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-.ku-eye-res-head small { opacity: .65; }
-.ku-eye-res-head .ku-eye-open { margin-left: auto; padding: 0 8px; min-height: 0; }
-.ku-eye-res p { margin: 4px 0 0; }
-.ku-eye-res-brief { opacity: .85; }
-.ku-eye-res-hit small { opacity: .65; }
-.ku-eye-res-hit mark { background: color-mix(in srgb, var(--SmartThemeQuoteColor) 35%, transparent); color: inherit; padding: 0 2px; border-radius: 3px; }
-.ku-eye-res-more, .ku-eye-res-total { display: block; margin-top: 4px; opacity: .65; }
-.ku-eye-script { display: flex; align-items: center; gap: 6px; font-size: .9em; opacity: .85; }
-.ku-eye-script[hidden], .ku-eye-askai[hidden] { display: none; }
-
 /* the drawer's drop-down calendar */
 :is(#ku-scene-chips, #ku-scene-tech) .ku-pick-row { flex-wrap: wrap; }
 :is(#ku-scene-chips, #ku-scene-tech) .ku-pick .ku-cal-head { flex-wrap: nowrap; gap: 4px; }
@@ -1015,3 +976,7 @@ body {
 :is(#ku-scene-chips, #ku-scene-tech) .ku-dir-frame > .ku-dir-queue { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
 :is(#ku-scene-chips, #ku-scene-tech) .ku-dir-frame > .ku-dir-queue .ku-dir-tag { display: flex; border-radius: 12px; gap: 6px; padding: 4px 6px 4px 10px; }
 :is(#ku-scene-chips, #ku-scene-tech) .ku-dir-waittext { flex: 1 1 auto; min-width: 0; max-height: 5.5em; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* the thoughts of those on stage: each in a frame of its own, so that they do not run together */
+.ku-dir-thoughts .ku-dir-moment { border: 1px solid var(--SmartThemeBorderColor); border-left-width: 3px; border-radius: 8px; padding: 6px 8px; margin-top: 6px; background: color-mix(in srgb, var(--SmartThemeBodyColor) 6%, transparent); }
+.ku-dir-thoughts .ku-dir-moment > b { display: block; margin-bottom: 2px; }
+.ku-dir-wherewhen > summary { cursor: pointer; }

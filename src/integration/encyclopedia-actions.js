@@ -21,7 +21,7 @@ const FAILURES_IN_ROW = 8;
  *
  * A picture file is deleted from the server only when no card of the encyclopedia and no entry of the old library uses it any more.
  */
-export function createEncyclopediaCallbacks({ encyclopedia, library, upload, removeImage, log, translateSections, translateParallel, fillNames, ask, imageForModel, uploadFull, uploadIcon }) {
+export function createEncyclopediaCallbacks({ encyclopedia, library, upload, removeImage, log, translateSections, translateParallel, fillNames, ask, imageForModel, uploadFull, uploadIcon, checkTranslation }) {
   const entryOf = entryId => {
     const entry = encyclopedia.data?.entries.find(item => item.id === entryId);
     if (!entry) throw new Error('Запись не найдена.');
@@ -117,7 +117,8 @@ export function createEncyclopediaCallbacks({ encyclopedia, library, upload, rem
           if (!result) return section;
           if (section.text !== result.from) { fail(section, `«${now.name}» изменилась во время перевода: запустите перевод ещё раз.`); return section; }
           written += 1;
-          return { ...section, text: result.to };
+          // the Russian text stays beside the translation (a shutter under the section); an original kept earlier is not overwritten
+          return { ...section, text: result.to, ru: section.ru?.trim() ? section.ru : result.from };
         });
         if (!written) return;
         const english = !sections.some(section => section.text.trim() && textIsRussian(section.text));
@@ -132,6 +133,15 @@ export function createEncyclopediaCallbacks({ encyclopedia, library, upload, rem
       if (failed.length) log?.('warn', `Перевод: не переведены разделы (${failed.length}): ${failed.slice(0, 20).map(item => `${item.name} → ${item.title}: ${item.reason}`).join('; ')}`);
       if (!translated && failed.length) throw Object.assign(new Error(failed[0].reason), { failed });
       return { translated, cards, ...(failed.length ? { failed } : {}), ...(halted() ? { stopped: true } : {}) };
+    },
+    /** Siesta compares the Russian text of a section with its English one and names what differs. → the text of her answer */
+    onEncyclopediaCheck: async ({ entryId, sectionId }) => {
+      if (!checkTranslation) throw new Error('Проверка перевода здесь не подключена.');
+      const entry = entryOf(entryId);
+      const section = entry.sections.find(item => item.id === sectionId);
+      if (!section?.text.trim()) throw new Error('В разделе нет текста.');
+      if (!section.ru?.trim()) throw new Error('Нет русского текста для сверки: впишите его в шторку «Русский текст» под разделом.');
+      return checkTranslation({ name: entry.name, title: section.kind === 'essence' ? ESSENCE_TITLE : (section.title || 'Раздел'), ru: section.ru, en: section.text });
     },
     /** The case forms of the words of a name, asked of the model. Nothing is saved: the card puts them into its draft. → [{ word, same, gen… }] */
     onEncyclopediaNamesFill: async ({ name, aliases, words }) => {

@@ -2098,10 +2098,12 @@ ${add}` : (d.fields[field.id] || add);
       const joined = new Set(mine.map(item => item.clan.id));
       const free = clans.filter(clan => !joined.has(clan.id));
       const run = (edit, done) => { try { api.apply(edit); setStatus(done); render(); } catch (error) { setStatus(error?.message || String(error), true); } };
+      // a room is told by the house it is in: «Пентхаус › Комната Майки»
+      const placePath = clan => { const names = [clan.name]; for (let up = data.entries.find(item => item.id === clan.parentId), guard = 0; up && up.type === 'room' && guard < 5; up = data.entries.find(item => item.id === up.parentId), guard += 1) names.unshift(up.name); return names.join(' › '); };
       const suffix = clan => (data.worlds.length > 1 ? ` (${worldName(clan.worldId)})` : '');
       const pick = element('select', { 'aria-label': 'Привязать персонажа к роду', className: 'ku-cclan-pick', title: 'Род берётся из «Энциклопедии миров». Привязка сохраняется сразу; роль и ветвь пишутся на карточке рода.' }, [
         element('option', { value: '', text: free.length ? (free.some(item => item.type !== 'clan') ? '＋ Привязать к роду, организации, дому…' : '＋ Привязать к роду…') : clans.length ? 'Уже везде состоит' : 'Родов и организаций в энциклопедии пока нет' }),
-        ...free.map(clan => element('option', { value: clan.id, text: `${clan.type === 'clan' ? '' : `${kindOf(clan)}: `}${clan.name}${suffix(clan)}` })),
+        ...free.map(clan => element('option', { value: clan.id, text: `${clan.type === 'clan' ? '' : `${kindOf(clan)}: `}${placePath(clan)}${suffix(clan)}` })),
       ]);
       pick.disabled = !free.length;
       pick.addEventListener('change', () => { if (pick.value) run(current => addMember(current, pick.value, { cardId: entry.id }), 'Привязан: роль пишется на карточке рода или организации в «Энциклопедии миров»'); });

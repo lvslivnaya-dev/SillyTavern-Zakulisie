@@ -3,7 +3,7 @@ import { applyOperation, createEntity, createOperation, isDead, relationshipId, 
 import { coupledDeltas } from './coupling.js';
 import { materializeKnowledge } from './knowledge-analysis.js';
 import { presentIds } from '../core/knowledge.js';
-import { confirmSlips, materializeClock, materializePlace, materializeHeat, materializeSceneLocation, materializeWeather, materializeWorldRest, questProposals, stageProposals } from './world-analysis.js';
+import { confirmSlips, materializeClock, materializePlace, materializeHeat, materializeSceneLocation, materializeWeather, materializeWorldRest, questProposals, stageProposals, lookProposals, makeoverWitnesses } from './world-analysis.js';
 
 function normalizedName(value) {
   return String(value ?? '').trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
@@ -330,12 +330,13 @@ export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCha
     materializeSceneLocation(api, locationId);
   }
   if (world) materializeWorldRest(world, api, locationId ?? next.knowledge?.scene?.locationId);
+  if (world) makeoverWitnesses(api);
   if (!options.eventsFromChronicle) writeMilestones(result.memories ?? [], { add, resolveId, state: () => next, isDead: id => isDead(next, id), fresh: operations, when });
   if (options.triangleEcho !== false) triangleEcho(api, operations, options);
   const slips = world ? confirmSlips(world, api, beforeWorld) : [];
   // Quests are only proposed: the plaque under the reply asks, nothing is written before.
   // The intimate stage is a proposal of the same kind (the plaque asks); it travels with the quests.
-  const quests = world ? [...questProposals(world, api), ...stageProposals(world, api)] : [];
+  const quests = world ? [...questProposals(world, api), ...stageProposals(world, api), ...lookProposals(world, api)] : [];
   // Where everyone is and what the absent are up to: not journaled, they live in the note of the reply.
   const named = lines => (lines ?? []).map(line => ({ ...line, entityId: resolveId(line.entityId) })).filter(line => line.entityId);
   return { state: next, operations, headcanons, records, leaks, deaths, reveals, secrets, slips, quests, sceneMoves, ledger: resolveLedger(world?.ledger, resolveId), positions: named(world?.positions), offstage: named(world?.offstage), thoughts: named(world?.thoughts).filter(line => line.entityId !== next.ui?.personaId) };

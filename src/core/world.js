@@ -33,6 +33,8 @@
 import { cleanWeather } from './weather.js';
 import { nextHeat } from './heat.js';
 import { nextStage } from './intimacy-stage.js';
+import { MAKEOVER_LIMIT, cleanMakeover } from './makeover.js';
+import { markVital } from './vitals.js';
 import { QUEST_OPERATION_TYPES, applyQuestMutation, forgetQuestEntity, mergeQuestEntity, validateQuests } from './quests.js';
 
 export const WORLD_OPERATION_TYPES = Object.freeze([
@@ -40,7 +42,7 @@ export const WORLD_OPERATION_TYPES = Object.freeze([
   'location.add', 'location.update', 'location.remove',
   'wardrobe.set', 'condition.add', 'condition.update', 'condition.remove',
   'item.add', 'item.update', 'item.remove',
-  'feature.add', 'feature.update', 'feature.remove',
+  'feature.add', 'feature.update', 'feature.remove', 'vitals.set', 'makeover.add', 'makeover.update', 'makeover.remove',
   ...QUEST_OPERATION_TYPES,
 ]);
 
@@ -384,6 +386,48 @@ export function applyWorldMutation(next, operation) {
       entry.conditions = (entry.conditions ?? []).filter(condition => condition.id !== payload.conditionId);
       break;
     }
+    case 'makeover.add': {
+      // a change of look worth noticing, with who already knows (core/makeover.js)
+      const entityId = String(payload.entityId ?? '');
+      if (!next.entities[entityId]) break;
+      const item = payload.item ?? {};
+      const id = String(item.id ?? '');
+      if (!id) throw new TypeError('makeover needs an ID');
+      const made = cleanMakeover(item, entityId, who => Boolean(next.entities[who]));
+      if (!made) throw new TypeError('makeover needs text');
+      const entry = wardrobeOf(world, entityId);
+      entry.makeovers ??= [];
+      if (entry.makeovers.some(old => old.id === id)) break;
+      if (entry.makeovers.length >= MAKEOVER_LIMIT) entry.makeovers.shift();
+      const day = dayNumber(item.sinceDay ?? world.clock.day);
+      entry.makeovers.push({ id, ...made, ...(day ? { sinceDay: day } : {}) });
+      break;
+    }
+    case 'makeover.update': {
+      const entry = world.wardrobe[payload.entityId];
+      const found = entry?.makeovers?.find(item => item.id === payload.makeoverId);
+      if (!found) break;
+      const changes = payload.changes ?? {};
+      if (changes.text != null && String(changes.text).trim()) found.text = String(changes.text).replace(/\s+/g, ' ').trim().slice(0, WORLD_LIMITS.featureText);
+      if (changes.was != null) found.was = String(changes.was).replace(/\s+/g, ' ').trim().slice(0, 300);
+      const ids = [...(Array.isArray(changes.knownBy) ? changes.knownBy : found.knownBy), ...(Array.isArray(changes.addKnown) ? changes.addKnown : [])];
+      found.knownBy = [...new Set([payload.entityId, ...ids].filter(who => who === payload.entityId || next.entities[who]))];
+      break;
+    }
+    case 'makeover.remove': {
+      const entry = world.wardrobe[payload.entityId];
+      if (entry?.makeovers) { entry.makeovers = entry.makeovers.filter(item => item.id !== payload.makeoverId); if (!entry.makeovers.length) delete entry.makeovers; }
+      break;
+    }
+    case 'vitals.set': {
+      // when they last ate and slept (core/vitals.js), taken from the story clock
+      const entityId = String(payload.entityId ?? '');
+      if (!next.entities[entityId]) break;
+      const entry = wardrobeOf(world, entityId);
+      const marked = markVital(entry.vitals, world.clock, payload);
+      if (Object.keys(marked).length) entry.vitals = marked; else delete entry.vitals;
+      break;
+    }
     case 'feature.add': {
       const entityId = String(payload.entityId ?? '');
       if (!next.entities[entityId]) break;
@@ -523,6 +567,7 @@ export function validateWorld(world, entityIds, scene) {
       if (!entityIds.has(id)) errors.push(`wardrobe of unknown character ${id}`);
       if (!entry || typeof entry.outfit !== 'string' || !Array.isArray(entry.conditions)) errors.push(`wardrobe ${id} is malformed`);
       else if (entry.conditions.some(condition => !condition?.id || typeof condition.text !== 'string' || !condition.text)) errors.push(`wardrobe ${id} has a malformed condition`);
+      else if (entry.makeovers != null && (!Array.isArray(entry.makeovers) || entry.makeovers.some(item => !item?.id || typeof item.text !== 'string' || !item.text))) errors.push(`wardrobe ${id} has a malformed makeover`);
       else if (entry.features != null && (!Array.isArray(entry.features) || entry.features.some(feature => !feature?.id || typeof feature.text !== 'string' || !feature.text))) errors.push(`wardrobe ${id} has a malformed feature`);
     }
   }

@@ -296,3 +296,52 @@ test('regex-ключ после отсева по кускам находит т
   assert.equal(keyHits(key, 'богатый род'), false);
   assert.equal(keyHits(key, 'ничего такого'), false);
 });
+
+test('the home of a character on stage goes by itself: its rooms always, the layout when the talk is about the home; a visitor does not bring it', async () => {
+  const { addMember } = await import('../src/core/worlds.js');
+  let data = emptyWorlds();
+  const made = addWorld(data, { name: 'Мир Изаны', kind: 'fandom' });
+  const house = addEntry(made.data, { worldId: made.world.id, type: 'room', name: 'Дом Изаны', essence: 'Дом, где живёт Изана и его люди.' });
+  data = house.data;
+  const kitchen = addEntry(data, { worldId: made.world.id, type: 'room', name: 'Кухня (Дом Изаны)', parentId: house.entry.id, essence: 'Кухня.' });
+  data = kitchen.data;
+  data = updateEntry(data, house.entry.id, { sections: [{ kind: 'essence' }, { title: 'Планировка (из плана)', text: 'Этажи: 1, 2. Кухня у входа.', when: 'scene' }] }).data;
+  data = { ...data, entries: data.entries.map(entry => entry.id === house.entry.id ? { ...entry, plan: { floors: [{ rooms: [{ id: 'r1', name: 'Кухня (Дом Изаны)', entryId: kitchen.entry.id }, { id: 'r2', name: 'Комната Изаны (Дом Изаны)' }] }] } } : entry) };
+  data = addMember(data, house.entry.id, { cardId: 'c-izana', role: 'хозяин дома, живёт тут' });
+  data = addMember(data, house.entry.id, { cardId: 'c-guest', role: 'бывает в гостях' });
+  const stage = (cardId, name, messages) => ({ ...scene(messages, 'Университет'), present: [name], cards: [{ id: cardId, names: [name] }], cardNames: { [cardId]: name } });
+
+  const quiet = planEncyclopedia(data, everyWorld(), stage('c-izana', 'Изана', ['Лекция кончилась, все пошли пить кофе.']));
+  assert.match(quiet.block, /Дом Изаны/, 'the resident is on stage: the house goes without being named');
+  assert.match(quiet.block, /Какие в доме есть помещения\nКухня, Комната Изаны\. These are all the rooms/);
+  assert.doesNotMatch(quiet.block, /Кухня у входа/, 'no talk about a home: the layout waits');
+
+  const talk = planEncyclopedia(data, everyWorld(), stage('c-izana', 'Изана', ['«Тебе не надо искать съёмную квартиру, поживёшь у меня дома».']));
+  assert.match(talk.block, /Кухня у входа/, 'a talk about a home brings the layout');
+
+  const guest = planEncyclopedia(data, everyWorld(), stage('c-guest', 'Гость', ['Лекция кончилась.']));
+  assert.doesNotMatch(guest.block, /Дом Изаны/, 'a visitor is not a resident');
+  const nobody = planEncyclopedia(data, everyWorld(), scene(['Лекция кончилась.']));
+  assert.doesNotMatch(nobody.block, /Дом Изаны/);
+});
+
+test('a character tied to a ROOM: the room says who lives in it (a shared one is one room), and the house around it goes too', async () => {
+  const { addMember } = await import('../src/core/worlds.js');
+  let data = emptyWorlds();
+  const made = addWorld(data, { name: 'Бонтен', kind: 'fandom' });
+  const house = addEntry(made.data, { worldId: made.world.id, type: 'room', name: 'Пентхаус', essence: 'Пентхаус верхушки.' });
+  data = house.data;
+  const room = addEntry(data, { worldId: made.world.id, type: 'room', name: 'Комната братьев', parentId: house.entry.id, essence: 'Одна комната на двоих.' });
+  data = room.data;
+  data = addEntry(data, { worldId: made.world.id, type: 'room', name: 'Кухня', parentId: house.entry.id, essence: 'Кухня.' }).data;
+  data = addMember(data, room.entry.id, { cardId: 'c-ran', role: 'живёт' });
+  data = addMember(data, room.entry.id, { cardId: 'c-rindo', role: 'живёт' });
+  data = addMember(data, room.entry.id, { cardId: 'c-guest', role: 'бывает в гостях' });
+  const stage = { ...scene(['Утро.'], 'Кафе'), present: ['Ран'], cards: [{ id: 'c-ran', names: ['Ран'] }], cardNames: { 'c-ran': 'Ран', 'c-rindo': 'Риндо', 'c-guest': 'Гость' } };
+  const out = planEncyclopedia(data, everyWorld(), stage);
+  assert.match(out.block, /Кто здесь живёт\nРан, Риндо live in this room together: it is ONE shared room/);
+  assert.doesNotMatch(out.block, /Гость live/, 'a visitor is not a resident');
+  assert.match(out.block, /part of «Пентхаус»/);
+  assert.match(out.block, /Пентхаус верхушки/, 'the house around the room goes with it');
+  assert.match(out.block, /Какие в доме есть помещения\nКомната братьев, Кухня\./);
+});

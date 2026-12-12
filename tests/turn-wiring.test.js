@@ -65,7 +65,7 @@ test('positions reach the narrator; the reply shows its time and changes; undo, 
 
     tile('Новый кадр').click();
     await wait();
-    press(bar.querySelector('.ku-dir-inner'), 'Три варианта');
+    bar.querySelector('.ku-dir-inner [aria-label="Три варианта"]').click();
     await wait();
     press(bar.querySelector('.ku-dir-inner'), 'Звонок');
     await wait();

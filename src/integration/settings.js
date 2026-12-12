@@ -18,6 +18,7 @@ export const CALENDAR_PROMPT_KEY = 'kulisy-calendar';
 export const DIRECTION_PROMPT_KEY = 'kulisy-direction';
 /** Spelling and case forms of names (the name library), next to the scene block. */
 export const NAMES_PROMPT_KEY = 'kulisy-names';
+export const BIRTHDAYS_PROMPT_KEY = 'kulisy-birthdays';
 /** Open quests (core/quests.js): threads of the story that are in play. */
 export const QUESTS_PROMPT_KEY = 'kulisy-quests';
 /** What the author agreed with the assistant (core/gm-assistant.js). */
@@ -63,6 +64,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sendHeadcanons: true,
   // Records between characters (core/bond-records.js): sent to the narrator. They are moved into the library only by the button.
   sendBonds: true,
+  sendBirthdays: true,
   autoHeadcanons: true,
   headcanonLimit: 8,
   maxPromptCharacters: 4000,

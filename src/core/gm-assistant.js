@@ -10,7 +10,7 @@
  * Pure: no DOM, no SillyTavern.
  */
 export const GM_VERSION = 1;
-export const GM_LIMITS = Object.freeze({ messages: 200, messageText: 4000, conclusions: 40, conclusionText: 900, promptCharacters: 3200, name: 40, prompt: 6000, contextMessages: 14, contextCharacters: 6000, historyForModel: 24 });
+export const GM_LIMITS = Object.freeze({ messages: 200, messageText: 4000, conclusions: 40, conclusionText: 900, promptCharacters: 3200, name: 40, prompt: 6000, contextMessages: 14, contextCharacters: 6000, historyForModel: 24, worldNotes: 16000 });
 export const GM_TAG = 'GM NOTES';
 /** The line after which the assistant writes the conclusion it proposes. */
 export const PROPOSAL_MARK = '===ВЫВОД===';
@@ -196,7 +196,7 @@ const USER_GENDER = {
   m: 'Автор — мужчина: обращайся к нему в мужском роде.',
   n: 'Пол автора неизвестен: не используй род в обращениях к нему, строй фразы нейтрально.',
 };
-export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = null, userGender = 'f', authorCard = '', gm, chat = [], consoleReport = '' }) {
+export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = null, userGender = 'f', authorCard = '', gm, chat = [], consoleReport = '', worldNotes = '' }) {
   const state = normalizeGm(gm);
   const posts = [];
   let used = 0;
@@ -216,6 +216,8 @@ export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = nul
     assistant?.addresses?.length ? `Как ты обращаешься к автору (чередуй, не вставляй в каждую фразу): ${assistant.addresses.join(', ')}.` : '',
     posts.length ? `Последние сообщения игры (только для твоего понимания, где вы находитесь):\n${posts.join('\n')}` : 'Игровой чат пока пуст.',
     notes ? `Уже согласованные и действующие указания рассказчику:\n${notes}` : '',
+    // the encyclopedia of the chat's world, picked by what is talked about now: she knows the world she helps with
+    worldNotes ? `Ты знаешь мир этого чата. Вот записи его энциклопедии по теме разговора (опирайся на них, подбирая формулировки и отвечая; не пересказывай целиком и не выдумывай того, чего в них нет):\n${text(worldNotes, GM_LIMITS.worldNotes)}` : '',
     consoleReport ? `Автор говорит о поломке, поэтому тебе показан журнал ошибок браузера (то, что показала бы консоль F12). Объясни простыми словами, что случилось и что можно сделать, опираясь только на этот журнал. Ничего не выдумывай: если причины в журнале не видно, так и скажи и предложи, что проверить. Ключи и секреты в журнале скрыты, не проси их присылать.\n${consoleReport}` : '',
   ].filter(Boolean).join('\n\n');
   const talk = state.messages.slice(-GM_LIMITS.historyForModel).map(item => ({ role: item.role, content: item.text }));

@@ -54,6 +54,7 @@ import { fixedByEntity, missingFixed,
   systemClimate,
   shortDate,
   buildCalendarPrompt,
+  buildBirthdaysPrompt,
   dateOfDay,
   fromTemplate,
   normalizeCalendar,
@@ -102,6 +103,7 @@ import { fixedByEntity, missingFixed,
   presentIds,
   howKnows,
   isDead,
+  activeConditions,
   dossier,
   pairKey,
   uniqueId,
@@ -133,11 +135,11 @@ import { folderName } from './src/pud/core/extensions.js';
 import { createConsoleLog, formatConsoleReport, looksLikeProblem } from './src/core/console-log.js';
 import { startConsoleWatch } from './src/integration/console-watch.js';
 import { buildCleanerBackup, cleanerFilename, formatBytes, parseCleanerBackup, removeSettings, restoreSettings, scanSettings } from './src/core/settings-cleaner.js';
-import { clearRelationshipPrompt, updateGmPrompt, updateCalendarPrompt, updateCardsPrompt, updateEncyclopediaPrompt, updateDirectionPrompt, updateChroniclePrompt, updateKnowledgePrompt, updateNamesPrompt, updatePersonaPrompt, updateBondsPrompt, updateQuestsPrompt, updateRelationshipPrompt, updateScenePrompt, updateSongsPrompt, updatePhonePrompt } from './src/integration/prompt.js';
+import { clearRelationshipPrompt, updateGmPrompt, updateCalendarPrompt, updateCardsPrompt, updateEncyclopediaPrompt, updateDirectionPrompt, updateChroniclePrompt, updateKnowledgePrompt, updateNamesPrompt, updateBirthdaysPrompt, updatePersonaPrompt, updateBondsPrompt, updateQuestsPrompt, updateRelationshipPrompt, updateScenePrompt, updateSongsPrompt, updatePhonePrompt } from './src/integration/prompt.js';
 import { mountPhone } from './src/integration/phone.js';
-import { mountAskWorld } from './src/integration/ask-world.js';
-import { askSources, askWorld, postsRange, searchWorld } from './src/core/ask-world.js';
-import { askHelper } from './src/core/ask-helper.js';
+import { askSources, askWorld, namedCards, packRecords, postsRange, rankCards, searchWorld } from './src/core/ask-world.js';
+import { askHelper, HELP_TASKS } from './src/core/ask-helper.js';
+import { plainAnswer, prompterMessages, PROMPTER_KINDS, translationCheckMessages } from './src/pud/core/siesta-tools.js';
 import { embeddingSimilarity } from './src/integration/ask-search.js';
 import { GROUP_LABELS as ENTRY_GROUP_LABELS, TYPE_LABELS as ENTRY_TYPE_LABELS } from './src/ui/pages/encyclopedia.js';
 import { TYPE_GUIDE } from './src/ui/pages/encyclopedia-guide.js';
@@ -181,7 +183,7 @@ import { WHERE_MARKER, hideSummarized, summarizedMarks } from './src/integration
 import { sceneEventOperations, sceneTransaction } from './src/integration/scene-events.js';
 import { createChronicleRunner, nextSceneText } from './src/integration/chronicle-actions.js';
 import { getSettings, GM_METADATA_KEY, KULISY_BUILD, SCENE_PROMPT_KEY } from './src/integration/settings.js';
-import { DEFAULT_GM_NAME, DEFAULT_GM_PROMPT, GM_LIMITS, acceptProposal, addMessage, dropLastReply, buildGmPrompt, buildGmRequest, clearTalk, continueTalk, editConclusion, normalizeGm, normalizeGmSettings, parseAddresses, rejectProposal, removeConclusion, resolveAssistant, setProposal, splitReply, toggleConclusion } from './src/core/gm-assistant.js';
+import { SIESTA, DEFAULT_GM_NAME, DEFAULT_GM_PROMPT, GM_LIMITS, acceptProposal, addMessage, dropLastReply, buildGmPrompt, buildGmRequest, clearTalk, continueTalk, editConclusion, normalizeGm, normalizeGmSettings, parseAddresses, rejectProposal, removeConclusion, resolveAssistant, setProposal, splitReply, toggleConclusion } from './src/core/gm-assistant.js';
 import { createHistoryBatches, rebuildWithoutAutomaticHistory, historyFingerprint, sampleHistory } from './src/integration/history.js';
 import { applyAnalysisResult, describeProposedChanges, tempoDelta } from './src/integration/analysis-operations.js';
 import { aliasOperations } from './src/integration/name-sources.js';
@@ -212,6 +214,9 @@ import { scanAcquaintances } from './src/integration/acquaintance-scan.js';
 import { guessGenders } from './src/integration/genders.js';
 import { cleanHeight, heightOf, heightText } from './src/core/heights.js';
 import { applyCycle, cycleAhead, cycleDay, cyclePrompt, describeCycle, normalizeCycle, phaseOf, withoutHidden, PHASES as CYCLE_PHASE_NAMES } from './src/core/cycle.js';
+import { cycleSignList } from './src/core/cycle.js';
+import { conditionUntil, cyclePhaseUntil } from './src/core/state-view.js';
+import { freshMakeovers } from './src/core/makeover.js';
 import { readLayout, readTown, readWish } from './src/integration/plan-generation.js';
 import { checkRooms, proposeRooms, writeRooms } from './src/integration/plan-writing.js';
 import { KEY_TARGETS_MAX, collectChatTexts, openKeyWordsDialog, proposeKeyWords, rankWords } from './src/integration/key-words.js';
@@ -367,7 +372,7 @@ async function initKulisy() {
       const aux = settings.aux ?? {};
       const own = ownModelFor(settings, purpose);
       if (own) {
-        const label = purpose === 'ask' ? 'своя модель Йормуга' : 'модель для перевода';
+        const label = purpose === 'ask' ? 'своя модель Сиесты' : 'модель для перевода';
         if (own.mode === 'profile') return `${label}, профиль «${listAuxProfiles(SillyTavern.getContext()).find(profile => profile.id === own.profileId)?.name || 'не выбран'}»`;
         return `${label} «${own.model || 'не указана'}»`;
       }
@@ -448,6 +453,8 @@ async function initKulisy() {
       headcanonInfo: { ...headcanonInfo },
       pairs: Object.values(state.relationships).filter(relation => relation.from !== persona),
       personaId: persona,
+      // the signs of the women's journal for the persona: shown in her «Состояние» tab (nothing hidden in it)
+      cycleSigns: (() => { try { return settings.enabled && cyclePersona(state) ? cycleSignList(state.ui?.cycle, state.world?.clock?.day ?? 0) : []; } catch { return []; } })(),
       tavernPersonas: tavernList,
       chatPersonaName: chatPersona,
       personaBoundName: boundPersonaName,
@@ -758,7 +765,6 @@ async function initKulisy() {
   let phoneTokens = 0;
   let phoneCut = 0; // messages of the phone window that did not fit
   let phoneWindow = null; // src/integration/phone.js
-  let askWindow = null; // src/integration/ask-world.js
   let gmBusy = false; // the assistant is answering
   // Songs of the library that are in the scene (core/song-library.js): the last decision, for the drawer and the page.
   let songsTokens = 0;
@@ -1006,7 +1012,7 @@ async function initKulisy() {
   // (generate interceptor) and when the chat or the headcanons change.
   let sceneHeadcanons = [];
   // The blocks as they were last handed to SillyTavern, for «Что получает модель».
-  const promptParts = { chronicle: '', scene: '', calendar: '', knowledge: '', cards: '', encyclopedia: '', persona: '', bonds: '', names: '', quests: '', gm: '', phone: '', songs: '', relationships: '', direction: '' };
+  const promptParts = { chronicle: '', scene: '', calendar: '', knowledge: '', cards: '', encyclopedia: '', persona: '', bonds: '', names: '', birthdays: '', quests: '', gm: '', phone: '', songs: '', relationships: '', direction: '' };
   let directionTokens = 0;
   /** Whoever a stage cue is bringing in counts as on stage for this reply. */
   function calledIds() {
@@ -1373,6 +1379,43 @@ async function initKulisy() {
     };
   }
 
+  /**
+   * «Кто где» corrected by hand: the line is changed in the reply that holds it (the newest one for the positions, the newest
+   * one that has a line about this person for those off stage); an empty text removes it. The narrator gets the new one at once.
+   */
+  async function editWhereabouts({ kind, entityId, text }) {
+    if (!['positions', 'offstage'].includes(kind) || !state.entities?.[entityId]) return;
+    const ctx = SillyTavern.getContext();
+    const chat = ctx.chat ?? [];
+    const clean = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    let marker = null;
+    for (let index = Math.min(notesBefore(chat) ?? Infinity, chat.length) - 1; index >= 0 && !marker; index -= 1) {
+      const message = chat[index];
+      if (!message || message.is_user || message.is_system) continue;
+      const found = message.extra?.[MESSAGE_EXTRA_KEY];
+      if (kind === 'positions' || found?.offstage?.some(line => line.entityId === entityId)) marker = found ?? null;
+      if (kind === 'positions') break;
+    }
+    if (!marker && kind === 'positions' && clean) {
+      // No reply has a note yet: the line goes to the newest reply of the narrator.
+      for (let index = Math.min(notesBefore(chat), chat.length) - 1; index >= 0 && !marker; index -= 1) {
+        const message = chat[index];
+        if (!message || message.is_user || message.is_system) continue;
+        message.extra = message.extra ?? {};
+        message.extra[MESSAGE_EXTRA_KEY] = message.extra[MESSAGE_EXTRA_KEY] ?? {};
+        marker = message.extra[MESSAGE_EXTRA_KEY];
+      }
+    }
+    if (!marker) throw new Error('Не нашёл ответ, в котором записана эта строка.');
+    const old = Array.isArray(marker[kind]) ? marker[kind] : [];
+    const at = old.findIndex(line => line.entityId === entityId);
+    const lines = clean ? (at >= 0 ? old.map((line, index) => (index === at ? { ...line, text: clean } : line)) : [...old, { entityId, text: clean }]) : old.filter(line => line.entityId !== entityId);
+    if (lines.length) marker[kind] = lines; else delete marker[kind];
+    await ctx.saveChat();
+    refreshPrompt();
+    refreshChatOverlay?.();
+  }
+
   /** A reply being written anew is told the story as it stood before it: nothing of the rejected variant goes along. */
   function refreshForRequest() {
     syncPersonaSecrets();
@@ -1500,6 +1543,24 @@ async function initKulisy() {
 ${replyText}` });
       }
     } catch (error) { console.error('[Kulisy] Names prompt failed.', error); }
+    // Birth dates of the people of the chat: a standing fact, so that nobody is given a date the model made up.
+    let birthdaysBlock = '';
+    try {
+      if (settings.enabled && settings.sendBirthdays !== false) {
+        const system = calendarOf(state).system?.id ?? '';
+        const library = locationLibrary.get().characters ?? [];
+        const here = new Set(presentIds(state));
+        const people = [];
+        for (const [entityId, cardId] of cardOfEntity()) {
+          const card = library.find(item => item.id === cardId);
+          if (!card?.birthday || (card.birthCalendar ?? '') !== system) continue;
+          people.push({ name: state.entities?.[entityId]?.name ?? card.name, birthday: card.birthday, onStage: here.has(entityId) || entityId === state.ui?.personaId });
+        }
+        birthdaysBlock = buildBirthdaysPrompt(people, { calendar: calendarOf(state), year: system ? '0001' : '1600' });
+      }
+    } catch (error) { console.error('[Kulisy] Birthdays prompt failed.', error); }
+    promptParts.birthdays = birthdaysBlock;
+    updateBirthdaysPrompt(ctx, birthdaysBlock);
     namesTokens = namesBlock ? countTokens(namesBlock) : 0;
     promptParts.names = namesBlock;
     updateNamesPrompt(ctx, namesBlock);
@@ -1535,7 +1596,6 @@ ${replyText}` });
     promptParts.phone = phoneBlock;
     updatePhonePrompt(ctx, phoneBlock);
     phoneWindow?.refresh();
-    askWindow?.refresh();
     // Songs of the library that play, are sung or were quoted in the last posts.
     let songsBlock = '';
     songsReport = null;
@@ -1684,6 +1744,13 @@ ${replyText}` });
     return true;
   }
 
+  /** Who answers Siesta now, in words, and whether it is a model of her own (independent of the story's model). */
+  function assistantModelNote(gmSettings, profiles) {
+    if (gmSettings.profileId === 'main') return { own: false, text: 'основная модель чата' };
+    if (gmSettings.profileId) return { own: true, text: `профиль «${profiles.find(item => item.id === gmSettings.profileId)?.name || 'не найден'}»` };
+    const text = whoDoesPurpose('ask');
+    return { own: !text.startsWith('основная'), text };
+  }
   /** What the messenger and the settings of the assistants show: the talk, who answers, the choices. */
   function assistantView() {
     const gmSettings = normalizeGmSettings(settings.gm);
@@ -1695,7 +1762,7 @@ ${replyText}` });
     }
     const profiles = assistantProfiles.list;
     return {
-      ...readGm(), busy: gmBusy, name: who.name, assistant: who, settings: gmSettings, profiles, defaultPrompt: DEFAULT_GM_PROMPT,
+      ...readGm(), busy: gmBusy, name: who.name, assistant: who, settings: gmSettings, profiles, defaultPrompt: DEFAULT_GM_PROMPT, model: assistantModelNote(gmSettings, profiles),
     };
   }
   const assistantListeners = new Set();
@@ -1719,7 +1786,8 @@ ${replyText}` });
     // The brevity is asked for in the prompt; only a connection profile (its own request) gets a token limit.
     if (gmSettings.profileId === 'main') return ctx.generateRaw({ prompt: request, trimNames: false });
     if (gmSettings.profileId) return auxGenerate(ctx, { mode: 'profile', profileId: gmSettings.profileId, maxTokens }, request);
-    const run = () => routedContext(ctx, settings, 'generation').generateRaw({ prompt: request, trimNames: false });
+    // her own model first (Закулисье → Система → «Сиеста: своя модель»); without one — like the other requests of Zakulisie
+    const run = () => routedContext(ctx, settings, 'ask').generateRaw({ prompt: request, trimNames: false });
     return quiet ? run() : withBusy('ассистент отвечает…', run);
   }
   // What the console (F12) would show, for the assistant: errors, failed requests, stops of a generation. Secrets are cut out before they get here.
@@ -1734,6 +1802,24 @@ ${replyText}` });
       .map(card => ({ avatar: card.avatar, image: card.image ? imageUrl(card.image) : '' })),
   });
   const stopPictureFit = attachPictureRoot(document);
+  /** The records of the chat's world that fit what is being talked about: Siesta (the prompter) knows the world she helps with. '' without a world. */
+  async function worldNotesFor(question, postsText) {
+    try {
+      const ctx = SillyTavern.getContext();
+      if (!ctx.getCurrentChatId?.()) return '';
+      await encyclopedia.load();
+      if (encyclopedia.status !== 'ready') return '';
+      const sources = askSources(encyclopedia.data, encyclopedia.selection(), { library: locationLibrary.get(), onlyWorld: encyclopedia.chatWorld(), narratorIds: currentNarratorIds(), secrets: Boolean(settings.askWorld?.secrets), typeLabel: type => ENTRY_TYPE_LABELS[type] });
+      if (!sources.worlds.length || !sources.cards.length) return '';
+      const opened = [...new Set([...namedCards(sources.cards, question), ...rankCards(sources.cards, question, postsText)])].slice(0, 8);
+      // every opened card gets its own share of the room: one whole card of a hero is about 9000 symbols, and a card that did not fit was dropped (one brother told, the other guessed)
+      const packed = packRecords(sources.cards, opened, [], GM_LIMITS.worldNotes, Math.max(2000, Math.floor(GM_LIMITS.worldNotes / Math.max(1, opened.length)) - 300)); // minus the heading of each
+      return packed.text ? `Миры в чате: ${sources.worlds.map(name => `«${name}»`).join(', ')}.\n\n${packed.text}` : '';
+    } catch (error) {
+      logEvent('warn', 'Сиеста: записи мира для разговора не собрались', error);
+      return '';
+    }
+  }
   /** The assistant answers the last message of the author (a new one or a retry). */
   async function answerGm() {
     gmBusy = true;
@@ -1746,7 +1832,8 @@ ${replyText}` });
       const talk = readGm();
       const lastAsk = [...talk.messages].reverse().find(item => item.role === 'user')?.text ?? '';
       const consoleReport = gmSettings.seeConsole && looksLikeProblem(lastAsk) ? formatConsoleReport(consoleLog.list()) : '';
-      const request = buildGmRequest({ prompt: gmSettings.prompt, assistant: resolveAssistant(gmSettings), userGender: gmSettings.userGender, authorCard: gmSettings.authorCard, gm: talk, chat, consoleReport });
+      const worldNotes = await worldNotesFor(lastAsk, chat.map(post => post.text).join('\n').slice(-3000));
+      const request = buildGmRequest({ prompt: gmSettings.prompt, assistant: resolveAssistant(gmSettings), userGender: gmSettings.userGender, authorCard: gmSettings.authorCard, gm: talk, chat, consoleReport, worldNotes });
       const raw = await generateForAssistant(ctx, gmSettings, request);
       const reply = splitReply(raw);
       let gm = addMessage(readGm(), 'assistant', reply.text || (reply.proposal ? 'Вот что получилось.' : '…'));
@@ -1756,6 +1843,21 @@ ${replyText}` });
       gmBusy = false;
       notify();
     }
+  }
+  /**
+   * The prompter: Siesta explains what the last posts talk about and suggests how to answer. Goes to HER model only: nothing is written
+   * to the game chat, nothing to the narrator's injections, nothing is saved. { kind | text, history } → { text }.
+   */
+  async function prompterReply({ kind = '', text = '', history = [] } = {}) {
+    const ctx = SillyTavern.getContext();
+    const chat = (ctx.chat ?? []).filter(item => item && !item.is_system && String(item.mes ?? '').trim())
+      .slice(-GM_LIMITS.contextMessages).map(item => ({ name: item.name, text: item.mes, isUser: Boolean(item.is_user) }));
+    const gmSettings = normalizeGmSettings(settings.gm);
+    const request = String(text).trim() || PROMPTER_KINDS[kind]?.ask || PROMPTER_KINDS.explain.ask;
+    const worldNotes = await worldNotesFor(request, chat.map(post => post.text).join('\n').slice(-3000));
+    const messages = prompterMessages({ character: resolveAssistant(gmSettings).character, userName: ctx.name1 ?? '', chat, worldNotes, history, request });
+    const raw = await withBusy('Сиеста подсказывает…', () => generateForAssistant(ctx, gmSettings, messages, { quiet: true, maxTokens: 1500 }));
+    return { text: plainAnswer(String(raw ?? '').trim()) || '…' };
   }
   /** The talk with the assistant lives in the metadata of this chat, away from the game chat. */
   function readGm() {
@@ -3632,6 +3734,12 @@ ${replyText}` });
         } else if (hint.kind === 'step') {
           if (!quest || quest.status !== 'active' || quest.steps.find(step => step.id === hint.stepId)?.done !== false) continue;
           hints.push({ messageIndex, id: hint.id, title: `Шаг квеста «${quest.name}» сделан?`, detail: `«${hint.stepText}»`, confirm: 'Отметить шаг', confirmTitle: 'Отметить шаг выполненным' });
+        } else if (hint.kind === 'makeover') {
+          // A noticeable change of look: asked, never written by itself; gone once the same words are listed.
+          const owner = state.entities[hint.entityId];
+          if (!owner || (state.world?.wardrobe?.[hint.entityId]?.makeovers ?? []).some(item => item.text.toLocaleLowerCase('ru-RU') === String(hint.text).toLocaleLowerCase('ru-RU'))) continue;
+          const knowers = (hint.knownBy ?? []).filter(id => id !== hint.entityId && state.entities[id]).map(id => state.entities[id].name);
+          hints.push({ messageIndex, id: hint.id, icon: 'fa-wand-magic-sparkles', title: `${owner.name} теперь выглядит иначе?`, detail: [hint.text, hint.was ? `Обычно: ${hint.was}.` : '', knowers.length ? `Знают: ${knowers.join(', ')}.` : 'Пока никто не знает.', 'Те, кто не знает, отреагируют как на новость; знающие — как знающие.'].filter(Boolean).join(' '), confirm: 'Запомнить перемену', confirmTitle: 'Записать во вкладку «Состояние»: модель заставит незнающих заметить, знающих — отреагировать по-своему' });
         } else if (hint.kind === 'stage') {
           // The intimate stage is proposed on the same plaque; it counts only while it still fits the scene.
           const current = state.world?.intimacy;
@@ -4372,6 +4480,9 @@ ${replyText}` });
       const operations = [];
       if (hint.kind === 'new') {
         operations.push(createOperation('quest.add', { item: { id: questId(), name: hint.name, text: hint.text, steps: hint.steps ?? [] } }, meta(`Новый квест: ${hint.name}`)));
+      } else if (hint.kind === 'makeover') {
+        if (!state.entities[hint.entityId]) throw new Error('Этого героя уже нет.');
+        operations.push(createOperation('makeover.add', { entityId: hint.entityId, item: { id: uniqueId('makeover'), text: hint.text, was: hint.was ?? '', knownBy: hint.knownBy ?? [] } }, meta(`Перемена облика: ${hint.text}`)));
       } else if (hint.kind === 'stage') {
         operations.push(createOperation('intimacy.set', { stage: hint.to, why: hint.why ?? '' }, meta(`Стадия близости: ${stageOf(hint.to)?.label ?? hint.to}`)));
       } else if (hint.kind === 'step') {
@@ -4594,15 +4705,6 @@ ${replyText}` });
       return { messages, place, narratorIds, present };
     },
     narrators: () => (SillyTavern.getContext().characters ?? []).filter(item => item?.avatar).map(item => ({ id: item.avatar, name: item.name })),
-    // «Спросить у энциклопедии»: the switch stands in the encyclopedia
-    ask: {
-      isOn: () => Boolean(settings.askWorld?.on),
-      set(on) {
-        settings.askWorld = { ...settings.askWorld, on: Boolean(on) };
-        context.saveSettingsDebounced();
-        askWindow?.refresh();
-      },
-    },
   });
   // A change of the encyclopedia re-plans the block once, after the current step.
   let promptLater = false;
@@ -4627,6 +4729,14 @@ ${replyText}` });
     fillNames: async entries => {
       if (isGenerationActive()) await waitForGenerationEnd();
       return fillNameForms(routedContext(SillyTavern.getContext(), settings, 'generation'), entries);
+    },
+    /** Siesta checks the translation of a section: the Russian original against the English text (the model sees both only now, on request). */
+    checkTranslation: async ({ name, title, ru, en }) => {
+      const request = translationCheckMessages({ name, title, ru, en, character: SIESTA.character });
+      const raw = await withBusy('Сиеста проверяет перевод…', () => routedContext(SillyTavern.getContext(), settings, 'ask').generateRaw({ prompt: request, trimNames: false }));
+      const answer = plainAnswer(raw).trim();
+      if (!answer) throw new Error('Модель прислала пустой ответ.');
+      return answer;
     },
   });
   // The file of a whole world, and the inbox an AI writes into (tools/zk.mjs): the windows reach both through the encyclopedia.
@@ -5705,7 +5815,7 @@ ${replyText}` });
       if (candidate.mode !== 'profile' && candidate.mode !== 'custom') throw new Error('Своя модель не выбрана: проверять здесь нечего.');
       const started = Date.now();
       const reply = await auxGenerate(SillyTavern.getContext(), { ...settings.aux, ...candidate }, [{ role: 'user', content: 'Reply with the single word OK.' }]);
-      logEvent('info', `Проверка модели Йормуга: ответ за ${Date.now() - started} мс`);
+      logEvent('info', `Проверка модели Сиесты: ответ за ${Date.now() - started} мс`);
       return `Ответ получен за ${((Date.now() - started) / 1000).toFixed(1)} с: «${String(reply).trim().slice(0, 60)}»`;
     },
     onTestAux: async ({ aux }) => {
@@ -6421,7 +6531,6 @@ ${replyText}` });
     state = storage.load();
     resetDice();
     phoneWindow?.reset();
-    askWindow?.refresh();
     clearTimeout(phoneReadTimer);
     autoBindPersona(state).catch(error => console.error('[Kulisy] Persona auto-bind failed.', error)).then(() => syncPersonaFromTavern()).then(() => encyclopedia.load()).then(adoptTavernPersonas).then(enterWorldSafely).then(startNewStory);
     // the chronicle against the chat as it is: edits and deletions made while the chat was closed (or Закулисье was off) count too
@@ -6812,31 +6921,13 @@ ${replyText}` });
     log: (text, error) => logEvent('warn', text, error),
     warn: text => globalThis.toastr?.warning?.(text, 'Закулисье'),
   });
-  askWindow = mountAskWorld({
-    isOn: () => settings.enabled && Boolean(settings.askWorld?.on),
+  /** Сиеста отвечает о мире чата (раньше этим занимался Йормуг): вкладка «Мир» её окна, src/pud/ui/siesta-world.js. */
+  const siestaWorld = {
+    tasks: HELP_TASKS.map(({ id, label, placeholder, free }) => ({ id, label, placeholder, free: Boolean(free) })),
     secrets: () => Boolean(settings.askWorld?.secrets),
     setSecrets(on) {
       settings.askWorld = { ...settings.askWorld, secrets: on };
       context.saveSettingsDebounced();
-    },
-    perched: () => Boolean(settings.askWorld?.perched),
-    setPerched(on) {
-      settings.askWorld = { ...settings.askWorld, perched: on };
-      context.saveSettingsDebounced();
-    },
-    size: () => settings.askWorld?.size ?? null,
-    setSize(size) {
-      settings.askWorld = { ...settings.askWorld, size };
-      context.saveSettingsDebounced();
-    },
-    home: () => settings.askWorld?.home ?? null,
-    setHome(home) {
-      settings.askWorld = { ...settings.askWorld, home };
-      context.saveSettingsDebounced();
-    },
-    chatBox() {
-      const box = document.getElementById('sheld')?.getBoundingClientRect();
-      return box?.width ? { left: box.left, right: box.right, top: box.top } : null;
     },
     chatId: () => SillyTavern.getContext().getCurrentChatId?.() ?? '',
     lastPost: () => (SillyTavern.getContext().chat?.length ?? 0) - 1,
@@ -6851,7 +6942,7 @@ ${replyText}` });
       await encyclopedia.load();
       if (encyclopedia.status !== 'ready') throw new Error('Энциклопедия не открылась: загляни в неё.');
       if (!SillyTavern.getContext().getCurrentChatId?.()) throw new Error('Сначала открой чат: ищу в мире, включённом в нём.');
-      const sources = askSources(encyclopedia.data, encyclopedia.selection(), { library: locationLibrary.get(), narratorIds: currentNarratorIds(), secrets, typeLabel: type => ENTRY_TYPE_LABELS[type] });
+      const sources = askSources(encyclopedia.data, encyclopedia.selection(), { library: locationLibrary.get(), onlyWorld: encyclopedia.chatWorld(), narratorIds: currentNarratorIds(), secrets, typeLabel: type => ENTRY_TYPE_LABELS[type] });
       if (!sources.worlds.length) throw new Error('В этом чате не включён ни один мир: включи его в энциклопедии.');
       return searchWorld(sources, query);
     },
@@ -6862,7 +6953,7 @@ ${replyText}` });
       if (!ctx.getCurrentChatId?.()) throw new Error('Сначала открой чат: отвечаю о мире, включённом в нём.');
       const posts = postsRange(ctx.chat, from, to);
       const sources = askSources(encyclopedia.data, encyclopedia.selection(), {
-        library: locationLibrary.get(), narratorIds: currentNarratorIds(), secrets, typeLabel: type => ENTRY_TYPE_LABELS[type],
+        library: locationLibrary.get(), onlyWorld: encyclopedia.chatWorld(), narratorIds: currentNarratorIds(), secrets, typeLabel: type => ENTRY_TYPE_LABELS[type],
       });
       const sense = normalizeAskSense(settings.askWorld);
       const embeddings = sense.sense === 'local' ? { ...settings.embeddings, mode: 'local', localModel: sense.senseModel } : settings.embeddings;
@@ -6887,9 +6978,8 @@ ${replyText}` });
       });
       return { ...result, posts };
     },
-    assets: new URL('./assets/ask/', import.meta.url).href,
     log: (text, error) => logEvent('warn', text, error),
-  });
+  };
   const quoteChip = mountQuoteChip();
   /** The chronicle pane's own hooks (✂ under a message sets its range). */
   const chronicleHooks = {};
@@ -7109,6 +7199,32 @@ ${replyText}` });
         return { positions: found.positions.map(named), offstage: found.offstage.map(named) };
       })() : {}),
       diary: settings.enabled ? diaryView() : [],
+      // the button «Состояние» of the drawer (the only place of states: «Сцена» no longer shows them): every character, those on stage first;
+      // tiredness, arousal, hunger, temporary states with the date they end, a new look, the women's journal of the persona
+      // (the persona's plate goes to the model only so that the others react: nothing is written for them)
+      states: settings.enabled && settings.trackWorld !== false ? (() => {
+        const clock = state.world?.clock ?? {};
+        const here = presentIds(state);
+        const order = [...here, ...Object.keys(state.entities ?? {}).filter(id => !here.includes(id))].filter(id => state.entities[id] && !isDead(state, id));
+        return order.map(id => {
+          const entry = state.world?.wardrobe?.[id] ?? {};
+          // temporary states: «до 15 марта» (by the calendar of the chat), «пока не пройдёт» when there is no term
+          const items = activeConditions(state, id).map(item => {
+            const until = conditionUntil(state, item);
+            return { id: item.id, text: item.text, until: until ? `до ${until.words}` : 'пока не пройдёт' };
+          });
+          const person = { entityId: id, name: state.entities[id]?.name ?? '', here: here.includes(id), persona: id === state.ui?.personaId, items, notes: [], known: Boolean(clock.day) };
+          try {
+            for (const look of freshMakeovers(entry, clock.day)) person.notes.push({ text: `новый облик: ${look.text}` });
+            if (person.persona && cyclePersona(state)) {
+              const signs = cycleSignList(state.ui?.cycle, clock.day ?? 0);
+              const phase = cyclePhaseUntil(state, clock.day ?? 0);
+              signs.forEach((sign, index) => person.notes.push({ text: index === 0 && phase ? `${sign} · до ${phase.words}` : sign }));
+            }
+          } catch { /* the notes are a bonus */ }
+          return person;
+        });
+      })() : [],
       turn: settings.enabled ? turnView() : null,
       stories: settings.enabled ? openStories() : [],
     };
@@ -7124,6 +7240,8 @@ ${replyText}` });
   const chatOverlay = mountChatOverlay({
     onStage: payload => Promise.resolve(worldCallbacks.onSetStage(payload)).then(() => diceResend()).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onDiceRelease: ({ group, option }) => diceRelease(group, option),
+    onWhere: payload => editWhereabouts(payload).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    onConditionOff: payload => Promise.resolve().then(() => worldCallbacks.onRemoveCondition(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onCycle: async op => {
       try {
         if (!cyclePersona(state)) return;
@@ -7649,7 +7767,6 @@ ${replyText}` });
       messageButtons.unmount();
       quoteChip.unmount();
       phoneWindow.unmount();
-      askWindow?.unmount();
       clearTimeout(phoneReadTimer);
       selectionChip.unmount();
       shortageBanner.unmount();
@@ -7735,6 +7852,7 @@ ${replyText}` });
     onHelpToggle: () => syncTopBar(),
     /** The assistant: the messenger and its settings (src/pud/ui/messenger.js, assistants.js) talk to Kulisy only through this. */
     assistant: {
+      world: siestaWorld,
       view: () => assistantView(),
       subscribe(listener) { assistantListeners.add(listener); return () => assistantListeners.delete(listener); },
       send: text => callbacks.onGmSend({ text }),
@@ -7743,6 +7861,7 @@ ${replyText}` });
       conclusion: payload => callbacks.onGmConclusion(payload),
       clear: () => callbacks.onGmClear(),
       saveSettings: patch => callbacks.onGmSettings(patch),
+      prompter: payload => prompterReply(payload),
     },
     /** What the theme and graph modules read (src/pud/ui/mood-theme.js, relgraph.js): the scene as plain numbers and names. */
     scene: {

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addEntry, addWorld, emptyWorlds, makeEntrySection, updateEntry } from '../src/core/worlds.js';
-import { askSources, askWorld, namedCards, parsePick, parseWords, postsRange, rankCards, wantedCards } from '../src/core/ask-world.js';
+import { packRecords, askSources, askWorld, namedCards, parsePick, parseWords, postsRange, rankCards, wantedCards } from '../src/core/ask-world.js';
 import { stripSecrets } from '../src/integration/backup.js';
 import { auxEnabledFor } from '../src/integration/llm.js';
 
@@ -36,6 +36,26 @@ test('only the world switched on in the chat answers; secrets and «never» stay
   const told = askSources(data, selection, { secrets: true });
   assert.deepEqual(told.cards.map(card => card.name).sort(), ['Волглоу', 'Камни']);
   assert.match(told.cards.find(card => card.name === 'Волглоу').text, /клад/);
+});
+
+test('a chat with a world of its own does not mix in the cards of another world that is on', () => {
+  const { data } = build();
+  const [first, second] = data.worlds;
+  const both = { worlds: { [first.id]: true, [second.id]: true }, entries: {} };
+  assert.deepEqual(askSources(data, both).worlds.sort(), ['Йорлуг', 'Чужой']);
+  const own = askSources(data, both, { onlyWorld: first.id });
+  assert.deepEqual(own.worlds, ['Йорлуг']);
+  assert.ok(!own.cards.some(card => card.name === 'Пустыня'));
+  // a world that is not on does not come back by being named
+  assert.deepEqual(askSources(data, { worlds: { [first.id]: true, [second.id]: false }, entries: {} }, { onlyWorld: second.id }).worlds, ['Йорлуг']);
+});
+
+test('two big cards of one pair both get into the room: neither is dropped for the other', () => {
+  const card = name => ({ name, aliases: [], kind: 'Персонаж', world: 'М', brief: '', sections: [], text: name + ' ' + 'я'.repeat(8800) });
+  const cards = [card('Ран'), card('Риндо')];
+  // the old way: the room 9000, one card up to 9000 → the second was dropped whole
+  assert.deepEqual(packRecords(cards, [0, 1], [], 9000, 9000).used, ['Ран']);
+  assert.deepEqual(packRecords(cards, [0, 1], [], 16000, 7700).used, ['Ран', 'Риндо']);
 });
 
 test('posts are read by their numbers, the newest kept when they do not fit', () => {

@@ -11,15 +11,12 @@
 import { uniqueId } from './ids.js';
 
 export const MAX_HEADCANONS_PER_PAIR = 60;
-/** A group headcanon covers at most this many characters. */
-export const MAX_HEADCANON_GROUP = 8;
 const MAX_TEXT = 400;
 
 /** Unordered key of a pair or group: headcanonKey(a, b), headcanonKey(a, b, c) or headcanonKey([a, b, c]). */
 export function headcanonKey(...args) {
   const ids = [...new Set((Array.isArray(args[0]) ? args[0] : args).filter(Boolean).map(String))];
   if (ids.length < 2) throw new Error('Выберите хотя бы двух разных персонажей.');
-  if (ids.length > MAX_HEADCANON_GROUP) throw new Error(`В одной группе не больше ${MAX_HEADCANON_GROUP} персонажей.`);
   return ids.sort().join('|');
 }
 
@@ -113,7 +110,7 @@ export function addHeadcanons(state, key, texts, { source = 'manual', messageId 
       const text = normalizeText(raw);
       if (!text || entry.items.some(item => sameText(item.text, text))) continue;
       const id = uniqueId('headcanon');
-      const known = [...new Set((Array.isArray(given?.knownBy) ? given.knownBy : []).map(String).filter(Boolean))].slice(0, 20);
+      const known = [...new Set((Array.isArray(given?.knownBy) ? given.knownBy : []).map(String).filter(Boolean))];
       entry.items.push({
         id, text, enabled: true, source, createdAt: new Date().toISOString(),
         ...(known.length && known.some(who => !members.includes(who)) ? { knownBy: known } : {}),

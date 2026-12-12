@@ -122,3 +122,12 @@ test('calendar and a pair with no feelings yet read in words too', () => {
   assert.equal(pairs.sections[0].title.startsWith('Чувства'), true);
   assert.match(pairs.sections[0].items[0].text, /пока ровно/);
 });
+
+test('scene: hunger, energy, injuries and a new look have plain names in the view of what is sent', () => {
+  const text = `[SCENE STATE — CONTINUITY]\nvitals[Мицуя]: has not eaten for about 10 h: HUNGRY\nstate[Мицуя]: синяк\nnew-look[Какучо]: Seeing it for the first time\n[/SCENE STATE]`;
+  const { sections } = readable('scene', text);
+  const heads = sections[0].items.map(item => item.head);
+  assert.ok(heads.includes('Сытость и силы: Мицуя'));
+  assert.ok(heads.includes('Состояние: Мицуя'));
+  assert.ok(heads.includes('Новый облик: Какучо'));
+});

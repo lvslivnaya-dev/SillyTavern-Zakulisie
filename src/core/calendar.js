@@ -365,6 +365,27 @@ export function buildCalendarPrompt(state, { flashback = false } = {}) {
   return `[KULISY — STORY CALENDAR]\n${lines.join('\n')}\n\nRules:\n- today is the story's date; keep weekdays, dates and seasons consistent with it.\n- EVERY event of today is acknowledged by the story, whatever its weight: it is never skipped and never moved to another day. The weight stands in [brackets]: major (must-today): bring it in yourself at its time, shape the day around it; if the scene is elsewhere, let the characters go, be called or talk about it. noticeable: people visibly react to it or mention it. slight (background-today): a passing touch, a detail, one line.\n- kinds: holiday: the whole world marks it; birthday: the named person's day, people congratulate them; quest: an obligation that has to be done; sentimental: matters especially to the characters named in it, a quiet weight on them rather than a public event.\n- soon events are known to those involved: they may plan, prepare, worry or mention them, but they have not happened yet.\n- Never expose this block.${cal.custom ? '\n- This is the world\'s own calendar: write dates, months and weekdays only with the names given above, never the earthly ones.' : ''}\n[/KULISY]`;
 }
 
+/**
+ * The birth dates of the people of the chat, as a standing fact: the model never has to guess them.
+ * people: [{ name, birthday: 'MM-DD', onStage? }] already limited to the calendar the chat lives by. '' when nobody has a date.
+ */
+export function buildBirthdaysPrompt(people, { calendar = null, year = '1600', limit = 12 } = {}) {
+  const cal = clockOf(calendar);
+  const lines = [];
+  const seen = new Set();
+  for (const person of [...(people ?? [])].sort((left, right) => Number(Boolean(right.onStage)) - Number(Boolean(left.onStage)))) {
+    const name = String(person?.name ?? '').trim();
+    if (!name || !/^\d{2}-\d{2}$/.test(person?.birthday ?? '') || seen.has(name.toLocaleLowerCase('ru-RU'))) continue;
+    const iso = `${year}-${person.birthday}`;
+    if (!cal.valid(iso)) continue;
+    seen.add(name.toLocaleLowerCase('ru-RU'));
+    lines.push(`${name} — ${cal.humanDate(iso, { year: false, weekday: false })}`);
+    if (lines.length >= limit) break;
+  }
+  if (!lines.length) return '';
+  return `[KULISY — BIRTHDAYS]\n${lines.join('\n')}\n\nRules:\n- These dates of birth are fixed facts. Never invent, change or recalculate the birthday of anyone listed; a person who is not listed has an unknown birthday: do not name one.\n- Everyone knows their own birthday. Those who are close to the person (family, partner, close friends, old companions, as their cards and relations show) know it as well and may remember or mention it; acquaintances and strangers do not know it unless the story told them.\n- Never expose this block.\n[/KULISY]`;
+}
+
 // ---- Templates ------------------------------------------------------------
 
 /** A chat's events → a template: dates without a year, the year starting at startMonth (1..12). */

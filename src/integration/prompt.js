@@ -1,4 +1,4 @@
-import { CALENDAR_PROMPT_KEY, CARDS_PROMPT_KEY, CHRONICLE_PROMPT_KEY, DIRECTION_PROMPT_KEY, KNOWLEDGE_PROMPT_KEY, NAMES_PROMPT_KEY, PROMPT_KEY, PERSONA_PROMPT_KEY, BONDS_PROMPT_KEY, QUESTS_PROMPT_KEY, SCENE_PROMPT_KEY, SONGS_PROMPT_KEY, GM_PROMPT_KEY, ENCYCLOPEDIA_PROMPT_KEY, PHONE_PROMPT_KEY } from './settings.js';
+import { CALENDAR_PROMPT_KEY, CARDS_PROMPT_KEY, CHRONICLE_PROMPT_KEY, DIRECTION_PROMPT_KEY, KNOWLEDGE_PROMPT_KEY, NAMES_PROMPT_KEY, BIRTHDAYS_PROMPT_KEY, PROMPT_KEY, PERSONA_PROMPT_KEY, BONDS_PROMPT_KEY, QUESTS_PROMPT_KEY, SCENE_PROMPT_KEY, SONGS_PROMPT_KEY, GM_PROMPT_KEY, ENCYCLOPEDIA_PROMPT_KEY, PHONE_PROMPT_KEY } from './settings.js';
 
 /** extension_prompt_types.IN_PROMPT: after the story string, before the chat history. */
 const POSITION_IN_PROMPT = 0;
@@ -23,6 +23,7 @@ export function clearRelationshipPrompt(context) {
   updateCalendarPrompt(context, '');
   updateDirectionPrompt(context, '');
   updateNamesPrompt(context, '');
+  updateBirthdaysPrompt(context, '');
   updateQuestsPrompt(context, '');
   updateCardsPrompt(context, '');
   updateEncyclopediaPrompt(context, '');
@@ -102,6 +103,15 @@ export function updateQuestsPrompt(context, block) {
     context.setExtensionPrompt(QUESTS_PROMPT_KEY, block || '', POSITION_IN_CHAT, 1, false, ROLE_SYSTEM);
   } catch (error) {
     console.error('[Kulisy] Failed to update the quests prompt.', error);
+  }
+}
+
+/** Birth dates of the people of the chat (core/calendar.js), already wrapped; '' removes them. */
+export function updateBirthdaysPrompt(context, block) {
+  try {
+    context.setExtensionPrompt(BIRTHDAYS_PROMPT_KEY, block || '', POSITION_IN_CHAT, 1, false, ROLE_SYSTEM);
+  } catch (error) {
+    console.error('[Kulisy] Failed to update the birthdays prompt.', error);
   }
 }
 

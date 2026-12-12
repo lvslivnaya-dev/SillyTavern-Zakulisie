@@ -863,7 +863,7 @@ test('wardrobe: «Шкафы» — собрать шкаф персонажу: �
     [...shadow.querySelectorAll('.ku-wsb')].find(item => /^Шкафы/.test(item.textContent)).click();
     assert.ok(shadow.querySelector('.ku-closets'), 'the section «Шкафы»');
     // the first one is the character who is in the chat; Ran is not in the chat
-    assert.match(shadow.querySelector('.ku-closet-who .ku-wsb.on').textContent, /Мидзуки/);
+    assert.match(shadow.querySelector('.ku-closet-who .ku-face.on').textContent, /Мидзуки/);
     assert.match(shadow.querySelector('.ku-closet-main').textContent, /Шкаф: Мидзуки/);
     const tiles = () => [...shadow.querySelectorAll('.ku-ctile')];
     assert.deepEqual(tiles().map(item => item.querySelector('.ku-cap').textContent), ['Рубашка', 'Пальто'], 'a thing that is personal to another character is not offered');
@@ -871,7 +871,7 @@ test('wardrobe: «Шкафы» — собрать шкаф персонажу: �
     const press = text => [...shadow.querySelectorAll('button')].find(item => item.textContent === text).click();
     tiles().find(item => /Пальто/.test(item.textContent)).click();
     assert.equal(calls.length, 0, 'nothing is saved until the button');
-    assert.match(shadow.querySelector('.ku-closet-who .ku-wsb.on').textContent, /не сохранён/);
+    assert.match(shadow.querySelector('.ku-closet-who .ku-face.on').textContent, /не сохранён/);
     // pinned to this character
     shadow.querySelector('.ku-cpin').click();
     press('Сохранить шкаф');
@@ -889,11 +889,65 @@ test('wardrobe: «Шкафы» — собрать шкаф персонажу: �
     press('Отменить');
     assert.equal(shadow.querySelector('.ku-closet-save'), null);
     assert.equal(calls.length, 2);
-    // another character
-    [...shadow.querySelectorAll('.ku-closet-who .ku-wsb')].find(item => /Ран/.test(item.textContent)).click();
+    const press2 = pattern => [...shadow.querySelectorAll('button')].find(item => pattern.test(item.textContent)).click();
+    // another character: not in this chat, so on the tab «Персонажи»; the search finds him from any tab
+    const faces = () => [...shadow.querySelectorAll('.ku-closet-who .ku-face')].map(item => item.querySelector('.ku-face-name').textContent);
+    assert.deepEqual(faces(), ['Мидзуки'], 'the tab «В этом чате» is open');
+    const who = shadow.querySelector('.ku-closet-whobar .ku-search');
+    who.value = 'ран';
+    who.dispatchEvent(new window.Event('input'));
+    assert.deepEqual(faces(), ['Ран']);
+    who.value = '';
+    who.dispatchEvent(new window.Event('input'));
+    press2(/^Персонажи/);
+    assert.deepEqual(faces(), ['Мидзуки', 'Ран']);
+    [...shadow.querySelectorAll('.ku-closet-who .ku-face')].find(item => /Ран/.test(item.textContent)).click();
     assert.match(shadow.querySelector('.ku-closet-main').textContent, /Шкаф: Ран/);
     assert.ok(tiles().some(item => /Только Рана/.test(item.textContent)), 'his own piece is his');
   } finally { studio?.destroy(); }
+});
+
+test('wardrobe: «Шкафы» — на вкладке «В этом чате» персона этого чата, первой; чужих персон там нет', () => {
+  const card = (id, name, persona) => ({ id, folderId: '', name, persona, aliases: [], sections: [], closet: { cardIds: [], lookIds: [] } });
+  const snapshot = {
+    ...sampleState(),
+    wardrobe: { cards: [], looks: [] },
+    world: { clock: { day: 1 }, wardrobe: {} },
+    cardByEntity: { ent1: { id: 'c1', name: 'Мидзуки' }, ent2: { id: 'p2', name: 'Старая' } },
+    personaCardId: 'p1',
+    locationLibrary: { folders: [], locations: [], items: [], characters: [card('c1', 'Мидзуки', false), card('p1', 'Юки', true), card('p2', 'Старая', true)] },
+  };
+  const studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, open: true, layout: { mode: 'window', tab: 'wardrobe' }, callbacks: {} });
+  try {
+    const shadow = studio.element.shadowRoot;
+    [...shadow.querySelectorAll('.ku-wsb')].find(item => /^Шкафы/.test(item.textContent)).click();
+    assert.deepEqual([...shadow.querySelectorAll('.ku-face-name')].map(item => item.textContent), ['Юки', 'Мидзуки']);
+    assert.match(shadow.querySelector('.ku-face.on').textContent, /Юки/);
+  } finally { studio.destroy(); }
+});
+
+test('wardrobe: отмеченные вещи переносятся между «Женское», «Унисекс», «Мужское»', async () => {
+  const cards = [
+    { id: 'w1', shelf: 'characters', gender: 'female', category: 'top', name: 'Блуза', description: '', image: '' },
+    { id: 'w2', shelf: 'characters', gender: 'female', category: 'shoes', name: 'Кеды', description: '', image: '' },
+  ];
+  const calls = [];
+  const snapshot = { ...sampleState(), wardrobe: { cards, looks: [] }, world: { clock: { day: 1 }, wardrobe: {} }, locationLibrary: { folders: [], locations: [], items: [], characters: [] } };
+  const studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, open: true, layout: { mode: 'window', tab: 'wardrobe' }, callbacks: {
+    onWardrobeUpdateCard: payload => { calls.push(payload); return Promise.resolve(); },
+  } });
+  try {
+    const shadow = studio.element.shadowRoot;
+    [...shadow.querySelectorAll('button')].find(item => item.textContent === 'Выбрать').click();
+    [...shadow.querySelectorAll('button')].find(item => item.textContent === 'Все показанные').click();
+    const pick = shadow.querySelector('select[aria-label^="Перенести"]');
+    assert.ok(pick, 'the move list appears when something is ticked');
+    assert.deepEqual([...pick.options].map(item => item.value), ['', 'unisex', 'male'], 'the shelf the pieces are on now is not offered');
+    pick.value = 'unisex';
+    pick.dispatchEvent(new window.Event('change'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(calls, [{ cardId: 'w1', changes: { gender: 'unisex' } }, { cardId: 'w2', changes: { gender: 'unisex' } }]);
+  } finally { studio.destroy(); }
 });
 
 test('names page: the library card, adding a name, editing a form, the switches', async () => {

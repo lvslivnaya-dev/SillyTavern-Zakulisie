@@ -1,6 +1,7 @@
 import { button, characterId, characterName, element } from '../helpers.js';
 import { icon } from '../icons.js';
 import { activeConditions, folderPath, locationPath } from '../../core/index.js';
+import { conditionUntil } from '../../core/state-view.js';
 import { effectiveLocation } from '../../integration/location-links.js';
 import { effectiveItem } from '../../integration/item-links.js';
 import { looksIssues } from '../../integration/world-prompt.js';
@@ -95,6 +96,12 @@ export function createWorldPages(ctx) {
     if (units === 1) return one;
     if (units >= 2 && units <= 4) return few;
     return many;
+  }
+
+  /** «до 15 марта» for a state with a term, «ещё 2 дн.» when the story has no date, '' without a term. */
+  function untilWords(condition) {
+    const until = conditionUntil(snapshot(), condition);
+    return until ? `до ${until.words}` : daysLeft(condition);
   }
 
   function daysLeft(condition) {
@@ -213,7 +220,6 @@ export function createWorldPages(ctx) {
       const entry = world().wardrobe?.[id];
       // what is locked to them in the closet is named beside the words of the outfit
       const locked = (state.fixed?.[id] ?? []).map(cardId => state.wardrobe?.cards?.find(item => item.id === cardId)).filter(Boolean);
-      const conditions = activeConditions(state, id);
       const held = (world().items ?? []).filter(item => item.ownerId === id);
       const file = dossiers[id] ?? { knows: [], doesNotKnow: [] };
       const card = element('button', { type: 'button', className: 'ku-actor' }, [
@@ -223,7 +229,6 @@ export function createWorldPages(ctx) {
         ...(entry?.features?.length ? [element('div', { className: 'ku-outfit' }, [icon('eye'), element('span', { className: 'ku-looks-line', text: entry.features.map(feature => feature.text).join('; ') })])] : []),
         ...(entry?.awayDays ? [element('span', { className: 'muted ku-small', text: `прошло ${entry.awayDays} дн. — мог(ла) переодеться` })] : []),
         ...(state.looksFit?.[id] === 'dropped' ? [chip('описания одежды не влезли в сцену', 'warn')] : []),
-        ...(conditions.length ? [element('div', { className: 'ku-chips' }, conditions.map(condition => chip([condition.text, daysLeft(condition)].filter(Boolean).join(' · '), 'warn')))] : []),
         // What the numbers are: events of the story they know / do not know, things they hold.
         element('div', { className: 'ku-stats ku-stats-named' }, [
           element('span', { className: 'ku-stat', 'data-tab': 'knows', title: 'Событий сюжета, которые видел(а) сам(а) или о которых узнал(а). Открыть «Знания»' }, [
@@ -345,22 +350,6 @@ export function createWorldPages(ctx) {
     if (entry.awayDays) box.append(element('p', { className: 'muted ku-small', text: `Прошло ${entry.awayDays} дн. с последней встречи: модель может переодеть персонажа, если это логично.` }));
     // Cards from the wardrobe they have on: pictures, each can be taken off.
     if (ctx.renderWornCards) box.append(element('p', { className: 'section-title', text: 'Из гардероба' }), ctx.renderWornCards(id));
-    box.append(element('p', { className: 'section-title', text: 'Состояние' }));
-    const state = snapshot();
-    const live = new Set(activeConditions(state, id).map(condition => condition.id));
-    if (!(entry.conditions ?? []).length) box.append(element('p', { className: 'muted', text: 'Ничего: ни ран, ни мокрой одежды.' }));
-    for (const condition of entry.conditions ?? []) {
-      const text = element('input', { type: 'text', value: condition.text, 'aria-label': 'Состояние' });
-      const days = element('input', { type: 'number', min: 0, value: condition.days ?? '', className: 'ku-short', 'aria-label': 'Сколько дней', placeholder: 'дней' });
-      box.append(element('div', { className: `ku-fact${live.has(condition.id) ? '' : ' off'}` }, [
-        text, days, element('span', { className: 'muted ku-small', text: live.has(condition.id) ? daysLeft(condition) : 'прошло' }),
-        iconButton('check', 'Сохранить', () => attempt(() => act('onUpdateCondition', { entityId: id, conditionId: condition.id, changes: { text: text.value, days: days.value ? Number(days.value) : null } }, 'condition-update'), 'Состояние сохранено')),
-        iconButton('close', 'Убрать', () => attempt(() => act('onRemoveCondition', { entityId: id, conditionId: condition.id }, 'condition-remove'))),
-      ]));
-    }
-    const newText = element('input', { type: 'text', placeholder: 'Новое: промок, синяк на скуле…', 'aria-label': 'Новое состояние' });
-    const newDays = element('input', { type: 'number', min: 0, className: 'ku-short', placeholder: 'дней', 'aria-label': 'Сколько дней' });
-    box.append(element('div', { className: 'ku-fact' }, [newText, newDays, button('Добавить', 'btn small', () => attempt(() => act('onAddCondition', { entityId: id, text: newText.value, days: newDays.value }, 'condition-add'), 'Состояние добавлено'))]));
     return box;
   }
 
@@ -416,6 +405,72 @@ export function createWorldPages(ctx) {
       iconButton('edit', 'Изменить', () => { editingItemId = item.id; render(); }),
       iconButton('close', 'Удалить', () => attempt(() => act('onRemoveItem', { itemId: item.id }, 'item-remove'))),
     ]);
+  }
+
+  /** What is true of someone for a few days: wet, wounded, upset, sleepy… (it passes by itself after the days written). */
+  function conditionsBox(id, box) {
+    const entry = world().wardrobe?.[id] ?? { outfit: '', conditions: [] };
+    box.append(element('p', { className: 'section-title', text: 'Временное' }));
+    const state = snapshot();
+    const live = new Set(activeConditions(state, id).map(condition => condition.id));
+    if (!(entry.conditions ?? []).length) box.append(element('p', { className: 'muted', text: 'Ничего: ни ран, ни мокрой одежды, ни всплесков эмоций.' }));
+    for (const condition of entry.conditions ?? []) {
+      const text = element('input', { type: 'text', value: condition.text, 'aria-label': 'Состояние' });
+      const days = element('input', { type: 'number', min: 0, value: condition.days ?? '', className: 'ku-short', 'aria-label': 'Сколько дней', placeholder: 'дней' });
+      box.append(element('div', { className: `ku-fact${live.has(condition.id) ? '' : ' off'}` }, [
+        text, days, element('span', { className: 'muted ku-small', text: live.has(condition.id) ? untilWords(condition) : 'прошло' }),
+        iconButton('check', 'Сохранить', () => attempt(() => act('onUpdateCondition', { entityId: id, conditionId: condition.id, changes: { text: text.value, days: days.value ? Number(days.value) : null } }, 'condition-update'), 'Состояние сохранено')),
+        iconButton('close', 'Убрать', () => attempt(() => act('onRemoveCondition', { entityId: id, conditionId: condition.id }, 'condition-remove'))),
+      ]));
+    }
+    const newText = element('input', { type: 'text', placeholder: 'Новое: промок, синяк на скуле…', 'aria-label': 'Новое состояние' });
+    const newDays = element('input', { type: 'number', min: 0, className: 'ku-short', placeholder: 'дней', 'aria-label': 'Сколько дней' });
+    box.append(element('div', { className: 'ku-fact' }, [newText, newDays, button('Добавить', 'btn small', () => attempt(() => act('onAddCondition', { entityId: id, text: newText.value, days: newDays.value }, 'condition-add'), 'Состояние добавлено'))]));
+  }
+
+  /** «Состояние»: what is temporary, and lasting changes of the looks. */
+  function renderStateTab(id) {
+    const box = element('div', { className: 'ku-facts' });
+    // the women's journal: what shows today, read-only (it is set in the journal itself)
+    if (id === personaId() && snapshot().cycleSigns?.length) {
+      box.append(element('p', { className: 'section-title', text: 'Из женского журнала' }),
+        element('div', { className: 'ku-chips' }, snapshot().cycleSigns.map(text => chip(text))),
+        element('p', { className: 'muted ku-small', text: 'Это видно со стороны и уходит модели из журнала; менять — в календаре женского журнала.' }));
+    }
+    conditionsBox(id, box);
+    box.append(makeoversBox(id));
+    box.append(renderLooksTab(id));
+    return box;
+  }
+
+  /** A noticeable change of look and who already knows it: those who know react as knowers, the rest as to news. */
+  function makeoversBox(id) {
+    const box = element('div', { className: 'ku-facts' });
+    const list = world().wardrobe?.[id]?.makeovers ?? [];
+    box.append(element('p', { className: 'section-title', text: `Перемена облика · ${list.length}` }),
+      element('p', { className: 'muted ku-small', text: 'Не любая смена одежды, а то, что люди заметят: оверсайз → платье и каблуки, новая причёска, новый стиль. Кто не знает — отреагирует как на новость, кто знает — как знающий (гордость, восхищение, новый взгляд). Летописец предлагает такое под ответом, вы подтверждаете.' }));
+    for (const item of list) {
+      const known = (item.knownBy ?? []).filter(who => who !== id);
+      const others = characters().map(character => characterId(character)).filter(who => who && who !== id && !known.includes(who));
+      const adder = element('select', { 'aria-label': 'Кто ещё знает', className: 'ku-short' }, [
+        element('option', { value: '', text: '+ кто ещё знает' }), ...others.map(who => element('option', { value: who, text: nameOf(who) })),
+      ]);
+      adder.addEventListener('change', () => { if (adder.value) attempt(() => act('onUpdateMakeover', { entityId: id, makeoverId: item.id, changes: { addKnown: [adder.value] } }, 'makeover-know')); });
+      box.append(element('div', { className: 'ku-fact' }, [
+        element('span', { className: 'ku-fact-text', text: item.text }),
+        item.was ? element('span', { className: 'muted ku-small', text: `было: ${item.was}` }) : null,
+        item.sinceDay ? element('span', { className: 'muted ku-small', text: `с дня ${item.sinceDay}` }) : null,
+        iconButton('close', 'Убрать: люди привыкли', () => attempt(() => act('onRemoveMakeover', { entityId: id, makeoverId: item.id }, 'makeover-remove'))),
+      ]), element('div', { className: 'ku-chips' }, [
+        element('span', { className: 'muted ku-small', text: 'Знают:' }),
+        ...(known.length ? known.map(who => button(`${nameOf(who)} ×`, 'ku-chip told', () => attempt(() => act('onUpdateMakeover', { entityId: id, makeoverId: item.id, changes: { knownBy: known.filter(other => other !== who) } }, 'makeover-forget')), `Убрать: ${nameOf(who)} не знает`)) : [element('span', { className: 'muted ku-small', text: 'пока никто' })]),
+        adder,
+      ]));
+    }
+    const text = element('input', { type: 'text', placeholder: 'Теперь: платье, каблуки, распущенные волосы', 'aria-label': 'Как выглядит теперь' });
+    const was = element('input', { type: 'text', placeholder: 'Обычно: оверсайз, сутулится, волосы в хвосте', 'aria-label': 'Как выглядела обычно' });
+    box.append(element('div', { className: 'ku-fact' }, [text, was, button('Добавить', 'btn small', () => attempt(() => act('onAddMakeover', { entityId: id, text: text.value, was: was.value }, 'makeover-add'), 'Добавлено'))]));
+    return box;
   }
 
   /** Lasting looks of a character: scars, tattoos, dyed hair… — added, changed, locked, removed. */
@@ -769,7 +824,7 @@ export function createWorldPages(ctx) {
     itemsView = 'active';
   }
 
-  return { renderNow, renderPlaces, renderItems, renderChronicle, renderChecks, renderWardrobeTab, renderHeldTab, renderLooksTab, focusItems };
+  return { renderNow, renderPlaces, renderItems, renderChronicle, renderChecks, renderWardrobeTab, renderStateTab, renderHeldTab, renderLooksTab, focusItems };
 }
 
 /** Styles of the world pages; colours only from the theme tokens. */

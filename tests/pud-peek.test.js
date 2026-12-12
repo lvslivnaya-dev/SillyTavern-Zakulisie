@@ -4,33 +4,28 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import {
-  PEEK_FACES, PEEK_KINDS, PEEK_PERSONA, faceAnim, defaultPeekSettings, parseClock, parseClockList, inWindow, noteActivity,
+  PEEK_FACES, PEEK_KINDS, PEEK_PERSONA, defaultPeekSettings, parseClock, parseClockList, inWindow, noteActivity,
   weatherKind, decide, pickLine, pruneMeals, holdMs, linesFor, clockParts, zoneOf,
   buildCommentMessages, cleanComment, commentDue, commentTokens, bubbleMaxWidth, countWords, tidyMessage,
 } from '../src/pud/core/peek.js';
 import { normalizeReminders } from '../src/pud/core/peek.js';
+import { REST_STATES, STATE_FRAMES } from '../src/pud/core/siesta-state.js';
 import { findPlace, currentWeather } from '../src/pud/core/peek-weather.js';
 import { PEEK_ID, startPeek } from '../src/pud/ui/peek.js';
 import { defaultSettings, migrateSettings } from '../src/pud/core/settings.js';
 
-// в тесте атлас Сиесты читается с диска: настоящий fetch файлов не умеет
-globalThis.fetch = async () => ({ json: async () => JSON.parse(readFileSync(new URL('../assets/siesta/atlas.json', import.meta.url), 'utf8')) });
+// в тесте описание картинок Сиесты читается с диска: настоящий fetch файлов не умеет
+globalThis.fetch = async () => ({ json: async () => JSON.parse(readFileSync(new URL('../assets/siesta-states/states.json', import.meta.url), 'utf8')) });
 
 const MIN = 60 * 1000;
 const at = (h, m = 0) => new Date(2026, 10, 15, h, m, 0);
 
-test('у каждого лица есть анимация Сиесты в атласе, и у каждого вида реплик есть лицо и фразы', () => {
-  const atlas = JSON.parse(readFileSync(new URL('../assets/siesta/atlas.json', import.meta.url), 'utf8'));
+test('у каждого лица есть картинки Сиесты, и у каждого вида реплик есть лицо и фразы', () => {
   for (const name of Object.keys(PEEK_FACES)) {
-    const { anims } = PEEK_FACES[name];
-    assert.ok(anims.length >= 1, name);
-    for (const anim of anims) {
-      assert.ok(atlas[anim], `${name}: анимация ${anim} в атласе`);
-      assert.ok(existsSync(new URL(`../assets/siesta/${anim}.webp`, import.meta.url)), `${anim}.webp`);
-    }
+    const states = PEEK_FACES[name];
+    assert.ok(states.length >= 1, name);
+    for (const state of states) assert.ok(STATE_FRAMES[state], `${name}: картинка ${state}`);
   }
-  assert.equal(faceAnim('нет-такого', () => 0), PEEK_FACES.normal.anims[0], 'неизвестное лицо — как обычное');
-  assert.equal(faceAnim('sad', () => 0.99, { 33: {} }), '33', 'только из нарисованных');
   for (const [kind, item] of Object.entries(PEEK_KINDS)) {
     assert.ok(PEEK_FACES[item.face], `${kind}: лицо`);
     assert.ok(item.lines.length >= 2, `${kind}: фразы`);
@@ -175,8 +170,8 @@ test('поиск города и погода из ответов Open-Meteo (п
 
 test('настройки по умолчанию содержат peek и доживают миграцию', () => {
   assert.deepEqual(defaultSettings().peek, defaultPeekSettings());
-  const migrated = migrateSettings({ peek: { side: 'right', phrases: { rest: ['моя'] } } });
-  assert.equal(migrated.peek.side, 'right');
+  const migrated = migrateSettings({ peek: { corner: 'left', phrases: { rest: ['моя'] } } });
+  assert.equal(migrated.peek.corner, 'left');
   assert.deepEqual(migrated.peek.phrases.rest, ['моя']);
   assert.equal(migrated.peek.minGapMin, 25);
 });
@@ -211,7 +206,8 @@ test('маскот встаёт над строкой ввода, показыв
   const m = mount();
   const root = m.document.getElementById(PEEK_ID);
   assert.ok(root, 'контейнер');
-  assert.equal(root.parentElement, m.document.body, 'ходит по всему окну, а не только над строкой ввода');
+  assert.equal(root.parentElement, m.document.body, 'живёт в углу окна, а не внутри строки ввода');
+  assert.equal(root.dataset.corner, 'right', 'по умолчанию справа');
   assert.ok(m.shared.peek, 'доступ для других модулей');
   assert.deepEqual(m.tabs, ['peek']);
   assert.ok(m.document.querySelector('[data-pane="peek"] [data-path="enabled"]'), 'настройки нарисованы');
@@ -220,7 +216,8 @@ test('маскот встаёт над строкой ввода, показыв
   const text = m.document.querySelector('.pud-peek-text').textContent;
   assert.ok(text.length > 0);
   assert.ok(!text.includes('{t}'));
-  assert.match(m.document.querySelector('.pud-peek-img').style.backgroundImage, /siesta\/(0[23]|40|43|57)\.webp/, 'мёрзнет: идёт под плед (встаёт, садится в кресло, укрывается) или уже под ним');
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(m.document.querySelector('.pud-peek-fig').dataset.state, 'pillow', 'мёрзнет: обнимает подушку');
   assert.equal(m.document.querySelector('.pud-peek-emoji').textContent, PEEK_KINDS.cold.emoji);
   assert.ok(root.style.getPropertyValue('--peek-h'));
 
@@ -562,22 +559,108 @@ test('«какая у меня погода»: слова по коду пого
   assert.equal(text, 'Казань: сейчас +3°, ощущается как 0°, дождь, ветер 13 км/ч. За день от +1° до +6°, вероятность осадков 80%.');
 });
 
-test('Сиеста всегда на экране: стоит на строке ввода, кадры идут сами, после реплики возвращается к своим делам', async () => {
+test('Сиеста живёт в углу: сама отдыхает, за столом работает, пока чат пишет ответ, а по реплике занимается её делом', async () => {
   const m = mount();
   const root = m.document.getElementById(PEEK_ID);
   await new Promise(resolve => setTimeout(resolve, 60));
-  const img = m.document.querySelector('.pud-peek-img');
+  const fig = () => m.document.querySelector('.pud-peek-fig');
   assert.ok(!root.hidden, 'видна без всякой реплики');
-  assert.match(img.style.backgroundImage, /siesta\/(46|52)\.webp/, 'сначала сидит');
-  assert.ok(root.style.width && root.style.left, 'размер и место заданы');
-  const first = img.style.backgroundPosition;
-  await new Promise(resolve => setTimeout(resolve, 500));
-  assert.notEqual(img.style.backgroundPosition, first, 'кадры меняются сами');
+  assert.ok(REST_STATES.includes(fig().dataset.state), 'сначала отдыхает в какой-то позе');
+  assert.ok(root.style.getPropertyValue('--peek-w') && root.style.getPropertyValue('--peek-h'), 'размер фигурки задан облачку');
+  assert.equal(m.document.querySelectorAll('.pud-peek-fig').length, 1, 'одна фигурка, а не две');
+  assert.ok(fig().querySelector('.pud-peek-sprout'), 'росток отдельным слоем, чтобы качался');
 
-  await m.shared.peek.show({ kind: 'cold', temp: -4 });
-  assert.match(img.style.backgroundImage, /siesta\/(0[23]|40|43|57)\.webp/, 'пока говорит: идёт к лицу реплики переходами');
+  // модель пишет ответ → за стол, два кадра пера
+  for (const fn of m.handlers.gen) fn();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(fig().dataset.state, 'work');
+  assert.equal(fig().querySelectorAll('.pud-peek-frame').length, 2, 'перо на бумаге и перо поднято');
+  // кончила → возвращается к отдыху
+  for (const fn of m.handlers.end) fn();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.ok(REST_STATES.includes(fig().dataset.state));
+
+  await m.shared.peek.show({ kind: 'meal' });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(fig().dataset.state, 'meal', 'напоминание про еду — картинка с едой');
   m.shared.peek.hide();
   assert.ok(!root.hidden, 'после реплики остаётся на экране');
-  assert.match(img.style.backgroundImage, /siesta\/(46|52|40|43|57)\.webp/, 'и возвращается к обычным делам: садится (через переходы)');
+
+  // другие части Закулисья занимают её событием
+  m.document.dispatchEvent(new m.win.CustomEvent('zk-siesta-state', { detail: { state: 'search', ms: 5000 } }));
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(fig().dataset.state, 'search');
+  m.document.dispatchEvent(new m.win.CustomEvent('zk-siesta-free', { detail: { state: 'search' } }));
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.notEqual(fig().dataset.state, 'search');
+  m.undo();
+  assert.equal(m.document.getElementById(PEEK_ID), null);
+});
+
+test('кнопки под Сиестой открывают нужные вкладки её окна, кнопку таймера слышит окно', () => {
+  const m = mount();
+  const opened = [];
+  m.shared.siestaTools = { toggle: id => opened.push([id]), timer: () => opened.push(['timer-start']) };
+  m.shared.hub = { open: tab => opened.push(['hub-' + tab]) };
+  const click = id => m.document.querySelector(`[data-dock="${id}"]`).dispatchEvent(new m.win.MouseEvent('click', { bubbles: true }));
+  const ids = [...m.document.querySelectorAll('.pud-peek-dockbtn')].map(node => node.dataset.dock);
+  assert.deepEqual(ids, ['chat', 'prompter', 'ask', 'find', 'help', 'translate', 'timer', 'settings']);
+  for (const id of ids) click(id);
+  // «Настройки» открывают настройки Сиесты, а не окно
+  assert.deepEqual(opened, ids.map(id => (id === 'timer' ? ['timer-start'] : id === 'settings' ? ['hub-assistants'] : [id])));
+  // выключили кнопки в настройках
+  const box = m.document.querySelector('[data-pane="peek"] [data-path="dock"]');
+  box.checked = false;
+  box.dispatchEvent(new m.win.Event('change', { bubbles: true }));
+  assert.equal(m.settings.peek.dock, false);
+  assert.equal(m.document.querySelector('.pud-peek-dock').hidden, true);
+  m.undo();
+});
+
+test('часы таймера над Сиестой: приходят событием, гаснут, когда таймера нет', () => {
+  const m = mount();
+  const clock = m.document.querySelector('.pud-peek-clock');
+  assert.ok(clock.hidden, 'таймера нет — часов нет');
+  m.document.dispatchEvent(new m.win.CustomEvent('zk-siesta-clock', { detail: { text: '24:31', phase: 'work', label: 'Работаем', running: true } }));
+  assert.ok(!clock.hidden);
+  assert.equal(clock.querySelector('.pud-peek-clock-time').textContent, '24:31');
+  assert.equal(clock.querySelector('.pud-peek-clock-phase').textContent, 'Работаем');
+  m.document.dispatchEvent(new m.win.CustomEvent('zk-siesta-clock', { detail: { text: '10:00', phase: 'short', label: 'Короткий перерыв', running: false } }));
+  assert.match(clock.querySelector('.pud-peek-clock-phase').textContent, /пауза/);
+  // кнопки на часах: запустить/остановить, сбросить, убрать
+  const did = [];
+  m.shared.siestaTools = { clockDo: action => did.push(action) };
+  for (const action of ['toggle', 'reset', 'hide']) clock.querySelector(`[data-clock-do="${action}"]`).dispatchEvent(new m.win.MouseEvent('click', { bubbles: true }));
+  assert.deepEqual(did, ['toggle', 'reset', 'hide']);
+  assert.equal(clock.querySelector('[data-clock-do="toggle"]').textContent, '▶', 'на паузе кнопка «запустить»');
+  m.document.dispatchEvent(new m.win.CustomEvent('zk-siesta-clock', { detail: null }));
+  assert.ok(clock.hidden);
+  m.undo();
+});
+
+test('Сиесту можно перетащить: место запоминается долей экрана, «вернуть в угол» сбрасывает; ткнуть — не значит перетащить', async () => {
+  const m = mount();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  const root = m.document.getElementById(PEEK_ID);
+  const fig = m.document.querySelector('.pud-peek-fig');
+  assert.ok(fig, 'фигурка есть');
+  const pointer = (type, x, y, target = fig) => target.dispatchEvent(new m.win.MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }));
+  // чуть дрогнула рука: это тычок, место не меняется
+  pointer('pointerdown', 100, 100);
+  pointer('pointermove', 103, 102, m.document);
+  pointer('pointerup', 103, 102, m.document);
+  assert.equal(m.settings.peek.pos, undefined);
+  // потащили
+  pointer('pointerdown', 100, 100);
+  pointer('pointermove', 160, 170, m.document);
+  assert.ok(root.classList.contains('moving'));
+  assert.ok(root.style.left && root.style.top, 'встала в новое место');
+  pointer('pointerup', 160, 170, m.document);
+  assert.ok(!root.classList.contains('moving'));
+  assert.ok(Number.isFinite(m.settings.peek.pos.fx) && Number.isFinite(m.settings.peek.pos.fy), 'место сохранено');
+  // вернуть
+  m.document.querySelector('[data-pane="peek"] [data-act="home"]').dispatchEvent(new m.win.MouseEvent('click', { bubbles: true }));
+  assert.equal(m.settings.peek.pos, undefined);
+  assert.equal(root.style.left, '');
   m.undo();
 });

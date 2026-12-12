@@ -10,6 +10,8 @@
  *   near     – the card is the place of the scene itself, or is tied (parent, child, link) to it or to a card that was just named
  *   keys     – one of the section's key words is in the last posts
  *   travel   – the heroes are on a trip (scene.trip, see core/worlds-travel.js) and the card is a place along its route; also when it is named
+ *   home     – a character who lives here (a member of the place with a role that is not «visits») is on stage: the basic information and the list of rooms
+ *              go every reply, so the model does not invent a room the house has not; the whole layout goes when the talk touches the home
  *   secret   – the people who know it (`section.knows`) are on stage: the section goes, marked as known only to them; nobody of them on stage, or
  *              nobody named: it does not go
  *   never    – not sent
@@ -31,12 +33,19 @@ export const ENCYCLOPEDIA_DEFAULTS = Object.freeze({ send: true, tokens: 2500, r
 export const ENCYCLOPEDIA_LIMITS = Object.freeze({ tokens: [200, 100000], recent: [1, 40], named: [1, 20] });
 
 /** Importance of a reason: a smaller tier is kept first when the budget is short. */
-const TIER = Object.freeze({ always: 1, scene: 2, named: 3, travel: 3, mention: 4, keys: 5, near: 6, secret: 3, withEssence: 0 });
+const TIER = Object.freeze({ always: 1, scene: 2, named: 3, travel: 3, mention: 4, keys: 5, near: 6, secret: 3, home: 3, withEssence: 0 });
 
 export const RULE_NOTES = Object.freeze({
   always: 'всегда', scene: 'место сцены', named: 'назван в последних постах', travel: 'в пути: место на маршруте героев (или назван в последних постах)',
-  mention: 'упомянут в последних постах', keys: 'ключевое слово', near: 'о записи речь или она рядом', secret: 'секрет: только тем, кто знает', never: 'правило «никогда»',
+  mention: 'упомянут в последних постах', keys: 'ключевое слово', near: 'о записи речь или она рядом', home: 'здесь живёт герой, который сейчас в сцене', secret: 'секрет: только тем, кто знает', never: 'правило «никогда»',
 });
+
+/** A tie «lives here» is any role but a visitor's. */
+const VISITOR_ROLE = /бывает|гост|visit|guest|навещ/i;
+/** The name a room gets when it is made and not yet named. */
+const PLACEHOLDER_ROOM = /^(новая|new) /i;
+/** The talk touches a home: it is spoken of, a night or a move, a room to sleep in. */
+const HOME_TALK = /(?<![а-я])(дом(?:а|у|е|ом|ой)?(?![а-я])|домашн[а-я]*|квартир[а-я]*|ночев[а-я]*|ночлег[а-я]*|переезж[а-я]*|переех[а-я]*|переед[а-я]*|поселит[а-я]*|пожить|жить|жилье|спальн[а-я]*|гостев[а-я]*|комнат[а-я]*|диван[а-я]*|постел[а-я]*|кроват[а-я]*)|(?<![a-z])(home|house|bedroom|guest room|sleep over|stay the night|couch)(?![a-z])/i;
 
 const WRAP_HEAD = '[ENCYCLOPEDIA — ESTABLISHED WORLD CANON]';
 const WRAP_RULE_LINES = [
@@ -401,6 +410,18 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
     mentionedLast.add(entry.id);
     if (!mentionedRecent.has(entry.id)) { mentionedRecent.add(entry.id); wordOf.set(entry.id, 'хозяин в сцене'); }
   }
+  // The homes of the characters on stage: the place a card is tied to as a resident goes with the card, without anybody naming it
+  const homeIds = new Set();
+  const residenceIds = new Set(); // the rooms where somebody on stage lives (their own room, not the house around it)
+  const stageCardIds = new Set(stageCards.map(card => card.id));
+  for (const member of data.members ?? []) {
+    if (!member.cardId || !stageCardIds.has(member.cardId) || !byId.has(member.clanId)) continue;
+    if (byId.get(member.clanId).type !== 'room' || VISITOR_ROLE.test(String(member.role ?? ''))) continue;
+    residenceIds.add(member.clanId);
+    // a character tied to a room of the house is tied to the house as well: its basic information and the list of its rooms go too
+    for (let cursor = member.clanId, seen = new Set(); cursor && byId.has(cursor) && !seen.has(cursor) && byId.get(cursor).type === 'room'; cursor = byId.get(cursor).parentId) { seen.add(cursor); homeIds.add(cursor); }
+  }
+  const homeTalk = HOME_TALK.test(lastText);
   // Places marked by hand (the drawer): only they go. «Мы здесь» sends the whole record, what holds it and «Направляемся» send
   // the basic information alone; no other place comes in by the words of the posts.
   const markedHere = byId.has(scene.mark?.here) ? scene.mark.here : '';
@@ -434,7 +455,9 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
     // an expression of the world is of use only when the narrator has it before it writes: its meaning goes with every reply
     if (entry.type === 'expression' && section.kind === 'essence' && rule !== 'secret' && rule !== 'never') return { tier: TIER.always, rule: 'always', note: 'живая речь мира' };
     if (rule === 'always') return { tier: TIER.always, rule };
+    if (rule === 'home') return homeIds.has(entry.id) ? { tier: TIER.home, rule, note: 'здесь живёт герой, который сейчас в сцене' } : null;
     if (rule === 'scene') {
+      if (section.title === PLAN_TITLE && homeIds.has(entry.id) && homeTalk) return { tier: TIER.home, rule: 'home', note: 'речь о доме, где живёт герой сцены: планировка' };
       if (holders.has(entry.id)) return { tier: TIER.scene, rule };
       const habitat = holderNames.length ? habitatOf(entry) : '';
       if (habitat && holderNames.some(name => habitat.includes(name))) return { tier: TIER.scene, rule, note: 'место сцены входит в ареал' };
@@ -472,6 +495,29 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
       .map(member => ({ name: member.cardId ? names[member.cardId] : member.name, role: member.role, branch: member.branch })).filter(member => member.name)
       .map(member => `${member.name}${member.role ? ` — ${member.role}` : ''}${member.branch ? ` (${member.branch})` : ''}`);
     return lines.length ? [{ id: `members:${entry.id}`, kind: 'members', title: entry.type === 'clan' ? 'Члены рода' : entry.type === 'room' ? 'Кто здесь живёт и бывает' : entry.type === 'companion' ? 'Хозяева' : 'Участники', text: lines.join('; '), when: 'mention', keys: [] }] : [];
+  };
+  /** Who lives in this very room: a room of two is shared, and neither thinks of it as the other's. */
+  const residentsSection = entry => {
+    if (!residenceIds.has(entry.id)) return [];
+    const names = scene.cardNames ?? {};
+    const people = [...new Set((data.members ?? []).filter(member => member.clanId === entry.id && !VISITOR_ROLE.test(String(member.role ?? '')))
+      .map(member => (member.cardId ? names[member.cardId] : member.name)).filter(Boolean))];
+    if (!people.length) return [];
+    const house = byId.get(entry.parentId)?.type === 'room' ? byId.get(entry.parentId).name : '';
+    const text = people.length > 1
+      ? `${people.join(', ')} live in this room together: it is ONE shared room, the same place for all of them (nobody has another room of their own here). They know each other are in it and treat it as common ground.`
+      : `${people[0]} lives in this room: it is their own room.`;
+    return [{ id: `residents:${entry.id}`, kind: 'residents', title: 'Кто здесь живёт', text: `${text}${house ? ` The room is part of «${house}».` : ''}`, when: 'home', keys: [] }];
+  };
+  /** What the house has: its rooms by name (from the plan, else its own rooms), said to go every reply while one who lives here is on stage. */
+  const homeSection = entry => {
+    if (!homeIds.has(entry.id)) return [];
+    const bare = name => String(name ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const fromPlan = (entry.plan?.floors ?? []).flatMap(floor => (floor.rooms ?? []).map(room => bare(byId.get(room.entryId)?.name ?? room.name)));
+    const own = candidates.filter(other => other.parentId === entry.id && other.type === 'room').map(other => bare(other.name));
+    const rooms = [...new Set((fromPlan.length ? fromPlan : own).filter(name => name && !PLACEHOLDER_ROOM.test(name)))]; // «Новая комната» tells nothing
+    if (!rooms.length) return [];
+    return [{ id: `rooms:${entry.id}`, kind: 'rooms', title: 'Какие в доме есть помещения', text: `${rooms.join(', ')}. These are all the rooms of the house: there is no other room (no guest room or spare bedroom unless it is listed). Do not invent one; if the story needs a place to sleep, use only these or say that there is none.`, when: 'home', keys: [] }];
   };
   /** How a beast carries people: a speed written in the card must not turn a rare beast into ordinary transport. */
   const rideSection = entry => {
@@ -527,6 +573,7 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
   /** What a place gives while places are marked by hand; undefined: this record goes by its own rules. */
   const markedHit = (entry, section) => {
     if (!placed || !placeKinds.has(entry.type)) return undefined;
+    if (homeIds.has(entry.id) && entry.id !== markedHere && !aboutOnly.has(entry.id) && (section.when === 'home' || section.kind === 'essence' || (section.title === PLAN_TITLE && homeTalk))) return sectionHit(entry, section);
     if (entry.id === markedHere) return section.when === 'secret' ? sectionHit(entry, section) : { tier: TIER.scene, rule: 'scene', note: 'отмечено: мы здесь' };
     if (section.when === 'always') return { tier: TIER.always, rule: 'always' };
     if (section.kind === 'furniture') return holdsUs(entry.id) ? { tier: TIER.scene, rule: 'scene', note: 'обстановка комнаты, где мы' } : null;
@@ -537,7 +584,7 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
     return null;
   };
   for (const entry of candidates) {
-    const texted = [...entry.sections, ...membersSection(entry), ...rideSection(entry), ...(mapSections.has(entry.id) ? [mapSections.get(entry.id)] : []), ...(furniture.has(entry.id) ? [furniture.get(entry.id)] : [])].filter(section => section.text.trim());
+    const texted = [...entry.sections, ...homeSection(entry), ...residentsSection(entry), ...membersSection(entry), ...rideSection(entry), ...(mapSections.has(entry.id) ? [mapSections.get(entry.id)] : []), ...(furniture.has(entry.id) ? [furniture.get(entry.id)] : [])].filter(section => section.text.trim());
     const hitsHere = [];
     const skipped = [];
     for (const section of texted) {

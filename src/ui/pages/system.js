@@ -893,20 +893,20 @@ export function createSystemPages(ctx) {
     return card;
   }
 
-  /** «Спросить у энциклопедии»: a model of its own for the winged eye, and which embeddings it searches with. */
+  /** «Мир» в окне Сиесты: a model of its own for her answers, and which embeddings it searches with. */
   function renderAskApi() {
     const own = { mode: 'off', ...(ctx.snapshot.settings?.askModel ?? {}) };
     const sense = { sense: 'shared', ...(ctx.snapshot.settings?.askWorld ?? {}) };
     const card = element('div', { className: 'card settings', style: { marginTop: '14px' } }, [
-      element('h3', { text: 'Йормуг, хранитель энциклопедии' }),
-      element('p', { className: 'muted', style: { fontSize: '11px', marginTop: '0' }, text: 'Отвечает на вопросы о мире чата. Он работает на модели: чем она умнее, тем лучше ответы. Модель сама выбирает, какие записи открыть, и сопоставляет их. На один вопрос о большом мире уходит 2–3 запроса.' }),
+      element('h3', { text: 'Сиеста: своя модель' }),
+      element('p', { className: 'muted', style: { fontSize: '11px', marginTop: '0' }, text: 'Эта модель отвечает за всё, что делает Сиеста сама: разговор с ней, суфлёр, вопросы о мире, проверка перевода. Она не зависит от модели, которая пишет историю: выберите здесь профиль или свой адрес, и Сиеста сможет отвечать, пока рассказчик пишет пост. Если оставить «как у вспомогательного API», а он выключен, она отвечает основной моделью чата. На один вопрос о большом мире уходит 2–3 запроса.' }),
     ]);
     const field = (label, control, hint) => element('div', { className: 'field' }, [
       element('label', { text: label }), control, ...(hint ? [element('p', { className: 'muted', style: { fontSize: '11px', margin: '0' }, text: hint })] : []),
     ]);
     const choose = (label, options, value) => element('select', { 'aria-label': label }, options.map(([id, text]) => element('option', { value: id, text, selected: id === value })));
-    const mode = choose('Модель Йормуга', [['off', 'Как у вспомогательного API (галочка «Йормуг»)'], ['main', 'Модель чата (основная)'], ['profile', 'Профиль подключения SillyTavern'], ['custom', 'Свой URL (OpenAI-совместимый)']], own.mode);
-    const profileSelect = element('select', { 'aria-label': 'Профиль Йормуга' });
+    const mode = choose('Модель Сиесты', [['off', 'Как у вспомогательного API (галочка «Сиеста (вопросы к энциклопедии)»)'], ['main', 'Модель чата (основная)'], ['profile', 'Профиль подключения SillyTavern'], ['custom', 'Свой URL (OpenAI-совместимый)']], own.mode);
+    const profileSelect = element('select', { 'aria-label': 'Профиль Сиесты' });
     const fillProfiles = () => {
       const profiles = facade.invoke('onAuxProfiles', {}) ?? [];
       profileSelect.replaceChildren(element('option', { value: '', text: profiles.length ? 'Выберите профиль' : 'Профилей нет' }),
@@ -917,11 +917,11 @@ export function createSystemPages(ctx) {
       field('Профиль', profileSelect, 'Профиль создаётся в Connection Manager (значок вилки в верхней панели таверны). Ключ хранится в секретах SillyTavern.'),
       button('Обновить список профилей', 'btn', fillProfiles),
     ]);
-    const url = element('input', { type: 'text', value: own.url ?? '', placeholder: 'https://api.openai.com/v1', 'aria-label': 'URL API Йормуга' });
-    const key = element('input', { type: 'password', value: own.key ?? '', autocomplete: 'off', 'aria-label': 'Ключ API Йормуга' });
+    const url = element('input', { type: 'text', value: own.url ?? '', placeholder: 'https://api.openai.com/v1', 'aria-label': 'URL API Сиесты' });
+    const key = element('input', { type: 'password', value: own.key ?? '', autocomplete: 'off', 'aria-label': 'Ключ API Сиесты' });
     const reveal = button('👁', 'icon', () => { key.type = key.type === 'password' ? 'text' : 'password'; }, 'Показать или скрыть ключ');
     const modelList = element('datalist', { id: nextControlId('rs-ask-models') });
-    const model = element('input', { type: 'text', value: own.model ?? '', 'aria-label': 'Название модели Йормуга' });
+    const model = element('input', { type: 'text', value: own.model ?? '', 'aria-label': 'Название модели Сиесты' });
     model.setAttribute('list', modelList.id);
     const fetchModels = button('Получить модели', 'btn', async () => {
       fetchModels.disabled = true;
@@ -940,10 +940,10 @@ export function createSystemPages(ctx) {
       modelList,
       element('label', { className: 'roster-item', style: { margin: '10px 0 0' } }, [noThinking, 'Без размышлений (только OpenRouter): быстрее, но глупее']),
     ]);
-    const maxTokens = element('input', { type: 'number', min: 256, max: 32000, value: own.maxTokens ?? 6000, 'aria-label': 'Максимум токенов ответа Йормуга' });
+    const maxTokens = element('input', { type: 'number', min: 256, max: 32000, value: own.maxTokens ?? 6000, 'aria-label': 'Максимум токенов ответа Сиесты' });
     const common = field('Максимум токенов ответа', maxTokens, 'Модели с размышлениями тратят токены и на них — не ставьте слишком мало.');
-    const search = choose('Поиск по смыслу для Йормуга', [['shared', 'Как в «Смысловом поиске» ниже'], ['local', 'Своя локальная модель в браузере'], ['off', 'Выключен — искать только по словам']], sense.sense);
-    const senseModel = element('select', { 'aria-label': 'Локальная модель смысла для Йормуга' });
+    const search = choose('Поиск по смыслу для Сиесты', [['shared', 'Как в «Смысловом поиске» ниже'], ['local', 'Своя локальная модель в браузере'], ['off', 'Выключен — искать только по словам']], sense.sense);
+    const senseModel = element('select', { 'aria-label': 'Локальная модель смысла для Сиесты' });
     for (const item of facade.invoke('onLocalEmbeddingModels', {}) ?? []) senseModel.append(element('option', { value: item.id, text: item.label, selected: item.id === sense.senseModel }));
     const senseBlock = field('Локальная модель', senseModel, 'Скачивается один раз. Первый вопрос о большом мире считается долго (минуты), дальше числа берутся из памяти браузера.');
     const shared = ctx.snapshot.settings?.embeddings?.mode ?? 'off';
@@ -964,14 +964,14 @@ export function createSystemPages(ctx) {
     sync();
     const test = button('Проверить модель', 'btn', async () => {
       test.disabled = true;
-      setStatus('Проверяю модель Йормуга…');
+      setStatus('Проверяю модель Сиесты…');
       try { setStatus(await facade.invoke('onTestAskModel', collect())); }
       catch (error) { setStatus(error?.message || 'Модель не ответила', true); }
       finally { test.disabled = false; }
     });
     const save = button('Сохранить', 'btn primary', () => {
       act('onSettingsChange', { settings: collect() }, 'settings-change');
-      setStatus('Настройки Йормуга сохранены');
+      setStatus('Настройки Сиесты сохранены');
     });
     card.append(field('Модель', mode), profileBlock, customBlock, common, field('Поиск по смыслу (эмбеддинги)', search), sharedNote, senseBlock, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]));
     return card;

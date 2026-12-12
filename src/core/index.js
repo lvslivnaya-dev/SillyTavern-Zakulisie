@@ -38,7 +38,7 @@ export {
   CHRONICLE_MODES, auditChronicle, editSummaryMeta, freshView, sceneItems, setChronicleMode, tagList,
 } from './chronicle.js';
 export {
-  CALENDAR_LIMITS, EVENT_KINDS, INTENSITIES, MONTHS, REPEATS, addDays, anchorFor, parseTypedDate, calendarShortDate, clockOf, worldCalendarStep, buildCalendarPrompt, comingEvents, randomStart, dateOfDay, eventsOn, eventsWithQuests, monthView, questDeadlines, formatDate, fromTemplate, humanDate,
+  CALENDAR_LIMITS, EVENT_KINDS, INTENSITIES, MONTHS, REPEATS, addDays, anchorFor, parseTypedDate, calendarShortDate, clockOf, worldCalendarStep, buildCalendarPrompt, buildBirthdaysPrompt, comingEvents, randomStart, dateOfDay, eventsOn, eventsWithQuests, monthView, questDeadlines, formatDate, fromTemplate, humanDate,
   holidayEvents, normalizeCalendar, normalizeEvent, normalizeTemplates, occursOn, parseDate, shortDate, toTemplate, upcoming, weekdayOf,
 } from './calendar.js';
 export { SECRET_TEXT_LIMIT, cleanSecretText } from './secret-text.js';

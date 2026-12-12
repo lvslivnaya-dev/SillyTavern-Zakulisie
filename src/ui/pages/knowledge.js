@@ -240,7 +240,7 @@ export function createKnowledgePages(ctx) {
     const panel = element('div', { className: 'card ku-dossier' });
     const character = characters().find(item => characterId(item) === id);
     const tabs = element('div', { className: 'ku-tabs', role: 'tablist' });
-    for (const [key, label] of [['knows', 'Знания'], ['met', 'Знакомства'], ['looks', 'Внешность'], ['wardrobe', 'Гардероб'], ['items', 'Вещи']]) {
+    for (const [key, label] of [['knows', 'Знания'], ['met', 'Знакомства'], ['state', 'Состояние'], ['wardrobe', 'Гардероб'], ['items', 'Вещи']]) {
       const tab = button(label, dossierTab === key ? 'on' : '', () => { dossierTab = key; render(); });
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(dossierTab === key));
@@ -254,7 +254,7 @@ export function createKnowledgePages(ctx) {
       renderDeath(id),
       tabs,
       dossierTab === 'met' ? renderAcquaintances(id)
-        : dossierTab === 'looks' ? ctx.renderLooksTab(id)
+        : dossierTab === 'state' || dossierTab === 'looks' ? ctx.renderStateTab(id)
           : dossierTab === 'wardrobe' ? ctx.renderWardrobeTab(id)
           : dossierTab === 'items' ? ctx.renderHeldTab(id)
             : renderFacts(id),

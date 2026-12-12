@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_GM_PROMPT, GM_TAG, PROPOSAL_MARK, acceptProposal, addMessage, buildGmPrompt, buildGmRequest, clearTalk, continueTalk, editConclusion,
-  emptyGm, normalizeGm, rejectProposal, removeConclusion, setProposal, splitReply, toggleConclusion,
+  emptyGm, normalizeGm, rejectProposal, removeConclusion, resolveAssistant, setProposal, splitReply, toggleConclusion,
 } from '../src/core/gm-assistant.js';
 
 test('the talk and the proposal: «да» makes a standing note, «нет» throws it away, «ещё не всё» keeps talking', () => {
@@ -89,4 +89,14 @@ test('Сиеста одна: обращения и пол настраивают
   assert.ok(request[0].content.includes('Сиеста'), 'имя в промпте');
   assert.ok(!buildGmRequest({ prompt: '', assistant: resolveAssistant({}), gm: emptyGm() })[0].content.includes('Карточка автора'), 'пустая карточка не добавляется');
   assert.ok(!buildGmPrompt(acceptProposal(setProposal(emptyGm(), 'x'))).includes('Любит'), 'карточка не попадает в заметки рассказчику');
+});
+
+test('суфлёр знает мир чата: записи энциклопедии идут только в запрос ей, рассказчику не уходят', () => {
+  const gm = emptyGm();
+  const without = buildGmRequest({ prompt: '', assistant: resolveAssistant({}), gm })[0].content;
+  assert.ok(!without.includes('Ты знаешь мир этого чата'), 'без мира блока нет');
+  const withWorld = buildGmRequest({ prompt: '', assistant: resolveAssistant({}), gm, worldNotes: 'Миры в чате: «Йорлуг».\n\n## Эльфы — Раса\nЖивут в лесу.' })[0].content;
+  assert.ok(withWorld.includes('Ты знаешь мир этого чата') && withWorld.includes('Живут в лесу.'));
+  assert.ok(!buildGmPrompt(gm).includes('Живут'), 'рассказчику не уходит');
+  assert.ok(buildGmRequest({ prompt: '', gm, worldNotes: 'x'.repeat(50000) })[0].content.length < 30000, 'записей не больше предела');
 });

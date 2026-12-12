@@ -10,6 +10,8 @@ let label = null;
 const listeners = new Set();
 
 function emit() {
+  // Сиеста в углу окна узнаёт об этом без прямой связи и садится думать или переводить
+  try { globalThis.document?.dispatchEvent?.(new CustomEvent('zk-busy', { detail: getBusy() })); } catch { /* вне браузера сигнала нет */ }
   for (const listener of listeners) {
     try { listener(getBusy()); }
     catch (error) { console.error('[Kulisy] Busy listener failed.', error); }

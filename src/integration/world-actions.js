@@ -152,6 +152,13 @@ export function createWorldCallbacks(deps) {
       if (!String(text ?? '').trim()) throw new Error('Опишите, что изменилось.');
       return run('feature.add', { entityId, item: { id: uniqueId('feature'), text, kind } }, `${nameOf(entityId)}: ${text}`);
     },
+    onAddMakeover: ({ entityId, text, was = '', knownBy = [] }) => {
+      requireCharacter(entityId);
+      if (!String(text ?? '').trim()) throw new Error('Опишите, как героя теперь видят.');
+      return run('makeover.add', { entityId, item: { id: uniqueId('makeover'), text, was, knownBy } }, `${nameOf(entityId)}: перемена облика — ${text}`);
+    },
+    onUpdateMakeover: ({ entityId, makeoverId, changes }) => run('makeover.update', { entityId, makeoverId, changes }, 'Ручная правка перемены облика'),
+    onRemoveMakeover: ({ entityId, makeoverId }) => run('makeover.remove', { entityId, makeoverId }, 'Перемена облика убрана'),
     onUpdateFeature: ({ entityId, featureId, changes }) => run('feature.update', { entityId, featureId, changes }, 'Ручная правка внешности'),
     onRemoveFeature: ({ entityId, featureId }) => run('feature.remove', { entityId, featureId }, 'Черта внешности убрана'),
 
