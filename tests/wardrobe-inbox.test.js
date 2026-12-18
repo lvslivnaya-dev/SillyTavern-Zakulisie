@@ -43,38 +43,40 @@ test('plugin: the tree is created once; nothing outside it is made', async () =>
   await call(handlers.folder, request(user, { body: { folder: pictures } }));
   const prepared = await call(handlers.treePrepare, request(user, { body: { dirs: [...allInboxDirectories(), '../evil', 'a/../../b', 'Персона/./x'] } }));
   assert.equal(prepared.body.created, allInboxDirectories().length);
-  assert.ok(fs.existsSync(path.join(pictures, INBOX, 'Персона', 'Женское', 'Верх')));
-  assert.ok(fs.existsSync(path.join(pictures, INBOX, 'Персонажи', 'Мужское', 'Татуировки')));
+  assert.ok(fs.existsSync(path.join(pictures, INBOX, 'Женское', 'Верх')));
+  assert.ok(fs.existsSync(path.join(pictures, INBOX, 'Мужское', 'Татуировки')));
+  assert.equal(fs.existsSync(path.join(pictures, INBOX, 'Персона')) || fs.existsSync(path.join(pictures, INBOX, 'Персонажи')), false, 'no split into persona and characters');
+  assert.ok(allInboxDirectories().every(dir => !/^Перс/.test(dir)));
   assert.equal(fs.existsSync(path.join(pictures, 'evil')), false);
   assert.equal((await call(handlers.treePrepare, request(user, { body: { dirs: allInboxDirectories() } }))).body.created, 0);
 });
 
 test('plugin: list, serve, save, move and delete pictures of the tree — the file stays in the folder', async () => {
   const { user, handlers, tree } = await setUp();
-  const dresses = path.join(tree, 'Персона', 'Женское', 'Платья');
+  const dresses = path.join(tree, 'Женское', 'Платья');
   fs.writeFileSync(path.join(dresses, 'розовое платье #1.JPG'), PNG);
   fs.writeFileSync(path.join(dresses, 'notes.txt'), 'no');
   const listed = (await call(handlers.treeList, request(user))).body.files;
-  assert.deepEqual(listed.map(file => file.public), [`${TREE}Персона/Женское/Платья/розовое платье #1.JPG`]);
+  assert.deepEqual(listed.map(file => file.public), [`${TREE}Женское/Платья/розовое платье #1.JPG`]);
   assert.equal(cleanImagePath(listed[0].public), listed[0].public, 'a card may keep this path');
 
   const url = imageUrl(listed[0].public);
-  assert.equal(url, '/api/plugins/kulisy-images/wardrobe/%D0%9F%D0%B5%D1%80%D1%81%D0%BE%D0%BD%D0%B0/%D0%96%D0%B5%D0%BD%D1%81%D0%BA%D0%BE%D0%B5/%D0%9F%D0%BB%D0%B0%D1%82%D1%8C%D1%8F/%D1%80%D0%BE%D0%B7%D0%BE%D0%B2%D0%BE%D0%B5%20%D0%BF%D0%BB%D0%B0%D1%82%D1%8C%D0%B5%20%231.JPG');
+  assert.equal(url, '/api/plugins/kulisy-images/wardrobe/%D0%96%D0%B5%D0%BD%D1%81%D0%BA%D0%BE%D0%B5/%D0%9F%D0%BB%D0%B0%D1%82%D1%8C%D1%8F/%D1%80%D0%BE%D0%B7%D0%BE%D0%B2%D0%BE%D0%B5%20%D0%BF%D0%BB%D0%B0%D1%82%D1%8C%D0%B5%20%231.JPG');
   const served = await call(handlers.treeFile, request(user, { path: url.slice('/api/plugins/kulisy-images/wardrobe'.length) }));
   assert.equal(served.file, path.join(dresses, 'розовое платье #1.JPG'));
 
-  const saved = await call(handlers.treeUpload, request(user, { body: { image: PNG.toString('base64'), format: 'png', dir: 'Персона/Женское/Платья', filename: 'Розовое: платье?' } }));
-  assert.equal(saved.body.path, `${TREE}Персона/Женское/Платья/Розовое платье.png`, 'Cyrillic kept, forbidden signs dropped');
-  const again = await call(handlers.treeUpload, request(user, { body: { image: PNG.toString('base64'), format: 'png', dir: 'Персона/Женское/Платья', filename: 'Розовое платье' } }));
-  assert.equal(again.body.path, `${TREE}Персона/Женское/Платья/Розовое платье (2).png`, 'never overwrites');
+  const saved = await call(handlers.treeUpload, request(user, { body: { image: PNG.toString('base64'), format: 'png', dir: 'Женское/Платья', filename: 'Розовое: платье?' } }));
+  assert.equal(saved.body.path, `${TREE}Женское/Платья/Розовое платье.png`, 'Cyrillic kept, forbidden signs dropped');
+  const again = await call(handlers.treeUpload, request(user, { body: { image: PNG.toString('base64'), format: 'png', dir: 'Женское/Платья', filename: 'Розовое платье' } }));
+  assert.equal(again.body.path, `${TREE}Женское/Платья/Розовое платье (2).png`, 'never overwrites');
 
-  const moved = await call(handlers.treeMove, request(user, { body: { path: `/${again.body.path}`, dir: 'Персона/Женское/Юбки' } }));
-  assert.equal(moved.body.path, `${TREE}Персона/Женское/Юбки/Розовое платье (2).png`);
-  assert.ok(fs.existsSync(path.join(tree, 'Персона', 'Женское', 'Юбки', 'Розовое платье (2).png')));
+  const moved = await call(handlers.treeMove, request(user, { body: { path: `/${again.body.path}`, dir: 'Женское/Юбки' } }));
+  assert.equal(moved.body.path, `${TREE}Женское/Юбки/Розовое платье (2).png`);
+  assert.ok(fs.existsSync(path.join(tree, 'Женское', 'Юбки', 'Розовое платье (2).png')));
   assert.equal(fs.existsSync(path.join(dresses, 'Розовое платье (2).png')), false);
 
   assert.equal((await call(handlers.treeDelete, request(user, { body: { path: moved.body.path } }))).statusCode, 200);
-  assert.equal(fs.existsSync(path.join(tree, 'Персона', 'Женское', 'Юбки', 'Розовое платье (2).png')), false);
+  assert.equal(fs.existsSync(path.join(tree, 'Женское', 'Юбки', 'Розовое платье (2).png')), false);
   assert.ok(fs.existsSync(path.join(dresses, 'notes.txt')), 'other files are never touched');
 });
 
@@ -105,10 +107,12 @@ test('paths: the folder gives shelf, gender and section; a file name becomes the
   assert.equal(nameFromFile('Нижнее_бельё_кружевное.webp'), 'Нижнее бельё кружевное');
   assert.equal(nameFromFile('0c3bc6be015aba5da46e766166bc1b54.jpg'), '');
   assert.equal(nameFromFile('Screenshot 2026-11-07 101010.png'), '');
-  assert.equal(treeDirFor({ shelf: 'persona', gender: 'unisex', category: 'nails' }), 'Персона/Унисекс/Маникюр');
-  assert.equal(treeDirOf(`${TREE}Персона/Унисекс/Маникюр/a.png`), 'Персона/Унисекс/Маникюр');
+  assert.equal(treeDirFor({ shelf: 'persona', gender: 'unisex', category: 'nails' }), 'Унисекс/Маникюр', 'the old shelf of a card no longer makes a folder');
+  assert.equal(treeDirOf(`${TREE}Унисекс/Маникюр/a.png`), 'Унисекс/Маникюр');
+  assert.deepEqual(placeFromPath('Женское/Платья/розовое платье.jpg'), { shelf: 'characters', gender: 'female', category: 'dresses', name: 'розовое платье', problem: '' });
+  assert.match(placeFromPath('Верх/x.png').problem, /Верх/);
   assert.equal(isTreeImage(`/${TREE}x.png`), true);
-  assert.equal(new Set(allInboxDirectories()).size, 2 * 3 * 16 + 1, 'the whole tree plus «Вещи» for the library things');
+  assert.equal(new Set(allInboxDirectories()).size, 3 * 16 + 1, 'the whole tree (gender × section, no persona/characters level) plus «Вещи» for the library things');
   assert.deepEqual(inboxDirectories(), allInboxDirectories(), 'the whole tree is made up front: no section or gender folder is missing');
   assert.deepEqual(newTreeFiles([{ path: 'Вещи/a.jpg', public: 'x/Вещи/a.jpg' }], []), [], 'things are not wardrobe cards');
   assert.deepEqual(newTreeFiles([{ public: `${TREE}a.png` }, { public: `${TREE}b.png` }], [{ image: `/${TREE}a.png` }]).map(file => file.public), [`${TREE}b.png`]);
@@ -145,8 +149,8 @@ test('import: cards point at the files where they lie; the model fills only what
   assert.equal(dress.name, 'розовое платье', 'a real file name stays the name');
   assert.equal(jacket.category, 'outerwear', 'no section folder: the model chose it');
   assert.equal(jacket.gender, 'male', 'the gender folder wins over the model');
-  assert.deepEqual(moves, [[`${TREE}Персонажи/Мужское/IMG_1.png`, 'Персонажи/Мужское/Верхняя одежда']], 'the file went into the section the model chose');
-  assert.equal(jacket.image, `${TREE}Персонажи/Мужское/Верхняя одежда/IMG_1.png`);
+  assert.deepEqual(moves, [[`${TREE}Персонажи/Мужское/IMG_1.png`, 'Мужское/Верхняя одежда']], 'the file went into the section the model chose');
+  assert.equal(jacket.image, `${TREE}Мужское/Верхняя одежда/IMG_1.png`);
   assert.deepEqual(progress, ['add:1/2', 'add:2/2', 'describe:1/2', 'describe:2/2'], 'all cards first, describing after');
   assert.equal(newTreeFiles(files.slice(0, 1), store.get().cards).length, 0, 'a taken picture is not new any more');
 });
@@ -175,8 +179,8 @@ test('a card that changes section takes its picture to that folder; server pictu
   await callbacks.onWardrobeImportInbox({});
   const card = store.get().cards[0];
   await callbacks.onWardrobeUpdateCard({ cardId: card.id, changes: { category: 'skirts' } });
-  assert.deepEqual(moves, [[`${TREE}Персона/Женское/Верх/a.png`, 'Персона/Женское/Юбки']]);
-  assert.equal(store.get().cards[0].image, `${TREE}Персона/Женское/Юбки/a.png`);
+  assert.deepEqual(moves, [[`${TREE}Персона/Женское/Верх/a.png`, 'Женское/Юбки']]);
+  assert.equal(store.get().cards[0].image, `${TREE}Женское/Юбки/a.png`);
   await callbacks.onWardrobeUpdateCard({ cardId: card.id, changes: { name: 'Юбка' } });
   assert.equal(moves.length, 1, 'same section: nothing moves');
 });
@@ -191,9 +195,9 @@ test('moving to the folder: wardrobe pictures go into their section folders, nam
     remove: async () => {},
   });
   assert.equal(result.moved, 2);
-  assert.deepEqual(copies[0], ['/user/images/kulisy-wardrobe/wear_1.jpg', { dir: 'Персона/Женское/Платья', name: 'Белое платье' }]);
+  assert.deepEqual(copies[0], ['/user/images/kulisy-wardrobe/wear_1.jpg', { dir: 'Женское/Платья', name: 'Белое платье' }]);
   assert.equal(copies[1][1], null, 'library pictures are not part of the wardrobe tree');
-  assert.equal(cards.cards[0].image, `${TREE}Персона/Женское/Платья/Белое платье.jpg`);
+  assert.equal(cards.cards[0].image, `${TREE}Женское/Платья/Белое платье.jpg`);
 });
 
 test('import: pictures of «Вещи» become things of the library (folder «Вещи», a folder per subfolder), and are never wardrobe cards', async () => {

@@ -133,7 +133,7 @@ test('wardrobe: «Сохранить» saves what was typed and closes the card'
     name.dispatchEvent(new dom.window.Event('input'));
     [...shadow.querySelectorAll('.ku-wcard button')].find(node => node.textContent === 'Сохранить').click();
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(calls.find(([handler]) => handler === 'onWardrobeUpdateCard')?.[1], { cardId: card.id, changes: { name: 'Худи Хины', shelf: 'characters', gender: 'female', category: 'top', description: '', placement: '' } });
+    assert.deepEqual(calls.find(([handler]) => handler === 'onWardrobeUpdateCard')?.[1], { cardId: card.id, changes: { name: 'Худи Хины', gender: 'female', category: 'top', description: '', placement: '' } });
     assert.equal(shadow.querySelector('.ku-wcard'), null);
   } finally { studio.destroy(); }
 });

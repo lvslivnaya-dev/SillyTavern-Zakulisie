@@ -65,7 +65,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
   root.innerHTML = `
     <div class="pud-peek-stage"></div>
     <div class="pud-peek-clock" hidden role="timer"><span class="pud-peek-clock-time"></span><small class="pud-peek-clock-phase"></small><span class="pud-peek-clock-btns"><button type="button" class="pud-peek-clock-btn" data-clock-do="toggle" title="Запустить или остановить">▶</button><button type="button" class="pud-peek-clock-btn" data-clock-do="reset" title="Сбросить">↺</button><button type="button" class="pud-peek-clock-btn" data-clock-do="hide" title="Убрать таймер">×</button></span></div>
-    <div class="pud-peek-dock" role="toolbar" aria-label="Что умеет Сиеста">${DOCK.map(item => `<button type="button" class="pud-peek-dockbtn" data-dock="${item.id}" title="${escapeHtml(item.title ?? item.label)}"><span aria-hidden="true">${item.icon}</span>${escapeHtml(item.label)}</button>`).join('')}</div>
+    <div class="pud-peek-dock" role="toolbar" aria-label="Что умеет Сиеста"><button type="button" class="pud-peek-dockfold" data-dock-fold aria-expanded="true" title="Свернуть кнопки">▾</button>${DOCK.map(item => `<button type="button" class="pud-peek-dockbtn" data-dock="${item.id}" title="${escapeHtml(item.title ?? item.label)}"><span aria-hidden="true">${item.icon}</span>${escapeHtml(item.label)}</button>`).join('')}</div>
     <div class="pud-peek-bubble" role="status">
       <button type="button" class="pud-peek-x" data-do="close" title="Закрыть" aria-label="Закрыть облачко">×</button>
       <span class="pud-peek-emoji" aria-hidden="true"></span><span class="pud-peek-text"></span>
@@ -155,12 +155,20 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
       armRest();
     }, restDelayMs());
   };
+  /** Панель кнопок свёрнута: остаётся одна маленькая кнопка, чтобы развернуть. */
+  const paintFold = () => {
+    const folded = cfg().dockFolded === true;
+    dockEl.classList.toggle('folded', folded);
+    const fold = dockEl.querySelector('[data-dock-fold]');
+    if (fold) { fold.setAttribute('aria-expanded', String(!folded)); fold.textContent = folded ? '▸ Кнопки' : '▾'; fold.title = folded ? 'Показать кнопки' : 'Свернуть кнопки'; }
+  };
   /** Размер или угол поменялись: картинка пересчитывается на месте. */
   const applyLook = () => {
     root.hidden = !cfg().enabled;
     siesta?.relayout({ sizeK: sizeK(), corner: cornerOf() });
     paintBox();
     dockEl.hidden = cfg().dock === false;
+    paintFold();
     // кнопки под ней занимают место: без них она стоит в самом углу, с ними выше
     root.style.setProperty('--peek-dock', dockEl.hidden ? '0px' : `${(dockEl.offsetHeight || 0) + 8}px`);
     applyPos();
@@ -249,6 +257,7 @@ export function startPeek(doc, { context, settings, save, shared = {} }) {
   };
   const onRootClick = event => {
     if (dragged) { dragged = false; return; }
+    if (event.target.closest?.('[data-dock-fold]')) { cfg().dockFolded = !cfg().dockFolded; persist(); applyLook(); return; }
     const dock = event.target.closest?.('[data-dock]')?.dataset.dock;
     if (dock) { openDock(dock); return; }
     const clockDo = event.target.closest?.('[data-clock-do]')?.dataset.clockDo;

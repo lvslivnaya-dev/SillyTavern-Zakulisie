@@ -2,11 +2,13 @@
  * The wardrobe inbox: a folder tree on the computer (kept by the server plugin
  * kulisy-images) where pictures are dropped by hand and become cards.
  *
- *   <папка>/Гардероб/<Персона|Персонажи>/<Женское|Унисекс|Мужское>/<раздел>/картинка.jpg
+ *   <папка>/Гардероб/<Женское|Унисекс|Мужское>/<раздел>/картинка.jpg
  *
- * The folder a picture lies in gives the card its shelf, gender and section; a picture
+ * The folder a picture lies in gives the card its gender and section; a picture
  * higher up (no section, or no gender) gets them from the model when describing is on.
  * Folder names are the page's own labels, so the tree reads like the wardrobe.
+ * The wardrobe is one for all: there is no «Персона»/«Персонажи» level any more. Pictures that
+ * still lie in such folders (made before) are read as before: that level is skipped.
  */
 import { WARDROBE_CATEGORIES, WARDROBE_GENDERS, WARDROBE_SHELVES } from '../core/index.js';
 
@@ -30,7 +32,7 @@ const CATEGORIES = lookup(WARDROBE_CATEGORIES);
 export const THINGS_DIR = 'Вещи';
 
 /**
- * The folders made up front: the whole tree («Вещи» and shelf × gender × section), so that every section has its place to drop pictures into
+ * The folders made up front: the whole tree («Вещи» and gender × section), so that every section has its place to drop pictures into
  * and none is missing when one looks into the folder. Only these are made; nothing outside the tree ever is.
  */
 export function inboxDirectories() {
@@ -40,22 +42,19 @@ export function inboxDirectories() {
 /** Every possible folder of the tree, relative to «Гардероб». */
 export function allInboxDirectories() {
   const dirs = [THINGS_DIR];
-  for (const shelf of Object.values(WARDROBE_SHELVES)) {
-    for (const gender of Object.values(WARDROBE_GENDERS)) {
-      for (const [, section] of WARDROBE_CATEGORIES) dirs.push(`${shelf}/${gender}/${section}`);
-    }
+  for (const gender of Object.values(WARDROBE_GENDERS)) {
+    for (const [, section] of WARDROBE_CATEGORIES) dirs.push(`${gender}/${section}`);
   }
   return dirs;
 }
 
 const SECTION_LABELS = Object.fromEntries(WARDROBE_CATEGORIES);
 
-/** The folder of the tree a card's picture belongs in: 'Персона/Женское/Платья'. */
+/** The folder of the tree a card's picture belongs in: 'Женское/Платья'. */
 export function treeDirFor(card) {
-  const shelf = WARDROBE_SHELVES[card?.shelf] ?? WARDROBE_SHELVES.characters;
   const gender = WARDROBE_GENDERS[card?.gender] ?? WARDROBE_GENDERS.female;
   const section = SECTION_LABELS[card?.category] ?? SECTION_LABELS.top;
-  return `${shelf}/${gender}/${section}`;
+  return `${gender}/${section}`;
 }
 
 /** Pictures of the tree no card points at yet: the ones dropped in by hand. */
@@ -80,19 +79,17 @@ export function nameFromFile(fileName) {
 }
 
 /**
- * 'Персона/Женское/Верх/фото.jpg' → { shelf, gender, category, name, problem }.
+ * 'Женское/Верх/фото.jpg' → { shelf, gender, category, name, problem }.
  * Missing levels are '' (the model may fill them); an unknown folder name is a problem.
+ * An old first level «Персона»/«Персонажи» is skipped (it only sets the old, unused `shelf` of the card).
  */
 export function placeFromPath(relativePath) {
   const parts = String(relativePath ?? '').split('/').filter(Boolean);
   const fileName = parts.pop() ?? '';
   const place = { shelf: 'characters', gender: '', category: '', name: nameFromFile(fileName), problem: '' };
-  const [shelfName, genderName, sectionName] = parts;
-  if (shelfName !== undefined) {
-    const shelf = SHELVES.get(norm(shelfName));
-    if (!shelf) return { ...place, problem: `Непонятная папка «${shelfName}»: нужна «${WARDROBE_SHELVES.persona}» или «${WARDROBE_SHELVES.characters}».` };
-    place.shelf = shelf;
-  }
+  const oldShelf = parts.length ? SHELVES.get(norm(parts[0])) : undefined;
+  if (oldShelf) { place.shelf = oldShelf; parts.shift(); }
+  const [genderName, sectionName] = parts;
   if (genderName !== undefined) {
     const gender = GENDERS.get(norm(genderName));
     if (!gender) return { ...place, problem: `Непонятная папка «${genderName}»: нужна «Женское», «Унисекс» или «Мужское».` };

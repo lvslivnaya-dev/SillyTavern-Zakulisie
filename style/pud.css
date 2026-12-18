@@ -5470,6 +5470,10 @@ body.pud-on .pud-peek-dock {
 }
 body.pud-on #pud-peek[data-corner='left'] .pud-peek-dock { right: auto; left: 0; }
 body.pud-on .pud-peek-dock[hidden] { display: none; }
+body.pud-on .pud-peek-dockfold { grid-column: 1 / -1; justify-self: end; min-height: 20px; padding: 0 10px; border: 1px solid var(--pud-line); border-radius: 10px; font: inherit; font-size: 11px; line-height: 1; color: var(--pud-ink2); background: rgb(var(--pud-card-rgb) / 0.8); cursor: pointer; }
+body.pud-on #pud-peek[data-corner='left'] .pud-peek-dockfold { justify-self: start; }
+body.pud-on .pud-peek-dockfold:hover, body.pud-on .pud-peek-dockfold:focus-visible { border-color: var(--pud-rose2); background: var(--pud-rose3); }
+body.pud-on .pud-peek-dock.folded .pud-peek-dockbtn { display: none; }
 body.pud-on .pud-peek-dockbtn {
   position: relative;
   display: flex;
@@ -5938,6 +5942,17 @@ body.pud-on[data-pud-skin="note"] .pud-win-close,
 body.pud-on[data-pud-skin="note"] .ku-win-close {
   border-radius: 3px;
 }
+/* the dock on the left: a sheet of the notebook too (ruled lines, butter-coloured heads, hand-written titles), not a grey slab */
+body.pud-on[data-pud-skin="note"] #ku-dock {
+  background: linear-gradient(transparent 21px, color-mix(in srgb, var(--pud-rose) 24%, transparent) 22px) 0 0 / 100% 22px, var(--ku-window-tint);
+}
+body.pud-on[data-pud-skin="note"] #ku-dock .ku-dk-drawer { border-bottom: 1px solid var(--pud-line); }
+body.pud-on[data-pud-skin="note"] #ku-dock .ku-tile.ku-dk-head { background: var(--pud-butter-soft); border-radius: 0; }
+body.pud-on[data-pud-skin="note"] #ku-dock .ku-tile.ku-dk-head:hover { background: var(--pud-butter); }
+body.pud-on[data-pud-skin="note"] #ku-dock .ku-tile.ku-dk-head.on { background: var(--pud-butter); }
+body.pud-on[data-pud-skin="note"] #ku-dock .ku-dk-head .ku-tile-name { font-family: 'Segoe Print', 'Comic Sans MS', cursive; font-size: 1em; color: var(--pud-ink); }
+body.pud-on[data-pud-skin="note"] #ku-dock .ku-dk-scene { background: transparent; border-radius: 0; }
+body.pud-on[data-pud-skin="note"] #ku-dock .ku-dk-scene:hover { background: var(--pud-butter-soft); }
 body.pud-on[data-pud-skin="note"]:not(.documentstyle):not(.waifuMode) #chat .mes .mes_block {
   border: 1px solid var(--pud-line); border-radius: 4px; box-shadow: 2px 3px 0 color-mix(in srgb, var(--pud-ink) 12%, transparent);
 }

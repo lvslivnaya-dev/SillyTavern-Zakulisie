@@ -237,6 +237,7 @@ import { classifyAutoSecrets, composeSecret, foldEvents } from './src/integratio
 import { openSecretDialog } from './src/integration/secret-dialog.js';
 import { mountSelectionChip } from './src/integration/selection-chip.js';
 import { openRecordDialog } from './src/integration/record-dialog.js';
+import { composeFact, findSimilarFact, FACT_PLACES } from './src/integration/fact-compose.js';
 import { companionsOnStage } from './src/core/companions-stage.js';
 import { applySeeds, seedFromCards } from './src/core/relation-kinds.js';
 import { scanRelationSeeds } from './src/integration/relation-seed-scan.js';
@@ -7188,25 +7189,58 @@ ${replyText}` });
   }
 
   const reportSecretError = error => globalThis.toastr?.error?.(error?.message ?? String(error), 'Закулисье');
-  /** A selected passage → a headcanon, a memory or a tension, checked in a small window first. */
-  async function createRecordFlow(kind, { text }) {
+  /**
+   * A selected passage → a fact. The model reads it with the posts around, says whom it is about and where it goes
+   * («Канон», «Между ними · Было», «Между ними · Заведено»); she checks it in a small window. What already stands for these
+   * people in about the same words is not written twice, and one group of people is always one card (the key is sorted).
+   */
+  async function createFactFlow({ text, messageIndex }) {
+    const ctx = SillyTavern.getContext();
+    const chatId = ctx.getCurrentChatId();
+    const roster = Object.values(state.entities).filter(entity => entity.name !== 'Narrator').map(entity => ({ id: entity.id, name: entity.name }));
+    const composed = await composeFact(routedContext(ctx, settings, 'discovery'), state, {
+      text, neighbours: secretNeighbours(ctx.chat ?? [], messageIndex), presentIds: presentIds(state),
+    });
+    if (ctx.getCurrentChatId() !== chatId) return;
+    const result = await openRecordDialog(ctx, {
+      kind: 'fact', text: composed.text || text, ids: composed.ids, roster, presentIds: presentIds(state),
+      places: Object.entries(FACT_PLACES).map(([id, label]) => ({ id, label })), place: composed.place,
+      note: composed.fallback ? 'Модель не ответила: текст и герои взяты из выделенного, проверьте их.' : '',
+    });
+    if (!result || ctx.getCurrentChatId() !== chatId) return;
+    const similar = findSimilarFact(state, result.ids, result.text);
+    if (similar) { globalThis.toastr?.info?.(`Похоже, это уже записано (${similar.where}): «${similar.text}»`, 'Закулисье'); return; }
+    const key = groupKey(result.ids);
+    assertHeadcanonPair(key);
+    if (result.place === 'past') {
+      const next = structuredClone(state);
+      next.ui ??= {};
+      next.ui.between = updateBetween(state, key, card => { card.past.push(newPast(result.text)); });
+      await commit(next, true);
+      refreshPrompt();
+    } else {
+      const { headcanons, added } = addHeadcanons(state, key, [result.place === 'canon' ? { text: result.text, shelf: 'open' } : { text: result.text }], { source: 'manual' });
+      if (!added) { globalThis.toastr?.info?.('Такое уже записано.', 'Закулисье'); return; }
+      await commitHeadcanons(headcanons);
+    }
+    notify();
+    globalThis.toastr?.success?.(`Факт записан: ${FACT_PLACES[result.place] ?? FACT_PLACES.canon}`, 'Закулисье');
+  }
+
+  /** A selected passage → a memory or a tension, checked in a small window first. */
+  async function createRecordFlow(kind, { text, messageIndex = null }) {
     if (!settings.enabled) throw new Error('Закулисье выключено.');
+    if (kind === 'fact') return createFactFlow({ text, messageIndex });
     const chatId = SillyTavern.getContext().getCurrentChatId();
     const result = await openRecordDialog(SillyTavern.getContext(), {
       kind, text, presentIds: presentIds(state),
       roster: Object.values(state.entities).filter(entity => entity.name !== 'Narrator').map(entity => ({ id: entity.id, name: entity.name })),
     });
     if (!result || SillyTavern.getContext().getCurrentChatId() !== chatId) return;
-    if (kind === 'headcanon') {
-      const { headcanons, added } = addHeadcanons(state, headcanonKey(result.ids), [result.text], { source: 'manual' });
-      if (!added) { globalThis.toastr?.info?.('Такой хедканон уже записан.', 'Закулисье'); return; }
-      await commitHeadcanons(headcanons);
-    } else {
-      await addCollection(kind, { participantIds: result.ids, text: result.text, intensity: 2 });
-      refreshPrompt();
-    }
+    await addCollection(kind, { participantIds: result.ids, text: result.text, intensity: 2 });
+    refreshPrompt();
     notify();
-    globalThis.toastr?.success?.({ headcanon: 'Хедканон записан', memory: 'Веха записана в события', tension: 'Напряжение записано' }[kind], 'Закулисье');
+    globalThis.toastr?.success?.({ memory: 'Веха записана в события', tension: 'Напряжение записано' }[kind], 'Закулисье');
   }
   const selectionChip = mountSelectionChip({
     onCreate: selection => createSecretFlow(selection).catch(reportSecretError),

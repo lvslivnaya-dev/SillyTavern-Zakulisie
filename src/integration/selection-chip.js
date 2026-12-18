@@ -32,12 +32,12 @@ export function mountSelectionChip({ onCreate, onRecord = null }) {
   chip.textContent = 'Создать секрет';
   chip.title = 'Закулисье: составить секрет из выделенного текста';
   document.body.append(chip);
-  // beside it: the same passage as a headcanon, a memory or a tension
+  // beside it: the same passage as a fact, a memory or a tension
   const more = onRecord ? document.createElement('div') : null;
   if (more) {
     more.id = 'ku-record-chip';
     more.hidden = true;
-    for (const [kind, label] of [['headcanon', 'Хедканон'], ['memory', '🔖 Веха'], ['tension', 'Напряжение'], ['moment', '💗 В альбом']]) {
+    for (const [kind, label] of [['fact', 'Факт'], ['memory', '🔖 Веха'], ['tension', 'Напряжение'], ['moment', '💗 В альбом']]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.kind = kind;

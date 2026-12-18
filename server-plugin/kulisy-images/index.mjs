@@ -10,7 +10,7 @@
  *   POST /delete { path }
  *   GET  /file/<subfolder>/<name>  → the picture
  *
- * The wardrobe tree «Гардероб/<Персона|Персонажи>/<пол>/<раздел>/картинка.jpg» is where
+ * The wardrobe tree «Гардероб/<пол>/<раздел>/картинка.jpg» is where
  * wardrobe pictures live in the folder: a card points at its file, the file stays put.
  *   POST /tree/prepare { dirs }            → create the tree's folders
  *   GET  /tree/list                        → every picture in the tree (the extension finds the new ones)
