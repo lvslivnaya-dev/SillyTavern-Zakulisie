@@ -747,7 +747,7 @@ async function initKulisy() {
     attempt('хроника', () => {
       const chronicle = chronicleConfig(settings.chronicle);
       if (!chronicle.enabled || !promptParts.chronicle) return;
-      lose('хроника', promptParts.chronicle, buildChroniclePrompt(chronicleState(), { maxCharacters: spare, similarity: semantic.size ? semanticNear : null, detailLimit: Number(settings.embeddings?.chronicleLimit ?? 3) }));
+      lose('хроника', promptParts.chronicle, chronicleFull);
     });
     attempt('песни', () => { if (songsReport?.entries?.some(entry => entry.trimmed)) lostIn.push('песни'); });
     if (lostIn.length) {
@@ -768,12 +768,24 @@ async function initKulisy() {
     return notes;
   }
 
+  let shortageSeen = '';
+  let shortageSeenAt = 0;
+  let shortageConfirmed = '';
+  let shortageRecheck = 0;
   /** The strip above the chat, brought up to date. */
   function warnShortages() {
     showAutoHint();
     try {
       const off = !settings.enabled || settings.looksWarning === false || !SillyTavern.getContext().getCurrentChatId?.();
-      shortageBanner.update(off ? [] : shortageNotes());
+      const notes = off ? [] : shortageNotes();
+      const signature = notes.map(note => note.id).sort().join('|');
+      // a shortage is shown only when two looks in a row, a moment apart, see the same one: the block that was just rebuilt
+      // may be a step behind the state for a second, and the strip then flashed for nothing
+      if (!signature) { shortageSeen = ''; shortageSeenAt = 0; shortageConfirmed = ''; shortageBanner.update([]); return; }
+      if (signature === shortageConfirmed || (signature === shortageSeen && Date.now() - shortageSeenAt >= 1000)) { shortageConfirmed = signature; shortageBanner.update(notes); return; }
+      if (signature !== shortageSeen) { shortageSeen = signature; shortageSeenAt = Date.now(); }
+      clearTimeout(shortageRecheck);
+      shortageRecheck = setTimeout(warnShortages, 1500);
     } catch (error) {
       console.warn('[Kulisy] The check of the volumes failed.', error);
     }
@@ -799,6 +811,8 @@ async function initKulisy() {
   // The relationships as they would be with no limit, built at the same moment and from the same state as what was sent:
   // the check «did it fit» compares these two (a later build from another state, e.g. while a reply is redone, lied).
   let relationshipsFull = '';
+  /** The chronicle built with room to spare at the same moment as the sent one: the strip compares these two, not a sent block of the past with a fresh one. */
+  let chronicleFull = '';
   let knowledgeTokens = 0;
   let namesTokens = 0;
   let questsTokens = 0;
@@ -1719,6 +1733,10 @@ ${replyText}` });
     const chronicleSettings = chronicleConfig(settings.chronicle);
     const chronicleBlock = settings.enabled && chronicleSettings.enabled
       ? buildChroniclePrompt(chronicleState(), { maxCharacters: (volumes.chronicle = budget.room()), similarity: semantic.size ? semanticNear : null, detailLimit: Number(settings.embeddings?.chronicleLimit ?? 3) }) : '';
+    chronicleFull = chronicleBlock;
+    if (chronicleBlock) {
+      try { chronicleFull = buildChroniclePrompt(chronicleState(), { maxCharacters: spare, similarity: semantic.size ? semanticNear : null, detailLimit: Number(settings.embeddings?.chronicleLimit ?? 3) }); } catch { chronicleFull = chronicleBlock; }
+    }
     chronicleTokens = budget.spend(chronicleBlock);
     promptParts.chronicle = chronicleBlock;
     updateChroniclePrompt(ctx, chronicleBlock);
