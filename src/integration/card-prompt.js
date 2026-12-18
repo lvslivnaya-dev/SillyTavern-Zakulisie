@@ -30,11 +30,6 @@ const CORE_KINDS = new Set(['basic', 'character', 'voice']);
 /** Rounds of a short block: who they are, then how they look (or the model takes the look of the original work), then the rest. */
 const roundOf = kind => (CORE_KINDS.has(kind) ? 0 : kind === 'visual' ? 1 : 2);
 
-/** Characters of the chat that have a card: Set of entity ids. */
-export function cardedIds(state, library) {
-  return new Set(cardsByEntity(state, library).keys());
-}
-
 /** « (female)» for the card's header: the narrator reads the gender with the rest of the sheet. */
 function genderTag(gender) {
   return gender === 'female' || gender === 'male' ? ` (${gender})` : '';

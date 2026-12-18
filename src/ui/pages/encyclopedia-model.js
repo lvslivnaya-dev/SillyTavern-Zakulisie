@@ -40,7 +40,6 @@ export function createEncyclopediaModel(ctx) {
       element('p', { className: 'ke-warn', text: 'Убедитесь, что в этом чате включены нужные локации (их миры и сами записи): выключенные не уходят модели, и летописец о них не знает.' }),
       element('label', { className: 'ke-swrow' }, [send, 'Отправлять энциклопедию модели']),
       element('div', { className: 'ke-settings' }, [
-        number('Лимит, токенов', 'tokens', st.tokens, 200, 100000, 'сколько энциклопедия может занять в запросе'),
         number('«Упомянут»: последних постов', 'recent', st.recent, 1, 40, 'сколько последних постов смотрим'),
         number('«Назван»: последних постов', 'named', st.named, 1, 20, 'для правил «когда назван» и «в пути»'),
       ]),
@@ -66,6 +65,7 @@ export function createEncyclopediaModel(ctx) {
       element('div', { className: 'ke-bar', role: 'img', 'aria-label': `Занято ${percent}% лимита` }, [element('i', { style: { width: `${percent}%` }, className: percent >= 100 ? 'full' : '' })]),
       element('p', { className: 'muted ku-small', text: `В чате включено записей: ${plan.activeCount}. Сцене сейчас не нужны: ${plan.idle}.${plan.notNarrated ? ` Не для этого нарратора: ${plan.notNarrated}.` : ''}${plan.worldsOn ? '' : ' Ни один мир не включён в этом чате.'}` }),
       ...(plan.trip ? [element('p', { className: 'ke-tripnow', text: `🧭 Герои в пути: короткий абзац про дорогу уходит вместе с записями (~${plan.trip.tokens} ток.).` })] : []),
+      ...(plan.city ? [element('p', { className: 'ke-tripnow', text: `🏙 Город: улицы и время в пути между местами уходят вместе с записями (~${plan.city.tokens} ток.).` })] : []),
       table(sent, 'Сейчас ничего не уходит: в последних постах не названо ни одной записи, место сцены не совпало ни с одной, правил «всегда» нет.'),
     ]));
     if (dropped.length) view.append(element('div', { className: 'card' }, [element('h3', { text: `Не влезло в лимит: ${dropped.length}` }), table(dropped, '')]));

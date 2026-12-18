@@ -65,7 +65,7 @@ export function mountShortageBanner({ onOpen }) {
         words.append(node('b', null, `${note.title}: `), note.text);
         row.append(words);
         if (note.section) {
-          const open = node('button', 'ku-short-open', 'Настроить');
+          const open = node('button', 'ku-short-open', note.button || 'Настроить');
           open.type = 'button';
           open.addEventListener('click', () => onOpen(note));
           row.append(open);

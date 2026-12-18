@@ -36,7 +36,7 @@ function button(label, className, onClick, title = '') {
  * @param deps { panes, rerender(), encyclopedia (status, data, selection, load, placeMark), narratorIds() (who narrates this chat), onMark(entryId, mode, on), notify(text, danger) }
  * @returns {() => void} the way to take the tab away
  */
-export function registerPlacesPane({ panes, rerender, encyclopedia, narratorIds = () => [], onMark, notify }) {
+export function registerPlacesPane({ panes, rerender, encyclopedia, narratorIds = () => [], onMark, notify, hooks = null }) {
   let openId = ''; // the place whose insides are shown; '' — the houses and lands
   let planLevel = 1; // the floor of the plan that is shown
   let planRoom = ''; // the room picked on it
@@ -180,6 +180,44 @@ export function registerPlacesPane({ panes, rerender, encyclopedia, narratorIds 
     page.append(grid);
   }
 
+  /** «Мы здесь» at the head of the drawer: the places of this chat as a tree in one list; a pick is the same mark as «Мы здесь» of the page. */
+  function whereSelect() {
+    if (encyclopedia.status !== 'ready') return null;
+    const worlds = new Map(encyclopedia.data.worlds.map(world => [world.id, world]));
+    const here = narratorIds() ?? [];
+    const places = activeEntries(encyclopedia.data, encyclopedia.selection())
+      .filter(entry => placeTypes.has(entry.type) && narratorAllowed(worlds.get(entry.worldId)?.narrators, here) && narratorAllowed(entry.narrators, here));
+    if (!places.length) return null;
+    const byId = new Map(places.map(entry => [entry.id, entry]));
+    const kids = new Map();
+    for (const entry of places) { const key = byId.has(entry.parentId) ? entry.parentId : ''; kids.set(key, [...(kids.get(key) ?? []), entry]); }
+    const marked = encyclopedia.placeMark();
+    const select = node('select', 'ku-where-select');
+    select.setAttribute('aria-label', 'Где мы: место из энциклопедии');
+    select.title = 'Где идёт сцена. Это отметка «Мы здесь»: модель получает отмеченное место';
+    select.style.maxWidth = '14rem';
+    const empty = node('option', '', byId.has(marked.here) ? '📍 снять отметку' : '📍 Где мы?');
+    empty.value = '';
+    select.append(empty);
+    const walk = (key, depth, seen) => {
+      for (const entry of kids.get(key) ?? []) {
+        if (seen.has(entry.id)) continue;
+        const option = node('option', '', `${'\u00a0\u00a0'.repeat(depth)}${depth ? '└ ' : ''}${shortName(entry.name, byId.get(entry.parentId)?.name)}`);
+        option.value = entry.id;
+        option.selected = entry.id === marked.here;
+        select.append(option);
+        walk(entry.id, depth + 1, new Set([...seen, entry.id]));
+      }
+    };
+    walk('', 0, new Set());
+    select.addEventListener('change', () => { if (select.value) mark(select.value, 'here', true); else if (byId.has(marked.here)) mark(marked.here, 'here', false); });
+    return select;
+  }
+  if (hooks) hooks.where = whereSelect;
+  if (hooks) hooks.placeNames = () => encyclopedia.status === 'ready'
+    ? activeEntries(encyclopedia.data, encyclopedia.selection()).filter(entry => placeTypes.has(entry.type)).map(entry => entry.name)
+    : [];
+
   panes.set('places', { id: 'places', icon: '📍', name: 'Локации', title: 'Где идёт сцена и куда направляются', render });
-  return () => panes.delete('places');
+  return () => { panes.delete('places'); if (hooks?.where === whereSelect) hooks.where = null; };
 }

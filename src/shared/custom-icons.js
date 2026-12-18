@@ -15,7 +15,7 @@ export const CHAT_ICON_GROUPS = Object.freeze([
     ['tile-who', 'Сцена', '👥'], ['tile-scene', 'Новый кадр', '🎬'], ['tile-calendar', 'Календарь / погода', '📅'], ['tile-sent', 'Что уходит', '📤'],
     ['tile-quests', 'Квесты', '🚩'], ['tile-songs', 'Медиа', '🎵'], ['tile-wardrobe', 'Одежда', '👗'], ['tile-narrator', 'Рассказчику / повторы', '📝'],
     ['tile-journey', 'Путь', '🧭'], ['tile-threads', 'Нити', '🧵'], ['tile-relgraph', 'Связи', '💞'],
-    ['tile-secrets', 'Секреты', '🔒'], ['tile-chronicle', 'Хроника', '📜'], ['tile-records', 'Записи', '🗂'], ['tile-setup', 'Настройка', '📋'], ['tile-kick', 'Пнуть', '▶'],
+    ['tile-secrets', 'Секреты', '🔒'], ['tile-chronicle', 'Хроника', '📜'], ['tile-records', 'Между ними', '💞'], ['tile-canon', 'Канон', '📖'], ['tile-setup', 'Настройка', '📋'], ['tile-kick', 'Пнуть', '▶'],
   ] },
   { id: 'notes', title: 'Пометки под ответами в чате', slots: [
     ['note-leak', 'Возможная утечка', '⚠', 'fa-triangle-exclamation'], ['note-secret', 'Похоже на секрет', '🕵', 'fa-user-secret'], ['note-reveal', 'Узнаёт секрет', '🔑', 'fa-key'],

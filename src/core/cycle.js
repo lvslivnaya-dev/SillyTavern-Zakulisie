@@ -5,6 +5,8 @@
  * cycle = { on, send, risk, start, length, period,
  *           acts: [{ id, day, partner, safe }],
  *           pregnancy: { actId, day, due, shown } | null,
+ *           postpartum: { day } | null,            the six weeks after a birth: the cycle waits
+ *           children: [{ id, name, sex, born, father, weeks }],   see cycle-life.js
  *           infections: [{ id, actId, kind, day, shown }],
  *           test: { day, positive } | null }
  *   start — the story day of the first day of some period; due — the day the next period would have started;
@@ -12,6 +14,8 @@
  *
  * A game, not medicine. Pure: no DOM, no SillyTavern; the dice come from `random`.
  */
+
+import { MAX_CHILDREN, POSTPARTUM_DAYS, TERM_DAYS, childrenPrompt, describeChildren, dueDay, normalizeChildren, postpartumLines, pregnancyStage } from './cycle-life.js';
 
 export const CYCLE_LIMITS = Object.freeze({ length: [21, 40], period: [2, 8], risk: [0, 100], acts: 40, partner: 60 });
 
@@ -56,9 +60,16 @@ export const SIGNS = Object.freeze({
   dizzy: { ru: 'кружится голова', en: 'gets dizzy standing up, steadies on things' },
   tender: { ru: 'бережёт грудь', en: 'winces when the chest is touched' },
   fever: { ru: 'знобит, жар', en: 'is feverish, shivers' },
+  back: { ru: 'болит спина', en: 'presses a hand to the lower back, shifts to find a comfortable position' },
+  swollen: { ru: 'отекают ноги', en: 'has swollen feet and ankles' },
+  breath: { ru: 'одышка', en: 'gets short of breath from stairs or a quick walk' },
 });
 /** Which signs come by themselves, by what is already seen (nothing hidden here: the window shows them). */
-const PHASE_SIGNS = Object.freeze({ period: ['pale', 'belly', 'tired'], pms: ['irritable', 'cravings'], pregnant: ['nausea', 'tired', 'cravings'], sick: ['fever'] });
+const PHASE_SIGNS = Object.freeze({ period: ['pale', 'belly', 'tired'], pms: ['irritable', 'cravings'], postpartum: ['tired', 'pale'], sick: ['fever'] });
+
+/** The cycle stands still: a pregnancy that shows or a period that is late, or the weeks after a birth. */
+const waiting = (cycle, today) => pregnancyKnown(cycle, today) || Boolean(cycle.pregnancy && today >= cycle.pregnancy.due) || postpartumNow(cycle, today);
+const postpartumNow = (cycle, today) => Boolean(cycle.postpartum) && today >= cycle.postpartum.day && today < cycle.postpartum.day + POSTPARTUM_DAYS;
 
 function cleanSigns(raw) {
   const list = value => [...new Set((Array.isArray(value) ? value : []).filter(id => Object.hasOwn(SIGNS, id)))];
@@ -70,7 +81,8 @@ export function autoSigns(raw, today) {
   const cycle = normalizeCycle(raw);
   if (!cycle.on || !(today > 0)) return [];
   const out = [];
-  if (pregnancyKnown(cycle, today)) out.push(...PHASE_SIGNS.pregnant);
+  if (pregnancyKnown(cycle, today)) out.push(...pregnancyStage(weeks(cycle.pregnancy, today)).signs);
+  else if (postpartumNow(cycle, today)) out.push(...PHASE_SIGNS.postpartum);
   else if (!(cycle.pregnancy && today >= cycle.pregnancy.due)) {
     const number = cycleDay(cycle, today);
     const phase = phaseOf(cycle, number);
@@ -98,7 +110,7 @@ export function cycleSignList(raw, today) {
 /** The last day of the bleeding or of the premenstrual days that go on today: { phase, lastDay } or null (other days, a pregnancy, the journal off). */
 export function phaseEnd(raw, today) {
   const cycle = normalizeCycle(raw);
-  if (!cycle.on || !(today > 0) || pregnancyKnown(cycle, today) || (cycle.pregnancy && today >= cycle.pregnancy.due)) return null;
+  if (!cycle.on || !(today > 0) || waiting(cycle, today)) return null;
   const phase = phaseOf(cycle, cycleDay(cycle, today));
   if (phase !== 'period' && phase !== 'pms') return null;
   let last = today;
@@ -109,7 +121,7 @@ export function phaseEnd(raw, today) {
 /** The coming stretches by story days: [{ phase, from, to }] (nothing while a delay or a known pregnancy stops the count). */
 export function cycleAhead(raw, today, count = 6) {
   const cycle = normalizeCycle(raw);
-  if (!cycle.on || !(today > 0) || pregnancyKnown(cycle, today) || (cycle.pregnancy && today >= cycle.pregnancy.due)) return [];
+  if (!cycle.on || !(today > 0) || waiting(cycle, today)) return [];
   const kindOf = number => { const phase = phaseOf(cycle, number); return phase === 'ovulation' ? 'fertile' : phase; };
   const out = [];
   for (let day = today; day < today + cycle.length * 2 && out.length < count * 2; day += 1) {
@@ -142,6 +154,8 @@ export function normalizeCycle(raw) {
     pregnancy: raw?.pregnancy ? { actId: String(raw.pregnancy.actId ?? ''), day: day(raw.pregnancy.day), due: day(raw.pregnancy.due), shown: Boolean(raw.pregnancy.shown) } : null,
     infections: (Array.isArray(raw?.infections) ? raw.infections : []).filter(item => item?.id && Object.hasOwn(INFECTIONS, item.kind)).map(item => ({ id: String(item.id), actId: String(item.actId ?? ''), kind: item.kind, day: day(item.day), shown: Boolean(item.shown) })),
     test: raw?.test ? { day: day(raw.test.day), positive: Boolean(raw.test.positive) } : null,
+    postpartum: raw?.postpartum ? { day: day(raw.postpartum.day) } : null,
+    children: normalizeChildren(raw?.children),
     signs: cleanSigns(raw?.signs),
   };
 }
@@ -172,7 +186,8 @@ const weeks = (pregnancy, today) => Math.max(2, Math.floor((today - pregnancy.da
 /**
  * One action of the user. → { cycle, message }.
  *   ops: on | off | send {send} | risk {value} | day {value} | length {value} | period {value} | start-period |
- *        act {safe, partner} | remove-act {id} | test | analysis | cure {id} | end-pregnancy
+ *        act {safe, partner} | remove-act {id} | test | analysis | cure {id} | end-pregnancy |
+ *        birth {name, sex} | child-add {name, sex, years} | child-remove {id}
  */
 export function applyCycle(raw, op, { today = 0, random = Math.random, id = () => `act-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6)}` } = {}) {
   const cycle = normalizeCycle(raw);
@@ -200,9 +215,9 @@ export function applyCycle(raw, op, { today = 0, random = Math.random, id = () =
       cycle.on = true;
       return done();
     // «🎲 Всё и погода»: a random day of the cycle, and the calendar is on
-    case 'random': cycle.start = today - Math.floor(random() * cycle.length); cycle.on = true; return done();
-    case 'day': cycle.start = today - (within(op.value, [1, cycle.length], 1) - 1); return done();
-    case 'start-period': cycle.start = today; return done();
+    case 'random': cycle.start = today - Math.floor(random() * cycle.length); cycle.on = true; cycle.postpartum = null; return done();
+    case 'day': cycle.start = today - (within(op.value, [1, cycle.length], 1) - 1); cycle.postpartum = null; return done();
+    case 'start-period': cycle.start = today; cycle.postpartum = null; return done();
     case 'start-on': {
       const when = Math.round(Number(op.value));
       if (!Number.isFinite(when) || when > today) throw new Error('Отметить начало можно на сегодня или на прошедший день.');
@@ -239,6 +254,28 @@ export function applyCycle(raw, op, { today = 0, random = Math.random, id = () =
       return done(found.length ? `Анализы: ${found.map(item => INFECTIONS[item.kind].ru).join(', ')}.` : 'Анализы чистые. Свежее заражение (младше 3 дней) они ещё не видят.');
     }
     case 'cure': cycle.infections = cycle.infections.filter(item => item.id !== op.id); return done();
+    case 'birth': {
+      if (!cycle.pregnancy) throw new Error('Роды возможны, только пока идёт беременность.');
+      const sex = op.sex === 'boy' || op.sex === 'girl' ? op.sex : '';
+      const name = String(op.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) || (sex === 'boy' ? 'Малыш' : sex === 'girl' ? 'Малышка' : 'Малыш');
+      const father = cycle.acts.find(act => act.id === cycle.pregnancy.actId)?.partner ?? '';
+      const child = { id: id().replace('act-', 'kid-'), name, sex, born: today, father, weeks: weeks(cycle.pregnancy, today) };
+      cycle.children = normalizeChildren([...cycle.children, child]);
+      cycle.pregnancy = null; cycle.test = null;
+      cycle.postpartum = { day: today };
+      // the first period comes back after the weeks of healing
+      cycle.start = today + POSTPARTUM_DAYS;
+      return done(`Родился(ась): ${name}. Шесть недель после родов цикл стоит.`);
+    }
+    case 'child-add': {
+      if (cycle.children.length >= MAX_CHILDREN) throw new Error(`Детей в календаре не больше ${MAX_CHILDREN}.`);
+      const sex = op.sex === 'boy' || op.sex === 'girl' ? op.sex : '';
+      const years = Math.max(0, Math.min(17, Number(op.years) || 0));
+      const name = String(op.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Малыш';
+      cycle.children = normalizeChildren([...cycle.children, { id: id().replace('act-', 'kid-'), name, sex, born: today - Math.round(years * 365), father: '', weeks: 0 }]);
+      return done(`Записано: ${name}.`);
+    }
+    case 'child-remove': cycle.children = cycle.children.filter(child => child.id !== op.id); return done();
     case 'end-pregnancy': cycle.pregnancy = null; cycle.test = null; cycle.start = today; return done('Беременность завершена, цикл считается заново с сегодняшнего дня.');
     default: return done();
   }
@@ -253,6 +290,7 @@ export function describeCycle(raw, today) {
   const known = pregnancyKnown(cycle, today);
   // days past the period that did not come: visible, its reason is not
   const delay = cycle.pregnancy && !known && today >= cycle.pregnancy.due ? today - cycle.pregnancy.due + 1 : 0;
+  const after = postpartumNow(cycle, today) ? Math.floor((today - cycle.postpartum.day) / 7) + 1 : 0;
   const phase = phaseOf(cycle, number);
   return {
     ...base,
@@ -260,9 +298,13 @@ export function describeCycle(raw, today) {
     phase,
     signs: (() => { const now = signsToday(cycle, today); return Object.entries(SIGNS).map(([id, sign]) => ({ id, ru: sign.ru, on: now.includes(id) })); })(),
     signText: cycle.signs.custom,
-    label: known ? `Беременность, ${weeks(cycle.pregnancy, today)}-я неделя` : delay ? `Задержка: ${delay} дн.` : PHASES[phase].ru,
+    label: known ? `Беременность, ${weeks(cycle.pregnancy, today)}-я неделя` : after ? `После родов, ${after}-я неделя` : delay ? `Задержка: ${delay} дн.` : PHASES[phase].ru,
     delay,
     pregnant: known,
+    postpartum: after > 0,
+    stopped: known || delay > 0 || after > 0,
+    dueIn: known ? Math.max(0, dueDay(cycle.pregnancy.day) - today) : 0,
+    children: describeChildren(cycle.children, today),
     cells: Array.from({ length: cycle.length }, (_, index) => ({ day: index + 1, phase: phaseOf(cycle, index + 1), today: index + 1 === number })),
     infections: cycle.infections.filter(item => infectionKnown(item, today)).map(item => ({ id: item.id, name: INFECTIONS[item.kind].ru })),
     acts: [...cycle.acts].reverse().slice(0, 8).map(act => ({ id: act.id, ago: today - act.day, partner: act.partner, safe: act.safe })),
@@ -274,14 +316,24 @@ export function describeCycle(raw, today) {
 export const withoutHidden = text => String(text ?? '').replace(/\n?^hidden \(nobody in the story knows yet.*$/m, '');
 
 /** The block for the narrator: all of it, the hidden too, marked as what nobody in the story knows yet. */
-export function cyclePrompt(raw, today, name) {
+export function cyclePrompt(raw, today, name, yearDays) {
   const cycle = normalizeCycle(raw);
-  if (!cycle.on || !cycle.send || !(today > 0)) return '';
+  if (!cycle.send || !(today > 0)) return '';
+  // the children go to the narrator even when the journal of the cycle itself is off
+  const kids = childrenPrompt(cycle.children, today, name, yearDays);
+  if (!cycle.on) return kids;
   const lines = [`[Body of ${name} — facts of the story. Let them show naturally when they matter; do not recite them.]`];
   const hidden = [];
   if (cycle.pregnancy && today >= cycle.pregnancy.day) {
-    if (pregnancyKnown(cycle, today)) lines.push(`pregnant, week ${weeks(cycle.pregnancy, today)}; ${name} knows it`);
+    if (pregnancyKnown(cycle, today)) {
+      const week = weeks(cycle.pregnancy, today);
+      const stage = pregnancyStage(week);
+      const left = dueDay(cycle.pregnancy.day) - today;
+      lines.push(`pregnant, week ${week}; ${name} knows it${stage.body ? `; ${stage.body}` : ''}${week >= 30 ? `; the birth is expected ${left > 0 ? `in about ${left} day(s)` : 'any day now'}` : ''}`);
+    }
     else hidden.push(`pregnant: conceived ${today - cycle.pregnancy.day} day(s) ago${today >= cycle.pregnancy.due ? ', the period is late' : ''}`);
+  } else if (postpartumNow(cycle, today)) {
+    lines.push(...postpartumLines(cycle.postpartum, today, name));
   } else {
     const number = cycleDay(cycle, today);
     lines.push(`cycle day ${number} of ${cycle.length}: ${PHASES[phaseOf(cycle, number)].en}`);
@@ -293,5 +345,5 @@ export function cyclePrompt(raw, today, name) {
   const signs = [...signsToday(cycle, today).map(id => SIGNS[id].en), ...(cycle.signs.custom ? [cycle.signs.custom] : [])];
   if (signs.length) lines.push(`visible signs today: ${name} ${signs.join(', ')}. A character who is close enough and attentive may notice and react in their own way; show it through details, do not name the cause for them`);
   if (hidden.length) lines.push(`hidden (nobody in the story knows yet, ${name} included; never state or confirm it, at most a faint sign that is easy to explain otherwise): ${hidden.join('; ')}`);
-  return lines.join('\n');
+  return [lines.join('\n'), kids].filter(Boolean).join('\n\n');
 }

@@ -364,11 +364,10 @@ test('the tree of the category: «Все записи» and every record with wh
     encyclopedia.apply(data => addEntry(data, { worldId, type: 'room', name: 'Стойка', parentId: hall.id }));
     await flush();
     const names = () => [...root.querySelectorAll('.ke-tree .ke-node')].map(node => node.textContent);
-    assert.equal(root.querySelector('.ke-tree'), null, 'the tree waits behind its button');
+    assert.ok(root.querySelector('.ke-tree'), 'the tree stands at the left from the start');
     assert.deepEqual([...root.querySelectorAll('.ke-tile .ke-nm')].map(node => node.textContent), ['Бар Алиби'], 'the list shows the top level');
     assert.equal(root.querySelector('.ke-holds').textContent, 'внутри: 1');
-    byText(root, 'Дерево').click();
-    await flush();
+    // the tree is open from the start
     assert.deepEqual(names(), ['Все записи', 'Бар Алиби'], 'what is inside starts folded');
     byLabel(root, 'Показать вложенные').click();
     await flush();
@@ -684,8 +683,7 @@ test('a clan in the tree holds its people; a click on a person leads to the libr
     [...root.querySelectorAll('.ke-navitem')].find(node => node.querySelector('.ke-navname').textContent === 'Рода и семьи').click();
     await flush();
     const nodes = () => [...root.querySelectorAll('.ke-tree .ke-node')].map(node => node.textContent);
-    byText(root, 'Дерево').click();
-    await flush();
+    // the tree is open from the start
     assert.deepEqual(nodes(), ['Все записи', 'Род Ортега']);
     root.querySelector('.ke-tree .ke-fold:not(.none)').click();
     await flush();

@@ -106,14 +106,24 @@ test('both analyzer requests say that the player posts count', async () => {
   assert.match(buildKnowledgeRequest(world(), 'текст', [])[0].content, /"left":\[\{"id":"b","quote"/);
 });
 
-test('a read player post puts the persona on stage, unless shown leaving or taken off by hand', () => {
+test('a read player post puts the persona on stage, unless taken off by hand', () => {
   const without = (extra = []) => world([createOperation('scene.set', { presentIds: [ran.id] }), ...extra]);
   const post = `[ПОСТ ИГРОКА]\nПривет.\n[ОТВЕТ РАССКАЗЧИКА]\n${REPLY}`;
   assert.ok(presentIds(analyse(without(), { entered: [] }, post).state).includes(yozu.id));
   assert.ok(!presentIds(analyse(without(), { entered: [] }, REPLY).state).includes(yozu.id), 'no player post: nothing is assumed');
-  const gone = analyse(without(), { left: [{ id: yozu.id, quote: 'Майки встал и вышел из кофейни' }] }, post);
-  assert.ok(!presentIds(gone.state).includes(yozu.id));
+  const out = analyse(without(), { left: [{ id: yozu.id, quote: 'Майки встал и вышел из кофейни' }] }, post);
+  assert.ok(presentIds(out.state).includes(yozu.id), 'her own post was read: the scene goes with her');
   let state = without();
   state = { ...state, ui: withHandMarks(state.ui, [ran.id, yozu.id], [ran.id], 10) };
   assert.ok(!presentIds(analyse(state, { entered: [] }, post, 10).state).includes(yozu.id));
+});
+
+test('the scene follows the persona: she and whoever goes along stay, those left behind come off', () => {
+  const text = '[ПОСТ ИГРОКА]\nИду.\n[ОТВЕТ РАССКАЗЧИКА]\nМайки выволок Йозу из шумной кофейни на крышу и захлопнул люк.';
+  const quote = 'Майки выволок Йозу из шумной кофейни';
+  const result = analyse(world(), { left: [{ id: yozu.id, quote }, { id: mikey.id, quote }] }, text);
+  assert.deepEqual(presentIds(result.state), [mikey.id, yozu.id].sort());
+  assert.deepEqual(result.sceneMoves.left.map(item => item.entityId).sort(), [ran.id, rindo.id].sort());
+  const named = analyse(world(), { left: [{ id: yozu.id, quote }] }, `${text} Ран пошёл следом.`);
+  assert.deepEqual(presentIds(named.state), [ran.id, mikey.id, yozu.id].sort(), 'named in the text: stays and is doubted');
 });

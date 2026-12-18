@@ -40,28 +40,6 @@ function wishButtons(holder, key, { act, invoke, state, ctx }, words, apply) {
   ];
 }
 
-/** «Draw a map»: size, sea, lake, wishes. `draft` is kept between redraws; deps: { ctx, invoke, attempt, state }. */
-export function townDrawRow(draft, deps, onDraw) {
-  const { ctx } = deps;
-  const act = actions(deps);
-  const choose = (label, options, key) => {
-    const select = element('select', { 'aria-label': label }, Object.entries(options).map(([id, text]) => element('option', { value: id, text, selected: id === draft[key] })));
-    select.addEventListener('change', () => { draft[key] = select.value; ctx.render(); });
-    return select;
-  };
-  const lake = element('input', { type: 'checkbox', checked: draft.lake });
-  lake.addEventListener('change', () => { draft.lake = lake.checked; ctx.render(); });
-  // what the wishes say wins over the three choices above them
-  const [byWords, byModel] = wishButtons(draft, 'wish', { ...deps, act }, '🗺 Нарисовать карту', choice => onDraw({ size: draft.size, sea: draft.sea, lake: draft.lake, ...choice }));
-  byWords.classList.add('primary');
-  return element('div', { className: 'ke-town-draw' }, [
-    element('div', { className: 'ku-row ke-town-row' }, [choose('Размер поселения', TOWN_SIZES, 'size'), choose('Море', SEA_SIDES, 'sea'),
-      element('label', { className: 'ke-town-tick' }, [lake, element('span', { text: 'озеро' })])]),
-    wishField(draft, 'wish'),
-    element('div', { className: 'ku-row ke-town-row' }, [byWords, byModel]),
-  ]);
-}
-
 /** deps: { ctx, enc(), invoke(name, payload), attempt(run, doneText), state (kept between redraws) } */
 export function townCard(data, map, deps) {
   const { ctx, enc, invoke, state } = deps;

@@ -26,7 +26,7 @@ import { cleanModes, cleanRide } from './worlds-travel.js';
 import { cleanPlan } from './house-plan.js';
 import { TEMPLATE_LIMIT, cleanTemplates } from './furniture.js';
 import { townOf } from './town-plan.js';
-import { cleanCity } from './city-map.js';
+import { cleanBuild, cleanCity, cleanLabels } from './city-map.js';
 import { cleanStreets } from './worlds-maps.js';
 
 export const WORLDS_VERSION = 1;
@@ -55,7 +55,6 @@ export const SECTION_RULES = Object.freeze(['always', 'mention', 'scene', 'named
 export const SECTION_KINDS = Object.freeze(['essence', 'text']);
 export const EDGE_KINDS = Object.freeze(['road', 'drive', 'foot', 'sea', 'pass']);
 export const EDGE_SOURCES = Object.freeze(['manual', 'map']);
-export const TRANSPORTS = Object.freeze(['foot', 'horse', 'cart', 'ship']);
 export const ESSENCE_TITLE = 'Базовая информация';
 
 export function emptyWorlds() {
@@ -256,6 +255,8 @@ function cleanMap(raw, worldIds, entryIds) {
     ...(cleanLooks(raw.looks) ? { looks: cleanLooks(raw.looks) } : {}),
     ...(raw.town && typeof raw.town === 'object' ? { town: townOf(raw.town) } : {}),
     ...(cleanCity(raw.city) ? { city: cleanCity(raw.city) } : {}),
+    ...(cleanLabels(raw.labels).length ? { labels: cleanLabels(raw.labels) } : {}),
+    ...(cleanBuild(raw.build) ? { build: cleanBuild(raw.build) } : {}),
     ...(cleanStreets(raw.streets).length ? { streets: cleanStreets(raw.streets) } : {}),
     pixelsPerGrid: number(raw.pixelsPerGrid, { min: 1, max: 4096 }) ?? 256,
     size: { cols: number(raw.size?.cols, { min: 1, max: 5000 }) ?? 1, rows: number(raw.size?.rows, { min: 1, max: 5000 }) ?? 1 },

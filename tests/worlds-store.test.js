@@ -137,3 +137,44 @@ test('speed: 800 cards with several sections each are saved and loaded well unde
   console.log(`  800 карточек: файл ${(server.files.get(WORLDS_FILE).length / 1024).toFixed(0)} КБ, сохранение ${saved.toFixed(0)} мс, загрузка ${read.toFixed(0)} мс`);
   assert.ok(saved < 1000 && read < 1000);
 });
+
+test('the people of the worlds live in the same file: they come back after a reload and survive a save of the encyclopedia', async () => {
+  const server = fakeServer();
+  const first = make(server);
+  await first.load();
+  const library = { version: 1, folders: [], locations: [], items: [], characters: [{ id: 'card:1', name: 'Киришима' }] };
+  assert.equal(await first.setLibrary(library, { now: true }), true);
+  assert.equal(JSON.parse(server.files.get(WORLDS_FILE)).library.characters[0].name, 'Киришима');
+  // the encyclopedia is saved on its own afterwards: the people stay in the file
+  const { data } = sample();
+  await first.save(data);
+  assert.equal(JSON.parse(server.files.get(WORLDS_FILE)).library.characters[0].name, 'Киришима');
+  assert.equal(JSON.parse(server.files.get(WORLDS_FILE)).entries.length, 1);
+  // a new session reads both
+  const again = await make(server).load();
+  assert.equal(again.library.characters[0].name, 'Киришима');
+  assert.equal(again.data.entries.length, 1);
+});
+
+test('a change of the people waits for the file to be read, and never goes over a file that cannot be read', async () => {
+  const server = fakeServer();
+  const early = make(server);
+  assert.equal(early.setLibrary({ folders: [] }), false, 'nothing is written before the file was read');
+  assert.equal(server.files.has(WORLDS_FILE), false);
+  const server2 = fakeServer();
+  server2.files.set(WORLDS_FILE, '{ not json');
+  const store = make(server2);
+  assert.equal((await store.load()).status, 'broken');
+  assert.equal(await store.setLibrary({ folders: [] }, { now: true }), false);
+  assert.equal(server2.files.get(WORLDS_FILE), '{ not json');
+});
+
+test('a later read of the encyclopedia does not roll the people back to what the file held', async () => {
+  const server = fakeServer();
+  const store = make(server);
+  await store.load();
+  await store.setLibrary({ folders: [], characters: [{ id: 'card:1', name: 'Новая' }] }, { now: true });
+  await store.setLibrary({ folders: [], characters: [{ id: 'card:1', name: 'Правка' }] }, { now: true });
+  const reread = await store.load();
+  assert.equal(reread.library.characters[0].name, 'Правка');
+});

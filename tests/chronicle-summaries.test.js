@@ -8,7 +8,7 @@ import { RefusedError, hideSummarized, parseSummaryText, pendingChunk, pendingCo
 import { createChronicleRunner } from '../src/integration/chronicle-actions.js';
 
 function scenes(count) {
-  let chronicle = emptyChronicle();
+  let chronicle = { ...emptyChronicle(), mode: 'auto' };
   for (let index = 1; index <= count; index += 1) chronicle = addScene(chronicle, { id: `s${index}`, text: `Сцена ${index}`, messageCount: 15 });
   return chronicle;
 }

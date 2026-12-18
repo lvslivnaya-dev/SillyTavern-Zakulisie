@@ -67,6 +67,26 @@ export function buildWhereabouts({ positions = [], offstage = [] }, nameOf) {
   return blocks.join('\n\n');
 }
 
+/**
+ * The last thing the model reads before it writes (after the player's post): where everyone stands as the last reply left
+ * them, how that reply ended, and the order to check it first. A busy prompt makes a model drift: swap a caramel for a pastry,
+ * walk someone down from the balcony. positions: [{ entityId, text }]; lastReply: text of the newest reply before this one.
+ */
+export function buildContinuityBlock({ positions = [], lastReply = '' }, nameOf, { tail = 600 } = {}) {
+  const lines = positions.filter(line => nameOf(line.entityId)).map(line => `- ${nameOf(line.entityId)}: ${line.text}`);
+  const text = String(lastReply ?? '').replace(/\s+/g, ' ').trim();
+  if (!lines.length && !text) return '';
+  const parts = ['[CONTINUITY CHECK — read before you write]'];
+  if (text) parts.push(`The previous reply ended: «${text.length > tail ? `…${text.slice(-tail)}` : text}»`);
+  if (lines.length) parts.push(`Where everyone stood then:\n${lines.join('\n')}`);
+  parts.push('Before writing, in your reasoning list for each character on stage: where they stand and what is in their hands, taken from the previous reply and the player\'s newest post. Then obey it:\n'
+    + '- continue from that exact moment; an object the previous reply put in someone\'s hands (food, drink, weapon, phone) stays that same object, do not swap it for another;\n'
+    + '- nobody changes place unless the text shows them moving there; whoever stood far away (upstairs, another room) stays far and does not touch, whisper to or feed anyone until the text shows them coming over;\n'
+    + '- do not repeat a gesture or an item from older scenes just because it happened there.');
+  parts.push('[/CONTINUITY CHECK]');
+  return parts.join('\n');
+}
+
 // ---- Speed ------------------------------------------------------------
 
 export function secondsLabel(seconds) {
@@ -123,6 +143,7 @@ export function parseForks(data) {
 // ---- A swipe with a wish -------------------------------------------------
 
 export const SWIPE_WISHES = Object.freeze([
+  { id: 'kick', icon: '🤬', label: '🤬 Обматюкать', text: 'The previous version of this reply was careless: it ignored the facts of the last reply. Re-read the last reply and the player\'s post slowly before you write, and keep every fact: who stands where, what is in whose hands (the same object, never swapped for another), what was said. Nobody moves unless the text shows them moving. Do not reuse gestures or items from older scenes. Write it again, carefully.' },
   { id: 'shorter', label: 'Короче', text: 'Make it noticeably shorter than a usual reply (about two thirds), keeping what matters. This overrides the length rules.' },
   { id: 'alive', label: 'Живее', text: 'Make it livelier: concrete actions, sharper and more characteristic lines, something that actually happens; no filler.' },
   { id: 'less-description', label: 'Меньше описаний', text: 'Much less description of surroundings, bodies and inner states; let actions and speech carry it.' },
@@ -133,6 +154,60 @@ export const SWIPE_WISHES = Object.freeze([
 export function wishPrompt(wish) {
   const text = clip(SWIPE_WISHES.find(item => item.id === wish)?.text ?? wish, 600);
   return text ? `[FOR THIS REDO OF THE REPLY ONLY — the user asked for a different version]\n${text}` : '';
+}
+
+// ---- One-shot buttons above the input field -------------------------------
+
+/** Buttons that act for ONE next generation (reply, swipe, regeneration). `check` also sends the continuity block. */
+export const ONE_SHOTS = Object.freeze([
+  { id: 'kick', icon: '🤬', label: '🤬 Обматюкать', check: true, title: 'Жёсткое «ты прохлопала факты, перечитай прошлый ответ, ничего не меняй» плюс сверка: кто где стоит и что у кого в руках.',
+    text: 'The previous version of this reply was careless: it ignored the facts of the last reply. Re-read the last reply and the player\'s post slowly before you write, and keep every fact: who stands where, what is in whose hands (the same object, never swapped for another), what was said. Nobody moves unless the text shows them moving. Do not reuse gestures or items from older scenes. Write it again, carefully.' },
+  { id: 'places', icon: '📍', label: '📍 Расставь по местам', check: true, title: 'Без выговора: перед ответом напомнить, чем кончился прошлый ответ, кто где стоит и что у кого в руках.',
+    text: 'Before you write, settle the facts of the last reply: who stands where and what is in whose hands. Keep all of it exactly; nobody changes place or swaps an object unless the text shows it.' },
+  { id: 'advance', icon: '⏭', label: '⏭ Продвинь сцену', title: 'Один ответ, в котором что-то реально происходит: решение, шаг, слово, меняющее ситуацию. Без топтания на месте.',
+    text: 'Move the scene forward in this reply: someone decides, goes, says something that changes the situation, or something happens. Do not stand still, do not restate the last moment, do not stall with description.' },
+  { id: 'fresh', icon: 'struck', label: 'Не повторяйся', title: 'Один ответ без жестов, оборотов, сравнений и предметов из последних ответов.',
+    text: 'Do not reuse phrases, gestures, comparisons, sentence openings or objects from the last three replies. Find new ones; if a gesture was just used, give the character a different one.' },
+]);
+
+/** The character who must make the first move; {name} is filled in. */
+export const HERO_SHOT = 'In this reply {name} makes the first move on their own initiative: acts or speaks before anyone prompts them, in character, instead of only reacting to what happens.';
+
+/** How the response length of the preset is changed for one generation. */
+export const LENGTH_MODES = Object.freeze([
+  { id: 'wider', label: 'Потолок ×2', factor: 2, text: 'Write a fuller reply than usual: the length limit is raised for this reply, use the room the scene needs.' },
+  { id: 'free', label: 'Без потолка ×4', factor: 4, text: 'The length limit is lifted for this reply: take as much room as the scene truly needs, but do not pad it.' },
+  { id: 'tight', label: 'Короче ×½', factor: 0.5, text: 'Keep this reply noticeably shorter than usual and finish every sentence; the length limit is lowered for this reply.' },
+]);
+
+/** What the narrator is told for the armed one-shots; '' when none. */
+export function oneShotPrompt(ids, { hero = '', lengthMode = '', note = '' } = {}) {
+  const lines = [];
+  for (const shot of ONE_SHOTS) if (ids.includes(shot.id)) lines.push(shot.text);
+  if (ids.includes('kick') && String(note ?? '').trim()) lines.push(`The player explains what exactly went wrong, in their own words: «${clip(note, 500)}». Fix exactly that.`);
+  if (hero) lines.push(HERO_SHOT.replace('{name}', clip(hero, 80)));
+  const length = LENGTH_MODES.find(mode => mode.id === lengthMode);
+  if (length) lines.push(length.text);
+  return lines.length ? `[FOR THIS REPLY ONLY — the user asked, and it is not kept for the next ones]\n${lines.join('\n')}` : '';
+}
+
+/**
+ * Changes the response-length limit of a prepared request in place (chat or text completion): the numbers are multiplied, the minimums
+ * dropped. Returns the keys it changed. The limit stays between 64 and 16000.
+ */
+export function applyLengthFactor(request, factor) {
+  const changed = [];
+  if (!request || typeof request !== 'object' || !Number.isFinite(factor) || factor <= 0) return changed;
+  for (const key of ['max_tokens', 'max_completion_tokens', 'max_new_tokens', 'n_predict', 'num_predict']) {
+    const value = Number(request[key]);
+    if (!Number.isFinite(value) || value <= 0) continue;
+    request[key] = Math.min(16000, Math.max(64, Math.round(value * factor)));
+    changed.push(key);
+  }
+  for (const key of ['min_length', 'min_tokens']) {
+    if (Number(request[key]) > 0) { request[key] = 0; changed.push(key); }
+  }
+  return changed;
 }
 
 // ---- The diary: what everyone was thinking --------------------------------

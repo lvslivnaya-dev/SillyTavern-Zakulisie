@@ -52,8 +52,8 @@ test('«Настройка» in the drawer: the steps of the guide, each one ope
   try {
     overlay.render({ chips: true, cast: [{ id: 'z', name: 'Зоро', present: true }], leaks: [], setup, director: { open: true, techOpen: true } });
     assert.equal(document.getElementById('ku-setup-banner'), null, 'the reminder above the message box is gone');
-    const bar = document.getElementById('ku-scene-tech');
-    const tile = [...bar.querySelectorAll('.ku-tile')].find(item => item.textContent.includes('Настройка'));
+    const bar = document.getElementById('ku-scene-chips');
+    const tile = [...document.querySelectorAll('.ku-tile')].find(item => item.textContent.includes('Настройка'));
     assert.match(tile.textContent, /1\/2/, 'the tile shows the progress');
     tile.click();
     const card = bar.querySelector('.ku-dir-setup');
@@ -63,7 +63,7 @@ test('«Настройка» in the drawer: the steps of the guide, each one ope
     assert.deepEqual(calls.at(-1), ['studio', 'characters'], 'a step opens its own page');
     press('Подробно');
     assert.deepEqual(calls.at(-1), ['studio', 'setup']);
-  } finally { overlay.destroy?.(); overlay.unmount?.(); document.getElementById('ku-scene-chips')?.remove(); document.getElementById('ku-scene-tech')?.remove(); }
+  } finally { overlay.destroy?.(); overlay.unmount?.(); document.getElementById('ku-scene-chips')?.remove(); document.getElementById('ku-scene-chips')?.remove(); }
 });
 
 test('the page «Настройка чата»: progress, every step with what to press, «Открыть страницу» goes to its page', async () => {

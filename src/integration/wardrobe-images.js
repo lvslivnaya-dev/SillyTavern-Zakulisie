@@ -60,7 +60,6 @@ export async function shrinkDataUrl(dataUrl, maxSide, { jpeg = false, force = fa
  * this computer, kept by the server plugin «kulisy-images» (server-plugin/kulisy-images).
  * A card remembers its own path, so pictures of both kinds live side by side.
  */
-export const IMAGE_STORAGES = Object.freeze(['server', 'folder']);
 export const FOLDER_PLUGIN_BASE = '/api/plugins/kulisy-images';
 const FOLDER_PREFIX = 'api/plugins/kulisy-images/';
 /** Wardrobe pictures in the folder live in the tree «Гардероб/<полка>/<пол>/<раздел>/». */

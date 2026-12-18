@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import { addEntry, addWorld, emptyWorlds, normalizeWorlds } from '../src/core/worlds.js';
 import { emptySelection, setPlaceMark } from '../src/core/worlds-chat.js';
 import { planEncyclopedia } from '../src/core/worlds-prompt.js';
-import { PLAN_TITLE, buildPlan, describePlan, doorsOf, levelOf, randomRooms, toggleWall, wallLines } from '../src/core/house-plan.js';
+import { PLAN_TITLE, buildPlan, cleanPlan, describePlan, doorsOf, levelOf, randomRooms, toggleWall, wallLines } from '../src/core/house-plan.js';
 import { parseLayout } from '../src/integration/plan-generation.js';
 
 /** A chat in which every world was switched on by hand (worlds without a narrator card are off by themselves). */
@@ -106,4 +106,42 @@ test('the plan leads: empty cards are written by it, a contradicting phrase is r
   data = fixPhrase(data, card.id, 'дверь у входа', 'дверь в конце коридора').data;
   assert.match(data.entries.find(item => item.id === card.id).sections.at(-1).text, /дверь в конце коридора/);
   assert.equal(fixPhrase(data, card.id, 'дверь у входа', 'x'), null);
+});
+
+test('a room at the end of the corridor and one off its turn say where the door is; the list says there are no wings or vestibules', () => {
+  const room = (id, name, x, y, w, h, extra = {}) => ({ id, kind: 'room', name, x, y, w, h, ownDoors: true, ...extra });
+  const plan = { floors: [{ id: 'f2', level: 2, rooms: [
+    { id: 'h1', kind: 'corridor', name: 'Коридор', x: 2, y: 6.5, w: 20.5, h: 2 },
+    { id: 'h2', kind: 'corridor', name: 'Коридор', x: 20, y: 8.5, w: 2.5, h: 10.5, ownDoors: true },
+    room('a', 'Комната А', 2, 0, 6, 6.5, { openings: [{ id: 'd1', kind: 'door', side: 'bottom', at: 0.5, w: 1 }] }),
+    room('b', 'Комната Б', 22.5, 0, 9.5, 8.5, { openings: [{ id: 'd2', kind: 'door', side: 'left', at: 0.876, w: 1 }] }),
+    room('c', 'Комната В', 22.5, 8.5, 9.5, 10.5, { openings: [{ id: 'd3', kind: 'door', side: 'left', at: 0.5, w: 1 }] }),
+  ] }] };
+  const words = describePlan(plan, 'Дом');
+  assert.match(words, /«Комната Б»: дверь в самом конце коридора/);
+  assert.match(words, /«Комната В»: дверь в продолжение коридора/);
+  assert.match(words, /крыльев, тамбуров, холлов/);
+});
+
+test('the look of the house and the ground round it reach the model; floors are counted; a way under the stairs is not a descent', () => {
+  const plan = {
+    floors: [
+      { level: 1, rooms: [{ id: 'h', name: 'Коридор', kind: 'corridor', x: 0, y: 4, w: 12, h: 2 }, { id: 's', name: 'Лестница', kind: 'stairs', x: 0, y: 6, w: 2, h: 3, under: true }, { id: 'a', name: 'Прихожая', x: 4, y: 0, w: 3, h: 4 }, { id: 'c', name: 'Гостиная', x: 4, y: 6, w: 5, h: 4 }] },
+      { level: 2, rooms: [{ id: 'h2', name: 'Коридор', kind: 'corridor', x: 0, y: 4, w: 12, h: 2 }, { id: 's2', name: 'Лестница', kind: 'stairs', x: 0, y: 6, w: 2, h: 3 }, { id: 'd', name: 'Спальня', x: 6, y: 0, w: 4, h: 4 }] },
+    ],
+    design: { palette: { Стены: ['тёплый беж', 'графит'], Пол: ['дуб'] }, smell: 'кофе', outside: 'светлый кирпич' },
+    yard: { items: [{ kind: 'terrace', name: 'Терраса' }] },
+  };
+  const words = describePlan(plan, 'Дом');
+  assert.match(words, /В доме этажей: 2\. Подвала нет\. Выше последнего этажа ничего нет: ни чердака/);
+  assert.match(words, /Палитра — стены: тёплый беж, графит; пол: дуб\. Запахи: кофе\. Снаружи: светлый кирпич\./);
+  assert.match(words, /Участок вокруг дома: Терраса\. Забора нет\./);
+  assert.match(words, /Это ровный проход по этому же этажу, а не спуск \(подвала в доме нет/);
+  assert.match(words, /«Гостиная»: .*выйдя из двери: лестница — налево/, 'from a south-side door the stairs at the start are on the left');
+  assert.match(words, /«Спальня»: .*выйдя из двери: лестница — направо/);
+  assert.doesNotMatch(words.split('2 этаж.')[1], /выход из дома/, 'the entrance is not on the upper floor');
+  const kept = cleanPlan(plan);
+  assert.deepEqual(kept.design.palette.Стены, ['тёплый беж', 'графит']);
+  assert.equal(kept.yard.items[0].kind, 'terrace');
+  assert.equal(cleanPlan({ floors: plan.floors }).design, undefined, 'a plan without a design stays without one');
 });

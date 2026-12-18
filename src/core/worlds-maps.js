@@ -188,7 +188,7 @@ export function takeMainStreets(data, mapId) {
 
 /* ---------------------------------------------------------------- shared templates: a map without its pins, for any world */
 
-const TEMPLATE_KEYS = ['name', 'source', 'image', 'width', 'height', 'kmPerPx', 'streets', 'town', 'hiddenLabels', 'pixelsPerGrid', 'size'];
+const TEMPLATE_KEYS = ['name', 'source', 'image', 'width', 'height', 'kmPerPx', 'streets', 'town', 'labels', 'build', 'hiddenLabels', 'pixelsPerGrid', 'size'];
 const bare = map => Object.fromEntries(TEMPLATE_KEYS.filter(key => map[key] !== undefined).map(key => [key, clone(map[key])]));
 
 /** Keep a map as a shared template (picture, streets, scale; no pins). One of the same name is replaced. → { data, template, replaced } */

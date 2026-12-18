@@ -68,7 +68,6 @@ export function createSongsPages(ctx) {
       element('div', { className: 'row ku-songs-numbers' }, [
         numberField('Слов подряд', lib.minWords, SONG_RANGES.minWords, 'Сколько слов песни подряд должно стоять в посте, чтобы песня узналась по словам. Меньше — узнаётся легче, но чаще по ошибке.', value => act('onSongsSettings', { minWords: value }, 'songs-settings')),
         numberField('Смотреть постов', lib.lookback, SONG_RANGES.lookback, 'Сколько последних сообщений просматривается: песня остаётся «слышна», пока строка в этих постах.', value => act('onSongsSettings', { lookback: value }, 'songs-settings')),
-        numberField('Лимит знаков', lib.maxCharacters, SONG_RANGES.maxCharacters, 'Сколько знаков могут занять описания и слова всех песен в запросе.', value => act('onSongsSettings', { maxCharacters: value }, 'songs-settings')),
       ]),
       element('p', { className: 'muted ku-small', style: { margin: '8px 0 0' }, text: now }),
     ]);

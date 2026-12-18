@@ -178,27 +178,6 @@ test('«Проверка» lists slips with the four answers', () => {
   } finally { studio.destroy(); }
 });
 
-test('places: no place without a folder; inside a folder a place is switched on for the chat', async () => {
-  const { studio, shadow, calls, errors } = open('places');
-  try {
-    assert.deepEqual(errors, []);
-    assert.equal(buttonByText(shadow, '+ Локация').disabled, false, 'the button always works');
-    buttonByText(shadow, '+ Локация').click();
-    await flush();
-    assert.equal(shadow.querySelector('.ku-newcard'), null, 'no form: the place is made at once');
-    shadow.querySelector('.ku-folder').click();
-    assert.equal(buttonByText(shadow, '+ Локация').disabled, false);
-    const card = shadow.querySelector('.ku-place-card');
-    assert.match(card.textContent, /Гараж Тосвы/);
-    const sw = card.querySelector('.ku-switch');
-    sw.checked = true;
-    sw.dispatchEvent(new window.Event('change'));
-    await flush();
-    assert.equal(calls.at(-1)[0], 'onLibraryLink');
-    assert.equal(calls.at(-1)[1].on, true);
-  } finally { studio.destroy(); }
-});
-
 test('things and chronicle pages render with their controls', async () => {
   // The chat's things have no page of their own: they sit folded in «Гардероб → Вещи».
   const items = open('wardrobe');

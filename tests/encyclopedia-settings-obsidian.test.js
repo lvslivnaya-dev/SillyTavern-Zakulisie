@@ -192,7 +192,7 @@ test('a folder of notes is imported: a summary first, then the cards appear; a s
   } finally { studio.destroy(); }
 });
 
-test('«Энциклопедия миров» in the settings: what goes to the model and why, the budget, the exact text; the limit is changed there', async () => {
+test('«Энциклопедия миров» in the settings: what goes to the model and why, the budget, the exact text', async () => {
   const { createEncyclopediaModel } = await import('../src/ui/pages/encyclopedia-model.js');
   const calls = [];
   const { encyclopedia } = harness();
@@ -214,11 +214,7 @@ test('«Энциклопедия миров» in the settings: what goes to the 
   assert.match(text, /из 2500 ток\./);
   assert.match(text, /ждут своего правила: 1/);
   assert.match(view.querySelector('.ke-pre').textContent, /ESTABLISHED WORLD CANON/);
-  const limit = [...view.querySelectorAll('.ke-settings input')].find(input => input.getAttribute('aria-label') === 'Лимит, токенов');
-  limit.value = '4000';
-  limit.dispatchEvent(new window.Event('change', { bubbles: true }));
-  await flush();
-  assert.deepEqual(calls[0], ['onEncyclopediaSettings', { tokens: 4000 }]);
+  assert.equal(view.querySelector('input[aria-label="Лимит, токенов"]'), null, 'no limit of its own: it takes from the common volume');
   [...view.querySelectorAll('button')].find(node => node.textContent === 'Акула').click();
   assert.deepEqual(opened, ['encyclopedia'], 'a click on a name opens the encyclopedia');
   assert.equal(encyclopedia.takeFocus(), encyclopedia.data.entries[0].id, 'on that record');

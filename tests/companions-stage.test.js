@@ -19,3 +19,7 @@ test('companions come to the drawer only with their owner on stage', () => {
   assert.deepEqual(companionsOnStage(data, selection, { cards, present: ['Лерой'] }).map(item => item.name), ['Поло']);
   assert.deepEqual(companionsOnStage(data, selection, { cards, present: [] }), []);
 });
+
+test('the companions of the persona are there even when the scene does not list the persona', () => {
+  assert.deepEqual(companionsOnStage(data, selection, { cards, present: ['Лерой'], persona: ['Сакралена'] }).map(item => item.name), ['Луна', 'Поло']);
+});

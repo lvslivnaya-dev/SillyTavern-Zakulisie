@@ -4,6 +4,8 @@
  * A weak model forgets people: it sends a cast without someone who is plainly there. So
  * presence is only changed by evidence:
  *   - whoever was on stage stays by default;
+ *   - the scene follows the persona: when she is shown leaving, she and whoever goes along stay on
+ *     stage, and those left behind come off it;
  *   - leaving takes the chronicler's quote, and the quote must really be in the text;
  *   - when the scene moves to another place the new cast is trusted, but those named in the text stay;
  *   - what was set by hand while a reply was waiting to be read is not touched by that reading.
@@ -70,23 +72,39 @@ export function placeChanged(before, after) {
  * The cast after a reply.
  * before: IDs on stage before it; listed: the chronicler's full cast or null; entered: IDs;
  * left: [{ id, quote }]; moved: the scene changed place; named: IDs the text names;
- * pins: Map id → present, set by hand and not to be touched.
+ * pins: Map id → present, set by hand and not to be touched; follow: the persona's own post was read,
+ * so the scene is where she is.
  * → { presentIds, came, left: [{ entityId, quote }], doubts: [IDs the model wanted off without proof] }
  */
-export function decidePresence({ before = [], listed = null, entered = [], left = [], text = '', moved = false, named = new Set(), pins = new Map(), personaId = '' }) {
+export function decidePresence({ before = [], listed = null, entered = [], left = [], text = '', moved = false, named = new Set(), pins = new Map(), personaId = '', follow = false }) {
   const was = new Set(before);
   const next = new Set([...before, ...(listed ?? []), ...entered]);
   const gone = new Map();
   const doubts = new Set();
+  // «Zoro dragged Diego out of the galley» read as «both left»: the action went with them.
+  const exit = follow && personaId ? left.find(item => item.id === personaId && quoteInText(item.quote, text)) : null;
+  const along = new Set(exit ? left.filter(item => item.id === personaId
+    || (plain(item.quote) === plain(exit.quote) && named.has(item.id))).map(item => item.id) : []);
   for (const { id, quote } of left) {
-    if (quoteInText(quote, text)) {
+    if (along.has(id)) next.add(id);
+    else if (quoteInText(quote, text)) {
       next.delete(id);
       if (was.has(id)) gone.set(id, String(quote).trim());
     } else if (was.has(id)) doubts.add(id);
     // came and «left» without proof: not on stage, as the model says
     else next.delete(id);
   }
-  if (moved && listed) {
+  if (exit) {
+    next.add(personaId);
+    const came = new Set(entered);
+    for (const id of before) {
+      if (!next.has(id) || along.has(id) || came.has(id)) continue;
+      if (named.has(id)) { doubts.add(id); continue; }
+      next.delete(id);
+      doubts.delete(id);
+      gone.set(id, String(exit.quote).trim());
+    }
+  } else if (moved && listed) {
     const stays = new Set([...listed, ...entered]);
     for (const id of before) {
       if (stays.has(id) || gone.has(id) || id === personaId) continue;

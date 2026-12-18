@@ -7,7 +7,7 @@
  *   time → place → outfits → important things → conditions → features of the place
  *   → ordinary things → the library description of the place → of the things.
  */
-import { HEAT_RULE, STAGE_RULE, activeConditions, currentLocation, heatLine, locationPath, presentIds, stageLine, weatherLine } from '../core/index.js';
+import { HEAT_RULE, STAGE_RULE, activeConditions, currentLocation, heatLine, isDead, locationPath, presentIds, stageLine, weatherLine } from '../core/index.js';
 import { conditionUntil } from '../core/state-view.js';
 import { freshMakeovers, makeoverText } from '../core/makeover.js';
 import { effectiveLocation } from './location-links.js';
@@ -78,8 +78,27 @@ function clip(value, max) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+const placeWords = text => String(text ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\([^)]*\)/g, ' ').split(/[^a-zа-я0-9]+/).filter(Boolean);
+/**
+ * The place the tracker wrote down may be a room the narrator made up («гостевое крыло дома Изаны»). When the encyclopedia knows the
+ * place it is a part of but has no such room, this is that place (its record), else null (the place is fine or is not about a known one).
+ */
+export function inventedPartOf(placeName, known = []) {
+  const words = placeWords(placeName);
+  if (!words.length || !known.length) return null;
+  const has = variant => { const need = placeWords(variant); return need.length > 0 && need.every(word => words.some(item => item.startsWith(word.slice(0, Math.max(3, word.length - 2))))); };
+  const same = variant => { const need = placeWords(variant); return need.length === words.length && need.every((word, index) => words[index] === word); };
+  const variantsOf = place => [place.name, ...(place.aliases ?? [])].filter(Boolean);
+  if (known.some(place => variantsOf(place).some(same))) return null;
+  // a room of a known place named in a run («гостиная дома Изаны» holds «Гостиная»): it is a real room
+  const run = variant => { const need = placeWords(variant); return need.length > 0 && words.some((_, from) => need.every((word, step) => words[from + step]?.startsWith(word.slice(0, Math.max(3, word.length - 2))))); };
+  if (known.some(place => place.parentId && variantsOf(place).some(run))) return null;
+  const found = known.filter(place => variantsOf(place).some(has)).sort((a, b) => placeWords(b.name).length - placeWords(a.name).length)[0];
+  return found ?? null;
+}
+
 /** Lines with priorities (lower = more important), in display order. */
-export function sceneLines(state, { library = null, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null, weather = null, fixed = null } = {}) {
+export function sceneLines(state, { library = null, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null, weather = null, fixed = null, knownPlaces = [] } = {}) {
   const limits = normalizeLooksLimits(looksLimits ?? {});
   const lines = [];
   const add = (priority, text, extra = {}) => { if (text) lines.push({ priority, text, ...extra }); };
@@ -98,14 +117,23 @@ export function sceneLines(state, { library = null, reminders = [], wardrobe = n
   // The stage of an intimate scene (core/intimacy-stage.js): set by the user, so it goes whatever the scene type says now.
   if (!clock.flashback) add(1, stageLine(state.world?.intimacy), { stage: true });
   const card = currentLocation(state);
-  const place = card ? effectiveLocation(card, library) : null;
+  let place = card ? effectiveLocation(card, library) : null;
   const path = card ? locationPath(state, card.id) : [];
-  if (place) {
-    add(2, `place: ${path.length ? path.join(' › ') : place.name}`);
+  const trackedName = place ? (path.length ? path.join(' › ') : place.name) : (state.knowledge?.scene?.location ?? '');
+  // a room the encyclopedia does not have inside a place it does: the tracker took it from the narrator's own invention; it is not sent as a fact
+  const invented = trackedName ? inventedPartOf(place?.name ?? trackedName, knownPlaces) : null;
+  if (invented) {
+    add(2, `place: ${invented.name} (the scene is inside it; the room «${clip(trackedName, 120)}» is NOT in the records: do not use it, take a room only from the list of the house's rooms)`);
+    place = null;
+  } else if (place) {
+    add(2, `place: ${trackedName}`);
   } else if (state.knowledge?.scene?.location) {
     add(2, `place: ${state.knowledge.scene.location}`);
   }
+  // The persona is in every scene by definition: in a chat with no posts yet nobody is «on stage», and her tattoo or clothes must still reach the narrator.
+  const personaHere = state.ui?.personaId;
   const present = presentIds(state);
+  if (personaHere && state.entities?.[personaHere] && !present.includes(personaHere) && !isDead(state, personaHere)) present.push(personaHere);
   for (const id of present) {
     const entry = state.world?.wardrobe?.[id];
     if (entry?.outfit) add(3, `wears[${name(id)}]: ${clip(entry.outfit, 500)}${entry.awayDays ? ` (${entry.awayDays} day(s) since last seen: may have changed)` : ''}`);
@@ -201,8 +229,8 @@ export function sceneLines(state, { library = null, reminders = [], wardrobe = n
 }
 
 /** The wrapped block within `maxCharacters`, or '' when nothing is known. */
-export function buildScenePrompt(state, { library = null, maxCharacters = 1500, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null, weather = null, fixed = null } = {}) {
-  const lines = sceneLines(state, { library, reminders, wardrobe, skipItemIds, looksLimits, weather, fixed });
+export function buildScenePrompt(state, { library = null, maxCharacters = 1500, reminders = [], wardrobe = null, skipItemIds = null, looksLimits = null, weather = null, fixed = null, knownPlaces = [] } = {}) {
+  const lines = sceneLines(state, { library, reminders, wardrobe, skipItemIds, looksLimits, weather, fixed, knownPlaces });
   if (!lines.length) return '';
   const { kept, budget } = fitLines(lines, maxCharacters);
   const sent = lines.filter(line => kept.has(line));
@@ -276,37 +304,6 @@ export function looksFit(state, { library = null, maxCharacters = 1500, reminder
     }
   }
   return result;
-}
-
-/**
- * The user changed one of the three volumes of the clothes: what the other two must become so that nothing is held back.
- * `edited` is the list of the settings keys just changed, `options` are the scene options with the new values already in.
- * What was typed by hand stays as typed. «Всё надетое» grows with the size per thing (and a smaller «Всё надетое» takes
- * the size per thing down with it); the scene volume only grows. → the changed keys only: {} when nothing has to move.
- */
-export function followLooksLimits(state, options = {}, edited = []) {
-  const touched = key => edited.includes(key);
-  const changes = {};
-  if (!touched('looksCardCharacters') && !touched('looksCharacterCharacters')) return changes;
-  const raw = options.looksLimits ?? {};
-  let card = normalizeLooksLimits(raw).card;
-  let character = Math.round(Number(raw.character ?? LOOKS_LIMITS.character));
-  if (touched('looksCharacterCharacters')) {
-    if (card > character) { card = Math.max(LOOKS_RANGE.card[0], character); if (!touched('looksCardCharacters')) changes.looksCardCharacters = card; }
-  } else {
-    // what the longest dressed character on stage takes with this size per thing
-    const open = sceneLines(state, { ...options, looksLimits: { card, character: LOOKS_RANGE.character[1] } });
-    const wanted = Math.min(LOOKS_RANGE.character[1], Math.max(card, ...open.map(line => line.joinedLength ?? 0)));
-    if (wanted > character) { character = wanted; changes.looksCharacterCharacters = wanted; }
-  }
-  if (touched('scenePromptCharacters')) return changes;
-  const lines = sceneLines(state, { ...options, looksLimits: { card, character } });
-  if (!lines.some(line => line.looksOf)) return changes;
-  const now = options.maxCharacters ?? 1500;
-  let volume = now;
-  while (volume < SCENE_MAX && fitLines(lines, volume).kept.size < lines.length) volume = Math.min(SCENE_MAX, Math.floor(volume / 100) * 100 + 100);
-  if (volume > now) changes.scenePromptCharacters = volume;
-  return changes;
 }
 
 /**

@@ -12,6 +12,10 @@ import { emptyWorlds, normalizeWorlds } from '../core/worlds.js';
  *  - a file that cannot be read is never overwritten silently: it is copied aside and saving is blocked until the user decides;
  *  - once per session the file, as it was loaded, is copied to the backup file;
  *  - writes go one after another, so the latest state always wins.
+ *
+ * The same file also holds the people of the worlds: the old «library» (folders, cards of characters and personas, bonds, the old places
+ * and things) lives under the key `library`, so there is one place on disk for everything the encyclopedia shows. The encyclopedia
+ * itself never reads that key (normalizeWorlds ignores it); the store keeps it and writes it back with every save.
  */
 export const WORLDS_FILE = 'zakulisie-worlds.json';
 export const WORLDS_BACKUP_FILE = 'zakulisie-worlds-backup.json';
@@ -40,6 +44,8 @@ export function createWorldsStore({ context, fetchImpl, setTimer = setTimeout, c
   let chain = Promise.resolve();
   let timer = null;
   let pending = null;
+  let latest = null; // the last encyclopedia this store has seen (loaded or saved): what a change of the library is saved together with
+  let libraryNow = null; // the people of the worlds as the file holds them; null = the file has none
 
   async function upload(name, text) {
     let response;
@@ -63,27 +69,37 @@ export function createWorldsStore({ context, fetchImpl, setTimer = setTimeout, c
     return response.text();
   }
 
-  /** → { status: 'empty' | 'ok' | 'broken', data, error? }. A missing file is an empty encyclopedia, not an error. */
+  /**
+   * → { status: 'empty' | 'ok' | 'broken', data, library, error? }. A missing file is an empty encyclopedia, not an error.
+   * `library`: the people of the worlds as the file holds them (null: none yet, the first start after the move).
+   */
   async function load() {
     const raw = await readRaw();
     if (raw == null || !raw.trim()) {
       blocked = false;
-      return { status: 'empty', data: emptyWorlds() };
+      latest = emptyWorlds();
+      return { status: 'empty', data: latest, library: libraryNow };
     }
     let data;
+    let library = null;
     try {
-      data = normalizeWorlds(JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      data = normalizeWorlds(parsed);
+      library = parsed && typeof parsed.library === 'object' && !Array.isArray(parsed.library) ? parsed.library : null;
     } catch (error) {
       blocked = true;
       try { await upload(WORLDS_BROKEN_FILE, raw); } catch { /* the original stays on disk anyway */ }
       return { status: 'broken', data: emptyWorlds(), error: error?.message ?? String(error) };
     }
     blocked = false;
+    // the library is taken from the file once; later reads of the encyclopedia must not roll back what the person changed since
+    if (libraryNow == null) libraryNow = library;
+    latest = data;
     if (!backedUp) {
       backedUp = true;
       try { await upload(WORLDS_BACKUP_FILE, raw); } catch (error) { console.warn('[Zakulisie] Backup of the encyclopedia was not written.', error); }
     }
-    return { status: 'ok', data };
+    return { status: 'ok', data, library: libraryNow };
   }
 
   /** The user chose to start over after a broken file: saving is allowed again (the broken copy is kept aside). */
@@ -94,10 +110,24 @@ export function createWorldsStore({ context, fetchImpl, setTimer = setTimeout, c
   function write(data) {
     if (blocked) return Promise.reject(new Error('Файл энциклопедии не читается, сохранение остановлено, чтобы его не затереть.'));
     const checked = normalizeWorlds(data);
-    const text = JSON.stringify(checked);
+    latest = checked;
+    const text = JSON.stringify(libraryNow ? { ...checked, library: libraryNow } : checked);
     const job = chain.then(() => upload(WORLDS_FILE, text)).then(() => checked);
     chain = job.catch(() => {}); // one failed write does not stop the next ones
     return job;
+  }
+
+  /**
+   * The people of the worlds changed: keep them and write them with the encyclopedia a moment later (`now`: at once, → a promise).
+   * Nothing is written until the file has been read (the encyclopedia is not known yet), and never over a file that cannot be read.
+   * → true when the change is on its way to the file.
+   */
+  function setLibrary(library, { now = false } = {}) {
+    libraryNow = library;
+    if (blocked || !latest) return now ? Promise.resolve(false) : false;
+    if (now) return save(pending ?? latest).then(() => true);
+    saveSoon(pending ?? latest);
+    return true;
   }
 
   /** Save now (writes are queued, the latest wins). */
@@ -114,6 +144,7 @@ export function createWorldsStore({ context, fetchImpl, setTimer = setTimeout, c
   /** Save a moment later: typing in a field does not write the file on every keystroke. */
   function saveSoon(data) {
     pending = data;
+    latest = data;
     cancelTimer();
     timer = setTimer(() => {
       timer = null;
@@ -131,5 +162,5 @@ export function createWorldsStore({ context, fetchImpl, setTimer = setTimeout, c
     return next ? write(next) : chain.then(() => null);
   }
 
-  return { load, save, saveSoon, flush, allowOverwrite, get blocked() { return blocked; }, get hasPending() { return pending != null; } };
+  return { load, save, saveSoon, flush, allowOverwrite, setLibrary, get library() { return libraryNow; }, get blocked() { return blocked; }, get hasPending() { return pending != null; } };
 }

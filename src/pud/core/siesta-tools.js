@@ -1,3 +1,4 @@
+import { GM_LIMITS, STORY_STATE_RULES, postLines } from '../../core/gm-assistant.js';
 /**
  * Инструменты Сиесты, чистая логика без DOM и сети: помодоро-таймер, блокнот, выбор направления перевода и промпт
  * проверки перевода. Окна — ui/siesta-panes.js; данные лежат в настройках Пудреницы (settings.siesta).
@@ -176,7 +177,7 @@ export const plainAnswer = text => String(text ?? '').replace(/\*\*([^*\n]+)\*\*
 
 // ───────────────────────── суфлёр ─────────────────────────
 
-export const PROMPTER_LIMITS = Object.freeze({ chat: 7000, history: 12, question: 8000, worldNotes: 100000 });
+export const PROMPTER_LIMITS = Object.freeze({ chat: 20000, history: 12, question: 8000, worldNotes: 100000 });
 
 /** Что просят у суфлёра: каждая кнопка — своя задача; остальное автор пишет словами. */
 export const PROMPTER_KINDS = Object.freeze({
@@ -190,21 +191,15 @@ export const PROMPTER_KINDS = Object.freeze({
  * Суфлёр подсказывает и объясняет; пост за автора не пишет.
  * @param {{ character?: string, userName?: string, chat?: {name?: string, text: string, isUser?: boolean}[], worldNotes?: string, history?: {role: 'user'|'assistant', text: string}[], request: string }} input
  */
-export function prompterMessages({ character = '', userName = '', chat = [], worldNotes = '', history = [], request = '' }) {
-  const posts = [];
-  let used = 0;
-  for (const post of [...chat].reverse()) {
-    const line = `${post.isUser ? '[автор]' : '[рассказчик]'} ${post.name ? `${post.name}: ` : ''}${String(post.text ?? '').replace(/\s+/g, ' ').trim()}`;
-    if (used + line.length > PROMPTER_LIMITS.chat) break;
-    posts.unshift(line);
-    used += line.length;
-  }
+export function prompterMessages({ character = '', userName = '', chat = [], worldNotes = '', storyState = '', history = [], request = '' }) {
+  const posts = postLines(chat, { youLabel: '[автор]', maxCharacters: PROMPTER_LIMITS.chat });
   const system = [
     `Ты — Сиеста, суфлёр автора ролевой игры. ${character}`.trim(),
     'Автор пишет посты в ролевой игре. Иногда в постах попадаются темы, в которых он разбирается мало (профессия, наука, история, быт, оружие, обычаи). Твоя работа: объяснить тему так, чтобы автор понял, и подсказать, как ответить на пост правдоподобно.',
     'Ты только предлагаешь. Ты не пишешь пост за автора целиком и не продолжаешь историю сама: даёшь факты, ходы, ключевые фразы и короткие варианты реплик, а выбирает и пишет автор. Всё это разговор между вами двоими вне игры: рассказчик его не увидит.',
     'Если не уверена в факте, скажи это прямо, не выдумывай. Если в записях мира есть ответ, опирайся на них. Отвечай по-русски, без разметки (без звёздочек и решёток), перечень — строками с «—».',
     userName ? `Автора зовут ${userName}.` : '',
+    storyState ? `${STORY_STATE_RULES}\n${String(storyState).slice(0, GM_LIMITS.storyState)}` : '',
     posts.length ? `Последние посты игры:\n${posts.join('\n')}` : 'Игровой чат пока пуст.',
     worldNotes ? `Записи энциклопедии мира этого чата по теме. Правила: 1) опирайся только на эти записи: чего в них нет, того для тебя нет; скажи «в записях этого нет» и не придумывай ни комнат, ни людей, ни мест, ни вещей, ни родства. 2) Если в заголовке записи после «также:» стоят другие имена, это один и тот же герой или место: например, «Коко» и «Хаджиме» в одной записи — один человек, не разделяй их. 3) В разделе «Планировка» перечислены все комнаты дома по этажам: комнат, которых там нет, в доме нет.\n${String(worldNotes).slice(0, PROMPTER_LIMITS.worldNotes)}` : '',
   ].filter(Boolean).join('\n\n');

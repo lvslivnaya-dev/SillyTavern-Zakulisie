@@ -121,9 +121,9 @@ test('automatic headcanons: only allowed pairs, resolved by scene names, follow 
   const result = parseAnalysis(JSON.stringify({ operations: [], headcanons: [
     { participantIds: ['Анна', 'p'], text: 'Анна всегда приносит Еве кофе' },
     { participantIds: ['a', 'b'], text: 'Пара без автозаполнения' },
-    { participantIds: ['a'], text: 'Неполная пара' },
+    { participantIds: ['a'], text: 'Об одной' },
   ] }));
-  assert.equal(result.headcanons.length, 2, 'неполная пара отброшена при разборе');
+  assert.equal(result.headcanons.length, 3, 'факт об одном человеке доходит до отбора по разрешённым ключам');
   const applied = applyAnalysisResult(state, result, { messageId: '5' }, [], { headcanonKeys: [headcanonKey('a', 'p')] });
   assert.deepEqual(applied.headcanons, [{ key: headcanonKey('a', 'p'), text: 'Анна всегда приносит Еве кофе' }]);
 

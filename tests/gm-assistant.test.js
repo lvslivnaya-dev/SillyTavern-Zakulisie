@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_GM_PROMPT, GM_TAG, PROPOSAL_MARK, acceptProposal, addMessage, buildGmPrompt, buildGmRequest, clearTalk, continueTalk, editConclusion,
+  DEFAULT_GM_PROMPT, GM_TAG, PROPOSAL_MARK, acceptProposal, addMessage, buildGmPrompt, buildGmRequest, storyStateText, clearTalk, continueTalk, editConclusion,
   emptyGm, normalizeGm, rejectProposal, removeConclusion, resolveAssistant, setProposal, splitReply, toggleConclusion,
 } from '../src/core/gm-assistant.js';
 
@@ -99,4 +99,15 @@ test('суфлёр знает мир чата: записи энциклопед
   assert.ok(withWorld.includes('Ты знаешь мир этого чата') && withWorld.includes('Живут в лесу.'));
   assert.ok(!buildGmPrompt(gm).includes('Живут'), 'рассказчику не уходит');
   assert.ok(buildGmRequest({ prompt: '', gm, worldNotes: 'x'.repeat(200000) })[0].content.length < 130000, 'записей не больше предела');
+});
+
+test('Siesta sees the story: one long post is cut, not dropped; the state of the story goes to her', () => {
+  const long = { name: 'Ран', text: 'слово '.repeat(8000) + 'КОНЕЦ СЦЕНЫ', isUser: false };
+  const request = buildGmRequest({ prompt: '', gm: emptyGm(), chat: [{ name: 'А', text: 'раньше', isUser: true }, long], storyState: storyStateText([['Сцена: где и кто', 'Кухня, ночь.'], ['Хроника', '']]) });
+  const system = request[0].content;
+  assert.match(system, /КОНЕЦ СЦЕНЫ/);
+  assert.doesNotMatch(system, /пока пуст/);
+  assert.match(system, /## Сцена: где и кто\nКухня, ночь\./);
+  assert.doesNotMatch(system, /## Хроника/);
+  assert.match(system, /чего здесь нет, того ты не знаешь/);
 });

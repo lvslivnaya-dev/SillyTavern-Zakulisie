@@ -61,3 +61,16 @@ test('names in the posts: whole capitalised words with a case ending, not pieces
   assert.deepEqual(found('В коридоре послышались шаги Какучо, а за ним шёл Риндо.'), ['kaku', 'rindo']);
   assert.deepEqual(found(''), []);
 });
+
+test('time: a stated «спустя два часа» is added to the previous time exactly, over the guess of the chronicler', () => {
+  assert.equal(parseWorld({ clock: { time: '14:00', elapsedMinutes: 120 } }).clock.elapsedMinutes, 120);
+  const run = (before, clock) => {
+    const added = [];
+    materializeClock({ clock }, { state: () => ({ world: { clock: { label: '', day: 1, time: before, part: '' } } }), add: (type, payload) => added.push(payload) });
+    return added[0];
+  };
+  assert.equal(run('10:30', { time: '11:00', elapsedMinutes: 120 }).time, '12:30', 'the stated amount wins over the estimate');
+  const over = run('23:00', { time: '00:30', elapsedMinutes: 120 });
+  assert.equal(over.time, '01:00');
+  assert.equal(over.advanceDays, 1, 'midnight crossed by the stated amount is a new day');
+});

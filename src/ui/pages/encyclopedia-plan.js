@@ -7,11 +7,16 @@ import { button, element } from '../helpers.js';
 import { planSvg } from '../plan-svg.js';
 import { ENTRY_GROUPS, addEntry, descendantsOf, makeEntrySection, removeFurnitureTemplate, saveFurnitureTemplate, updateEntry } from '../../core/worlds.js';
 import { aboutRooms, actions, fixPhrase, issueList, savePlan, textOf } from './encyclopedia-plan-common.js';
-import { buildPlan, describePlan, holderOf, keepFurniture, levelName, ownOpenings, planFurniture, randomRooms, shortRoom, toggleWall, turnStairs } from '../../core/house-plan.js';
-import { CORNERS, ITEM_LIMITS, OPENINGS, SHAPES, addPart, cleanOpenings, cornersOf, fitPart, joinItems, newItem, newRug, placeTemplate, polyFrom, removeCorner, splitItem, styleCorner, templateSize, turnPart, turnParts, wallLength } from '../../core/furniture.js';
+import { DESIGN_FIELDS, YARD_KINDS, buildPlan, describePlan, holderOf, keepFurniture, levelName, ownOpenings, planFurniture, randomRooms, shortRoom, toggleWall, turnStairs } from '../../core/house-plan.js';
+import { CORNERS, ITEM_LIMITS, LOOK_FIELDS, OPENINGS, SHAPES, addPart, boundsOf, cleanOpenings, cornersOf, fitPart, joinItems, newItem, newRug, placeTemplate, polyFrom, removeCorner, resizeParts, splitItem, styleCorner, templateSize, turnPart, turnParts, wallLength } from '../../core/furniture.js';
+import { CATALOG, CATALOG_CATEGORIES, catalogTemplate, searchCatalog, sizeText } from '../../core/furniture-catalog.js';
+import { ROOM_PRESETS, presetItems } from '../../core/room-presets.js';
+
+const LOOK_HINTS = { material: 'дерево, ткань, металл', base: 'четыре ножки, цоколь', texture: 'гладкая, шершавая, с узором', gloss: 'матовый, глянцевый', weight: 'лёгкий, тяжёлый' };
 
 export { aboutRooms, fixPhrase, savePlan } from './encyclopedia-plan-common.js';
 import { setBigView, watchBigViewExit } from './big-view.js';
+import { autoCorridors, changeStairs, floorBelow, removeRoom, roomBeside, shareStairs } from '../../core/plan-studio.js';
 
 const PLACES = new Set(ENTRY_GROUPS.place);
 
@@ -51,16 +56,53 @@ export function fillRooms(data, houseId, rooms, written) {
   return savePlan(next, houseId, plan);
 }
 
+/**
+ * What the tab «План» of a card shows. A house that has a plan stands there as a large picture with one button; the studio
+ * itself takes the whole window, the card is too narrow to arrange furniture in. Without a plan the ways to make one stay here.
+ */
+export function renderPlanCard(data, entry, deps) {
+  const { ctx, state, roomEntryId = '' } = deps;
+  if (!entry.plan || state.planFull) return renderPlanTab(data, entry, deps);
+  const { floors } = entry.plan;
+  const own = floors.find(floor => floor.rooms.some(room => room.entryId === roomEntryId));
+  const floor = floors.find(item => item.level === state.planLevel) ?? own ?? floors.find(item => item.level === 1) ?? floors[0];
+  /** A press on the button, or on a room of the picture: the studio opens on that floor and that room. */
+  const openStudio = (anchor, roomId = '') => {
+    state.planLevel = floor.level;
+    if (roomId) Object.assign(state, { planRoom: roomId, planItem: '', planOpening: '', planZoom: '', planFocusedFor: roomEntryId });
+    state.planFull = true;
+    setBigView(anchor, true); // while the node is still in the window
+    ctx.render();
+  };
+  const view = element('div', { className: 'ke-plan' });
+  const open = button('🛠 Открыть студию', 'btn primary', () => openStudio(open), 'План во всё окно: комнаты, мебель, двери и окна, участок, дизайн');
+  const tabs = element('div', { className: 'ke-cardtabs', role: 'tablist', 'aria-label': 'Этажи' }, floors.map(item => {
+    const tab = element('button', { type: 'button', className: `ke-cardtab${item === floor ? ' on' : ''}`, role: 'tab', 'aria-selected': String(item === floor), text: levelName(item.level) });
+    tab.addEventListener('click', () => { state.planLevel = item.level; ctx.render(); });
+    return tab;
+  }));
+  const picture = element('div', { className: 'ke-plan-scroll ke-plan-preview' }, [planSvg(floor, {
+    house: entry.name,
+    selected: floor.rooms.find(room => room.entryId === roomEntryId && roomEntryId)?.id,
+    onPick: id => openStudio(picture, id),
+  })]);
+  view.append(element('div', { className: 'ke-studio-head' }, [tabs, open]), picture,
+    element('p', { className: 'muted ku-small', text: 'Нажми на комнату, чтобы открыть студию сразу на ней.' }));
+  return view;
+}
+
 /** deps: { ctx, enc(), invoke(name, payload), attempt(run, doneText), state (kept between redraws), openEntry(id) } */
-export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, openEntry }) {
+export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, openEntry, roomEntryId = '' }) {
   const drawn = (state.planDrawing = (state.planDrawing ?? 0) + 1); // which drawing of the tab this is
   const view = element('div', { className: `ke-plan${state.planFull && entry.plan ? ' ke-full' : ''}` });
   // the browser left the full screen by itself (Esc): the plan is the usual size again
   if (!state.planWatched) { state.planWatched = true; watchBigViewExit(() => { if (state.planFull) { state.planFull = false; setBigView(state.planAnchor, false); ctx.render(); } }); }
+  // the node the browser is told about must be one that stands in the window now
+  if (state.planFull) state.planAnchor = view;
   const leaveFull = () => { if (state.planFull) { state.planFull = false; setBigView(state.planAnchor, false); } };
   const records = roomRecords(data, entry);
   const plan = entry.plan ?? null;
-  const save = next => { enc().apply(current => savePlan(current, entry.id, next), { silent: true }); ctx.render(); };
+  const save = next => { enc().apply(current => savePlan(current, entry.id, next ? shareStairs(next) : next), { silent: true }); ctx.render(); };
   /**
    * What is typed goes into the thing the field was drawn for at once, without drawing the tab anew: a press on the picture keeps
    * the focus where it was, and a field that was saved only on leaving it took its words to the wrong thing.
@@ -77,7 +119,7 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
 
   const floorsSelect = element('select', { 'aria-label': 'Сколько этажей у случайного дома' }, [1, 2, 3].map(n => element('option', { value: String(n), text: `${n} эт.`, selected: n === (state.planFloors ?? 2) })));
   floorsSelect.addEventListener('change', () => { state.planFloors = Number(floorsSelect.value); });
-  view.append(element('div', { className: 'ku-row ke-plan-make' }, [
+  const makeRow = element('div', { className: 'ku-row ke-plan-make' }, [
     ...(records.length ? [
       replace('cards', `🏠 Построить из карточек (${records.length})`, () => save(keepFurniture(plan, buildPlan(records, { seed: plan ? nextSeed() : 0 }))), 'Комнаты раскладываются по этажам по их названиям; повторное нажатие даёт другой порядок', { primary: !plan }),
       replace('read', state.planBusy ? 'Читаю описания…' : '✨ По описаниям (модель)', async () => {
@@ -90,8 +132,9 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
     ] : [element('span', { className: 'muted ku-small', text: 'Внутри этой записи пока нет комнат: можно сочинить дом.' })]),
     floorsSelect,
     replace('random', '🎲 Случайный дом', () => { const seed = nextSeed(); save(buildPlan(randomRooms({ floors: state.planFloors ?? 2, seed }), { seed })); }, 'Придуманный дом: комнаты потом можно переименовать и записать карточками'),
-  ]));
+  ]);
   if (!plan) {
+    view.append(makeRow);
     // from nothing: an empty floor to arrange by hand, or rooms invented from a wish
     const wish = element('input', { type: 'text', value: state.planWish ?? '', placeholder: 'двухэтажный дом на восемь жильцов, гараж справа', 'aria-label': 'Какой дом придумать', maxLength: 1000 });
     wish.addEventListener('input', () => { state.planWish = wish.value; });
@@ -108,6 +151,14 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
     return view;
   }
 
+  // opened from a room of this house: its floor is shown and the room is picked, once per opening of the tab
+  if (roomEntryId && state.planFocusedFor !== roomEntryId) {
+    state.planFocusedFor = roomEntryId;
+    for (const level of plan.floors) {
+      const room = level.rooms.find(item => item.entryId === roomEntryId);
+      if (room) { state.planLevel = level.level; state.planRoom = room.id; break; }
+    }
+  }
   const floor = plan.floors.find(item => item.level === state.planLevel) ?? plan.floors.find(item => item.level === 1) ?? plan.floors[0];
   const tabs = element('div', { className: 'ke-cardtabs', role: 'tablist', 'aria-label': 'Этажи' }, plan.floors.map(item => {
     const tab = element('button', { type: 'button', className: `ke-cardtab${item === floor ? ' on' : ''}`, role: 'tab', 'aria-selected': String(item === floor), text: levelName(item.level) });
@@ -120,8 +171,17 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
     const was = floor.rooms.find(room => room.id === id);
     const moved = was && 'x' in changes && changes.w === was.w && changes.h === was.h;
     const inside = room => { for (let holder = holderOf(floor, room); holder; holder = holderOf(floor, holder)) if (holder.id === id) return true; return false; };
-    save(withRooms(floor.rooms.map(room => (room.id === id ? { ...room, ...changes }
-      : moved && inside(room) ? { ...room, x: room.x + changes.x - was.x, y: room.y + changes.y - was.y } : room))));
+    let next = withRooms(floor.rooms.map(room => (room.id === id ? { ...room, ...changes }
+      : moved && inside(room) ? { ...room, x: room.x + changes.x - was.x, y: room.y + changes.y - was.y } : room)));
+    // one staircase is on two floors: it moves on both
+    if (was?.kind === 'stairs' && was.link) next = changeStairs(next, id, changes);
+    // rooms built opposite each other get the corridor between them by themselves
+    if (was?.kind === 'room' && ['x', 'y', 'w', 'h'].some(key => key in changes)) {
+      const now = next.floors.find(item => item.level === floor.level);
+      const { floor: grown, made } = autoCorridors(now, id);
+      if (made) { next = { ...next, floors: next.floors.map(item => (item === now ? grown : item)) }; state.planNote = 'Между комнатами проложен коридор: убрать его можно кнопкой «Удалить коридор».'; }
+    }
+    save(next);
   };
   const selected = floor.rooms.find(room => room.id === state.planRoom);
   const itemsOf = id => floor.rooms.find(room => room.id === id)?.items ?? [];
@@ -137,6 +197,7 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
     const insideZoom = picked && (() => { for (let holder = holderOf(floor, picked); holder; holder = holderOf(floor, holder)) if (holder.id === state.planZoom) return true; return false; })();
     if (picked && state.planZoom && roomId !== state.planZoom && !insideZoom) state.planZoom = roomId;
     Object.assign(state, { planRoom: roomId, planItem: itemId, planOpening: openingId, planPart: part });
+    if (itemId) state.planTab = 'furniture'; else if (openingId) state.planTab = 'openings';
   };
   /** The shapes of a piece have changed. Pieces never join by themselves: «Соединить» does it when asked. */
   const saveParts = (roomId, itemId, parts) => {
@@ -184,7 +245,9 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
   state.planCanvas = { ...state.planCanvas, [`${entry.id}|${floor.level}`]: ground };
   // the room shown close, while it is on this floor
   const zoomed = floor.rooms.find(room => room.id === state.planZoom);
+  const ghost = floor.level > 0 && state.planGhost !== false ? floorBelow(plan, floor.level) : null;
   const picture = element('div', { className: 'ke-plan-scroll' }, [planSvg(floor, {
+    below: ghost,
     house: entry.name, selected: selected?.id, canvas: ground, focus: zoomed?.id,
     onWall: (a, b) => save({ ...plan, floors: plan.floors.map(item => (item === floor ? toggleWall(floor, a, b) : item)) }),
     onPick: id => { pickThing(id); ctx.render(); },
@@ -211,8 +274,7 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
     onOpening: (roomId, id) => { pickThing(roomId, '', id); ctx.render(); },
     onOpeningMove: (roomId, id, spot) => { pickThing(roomId, '', id); changeOpenings(roomId, list => list.map(item => (item.id === id ? { ...item, ...spot } : item))); },
     ...(tool ? { onPlace: (roomId, side, at) => {
-      const id = `${tool}-${Date.now().toString(36)}`;
-      state.planTool = '';
+      const id = `${tool}-${Date.now().toString(36)}-${floor.rooms.length}`; // the tool stays on: click as many walls as needed
       pickThing(roomId, '', id);
       changeOpenings(roomId, list => [...list, { id, kind: tool, side, at, w: OPENINGS[tool][2] }]);
     } } : {}),
@@ -226,8 +288,7 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
     chooser,
     ...(zoomTo ? [button(`🔍 Приблизить: ${shortRoom(zoomTo.name, entry.name)}`, 'btn small primary', () => { state.planZoom = zoomTo.id; ctx.render(); }, 'Показать эту комнату крупно, с сеткой по полметра')] : []),
     ...(zoomed ? [button('↩ Весь этаж', 'btn small', () => { state.planZoom = ''; ctx.render(); }, 'Снова показать этаж целиком')] : []),
-    button(state.planFull ? '✕ Свернуть' : '⛶ На весь экран', `btn small${state.planFull ? ' primary' : ''}`, event => { state.planFull = !state.planFull; state.planAnchor = event.currentTarget; setBigView(event.currentTarget, state.planFull); ctx.render(); }, 'План на весь экран'),
-    ...Object.entries(OPENINGS).map(([kind, [sign, title]]) => button(`${sign} ${title}`, `btn small${tool === kind ? ' primary' : ''}`, () => { state.planTool = tool === kind ? '' : kind; ctx.render(); }, `Поставить на стену: ${title.toLowerCase()}`)),
+    button(state.planFull ? '✓ Готово' : '⛶ На весь экран', `btn small${state.planFull ? ' primary' : ''}`, event => { state.planFull = !state.planFull; state.planAnchor = event.currentTarget; setBigView(event.currentTarget, state.planFull); ctx.render(); }, state.planFull ? 'Закрыть студию: всё уже сохранено' : 'План на весь экран'),
     element('span', { className: 'muted ku-small', text: state.planJoin ? 'Нажми на вещь, которую присоединить к выбранной.' : state.planDraw && zoomed ? 'Ставь точки по контуру вещи (шаг 0,25 м). Замкни нажатием на первую точку или кнопкой «Готово».' : state.planCorners ? 'Тяни угол мышкой. Пустой кружок на стороне добавляет угол. Нажми на угол, чтобы скруглить или срезать его. Если фигур несколько, сначала нажми на нужную.' : tool ? `Нажми на стену там, где нужно: ${OPENINGS[tool][1].toLowerCase()}.` : zoomed ? 'Клетка — полметра. Приближённая комната не сдвигается; растянуть её можно за кружок в углу.' : !selected ? 'Нажми на комнату, и появится кнопка «Приблизить». Комнаты, мебель, окна и двери тянутся мышкой.' : 'Тяни комнату, мебель, окно или дверь, чтобы передвинуть. Нажми на стену между комнатами, чтобы убрать её или вернуть.' }),
   ]);
   const tools = element('div', { className: 'ku-row ke-plan-tools' });
@@ -260,7 +321,7 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
           ctx.render();
           return made;
         }, 'Завести запись этой комнаты внутри дома: её можно описать и отмечать «Мы здесь»') : element('span'),
-      act(`🗑 Удалить ${{ corridor: 'коридор', stairs: 'лестницу', balcony: 'балкон' }[selected.kind] ?? 'комнату'}`, () => { pickThing(''); save(withRooms(floor.rooms.filter(room => room.id !== selected.id))); }, 'Убрать с плана вместе с мебелью; карточка комнаты останется'));
+      act(`🗑 Удалить ${{ corridor: 'коридор', stairs: 'лестницу', balcony: 'балкон' }[selected.kind] ?? 'комнату'}`, () => { pickThing(''); save(removeRoom(plan, selected.id)); }, selected.kind === 'stairs' && selected.link ? 'Лестница уйдёт со всех этажей, где она показана' : 'Убрать с плана вместе с мебелью; карточка комнаты останется'));
     if (selected.kind === 'room' || selected.kind === 'balcony') {
       const balcony = element('input', { type: 'checkbox', checked: selected.kind === 'balcony' });
       balcony.addEventListener('change', () => changeRoom(selected.id, { kind: balcony.checked ? 'balcony' : 'room' }));
@@ -306,8 +367,8 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
   ...[['corridor', '＋ Коридор', 'Коридор', 10, 2], ['stairs', '＋ Лестница', 'Лестница', 3, 3]].map(([kind, label, name, w, h]) => act(label, () => {
     const id = `${kind}-${Date.now().toString(36)}`;
     state.planRoom = id;
-    save(withRooms([...floor.rooms, { id, name, kind, x: 0, y: Math.max(0, ...floor.rooms.map(room => room.y + room.h)), w, h }]));
-  }, `${name} на этом этаже`)),
+    save(withRooms([...floor.rooms, { id, name, kind, ...(kind === 'stairs' ? { link: id } : {}), x: 0, y: Math.max(0, ...floor.rooms.map(room => room.y + room.h)), w, h }]));
+  }, kind === 'stairs' ? 'Лестница одна: она показывается и на этаже выше' : `${name} на этом этаже`)),
   act('＋ Этаж', () => {
     const level = Math.max(0, ...plan.floors.map(item => item.level)) + 1;
     state.planLevel = level;
@@ -324,6 +385,7 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
   replace('remove', '🗑 Убрать план', () => { state.planRoom = ''; leaveFull(); save(null); }, 'Убрать план и его описание из карточки; карточки комнат останутся'));
 
   const furnish = element('div', { className: 'ke-plan-furnish' });
+  const openingsBox = element('div', { className: 'ke-plan-furnish' });
   const field = (value, max, label, typed, placeholder = '') => {
     const input = element('input', { type: 'text', value, maxLength: max, placeholder, 'aria-label': label });
     input.addEventListener('input', () => typed(input.value));
@@ -364,6 +426,52 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
       state.planTool = '';
       changeRoom(home.id, { items: [...there, made] });
     };
+    // the catalogue: pieces with a size, a form and a description; a card puts as many as asked at free places
+    const putMany = entry => {
+      const times = Math.min(10, Math.max(1, state.planCount ?? 1));
+      let around = [...there, ...taken];
+      const made = [];
+      for (let n = 0; n < times && there.length + made.length < ITEM_LIMITS.perRoom; n += 1) {
+        const piece = placeTemplate(around, entry.template ?? catalogTemplate(entry), `${nextId()}-${n}`, home);
+        around = [...around, piece];
+        made.push(piece);
+      }
+      if (!made.length) { state.planNote = `В комнате уже ${ITEM_LIMITS.perRoom} вещей: больше не помещается.`; ctx.render(); return; }
+      state.planNote = made.length < times ? `Поставлено ${made.length} из ${times}: в комнате не больше ${ITEM_LIMITS.perRoom} вещей.` : made.length > 1 ? `Поставлено: ${made.length} × «${entry.name}». Они стоят друг за другом, разведи их мышкой.` : '';
+      pickThing(home.id, made.at(-1).id);
+      state.planTool = '';
+      changeRoom(home.id, { items: [...there, ...made] });
+    };
+    const search = element('input', { type: 'search', value: state.planQuery ?? '', placeholder: 'Найти: диван, ванна, стекло…', 'aria-label': 'Поиск по каталогу мебели' });
+    const count = element('input', { type: 'number', min: 1, max: 10, step: 1, value: String(state.planCount ?? 1), 'aria-label': 'Сколько штук ставить за раз' });
+    count.addEventListener('change', () => { state.planCount = Math.min(10, Math.max(1, Math.round(Number(count.value)) || 1)); count.value = String(state.planCount); });
+    const grid = element('div', { className: 'ke-cat-grid' });
+    const none = element('p', { className: 'muted ku-small', text: 'Такого в каталоге нет: возьми похожее или пустую болванку, а потом назови её.', hidden: true });
+    // what she saved herself from a built piece stands among the cards, in «Мои вещи»
+    const mine = (data.furnitureTemplates ?? []).map(template => ({ id: `mine-${template.id}`, cat: 'mine', sign: '⭐', name: template.name, ...templateSize(template), look: template.look, template }));
+    const everything = [...CATALOG, ...mine];
+    const cards = everything.map(entry => {
+      const card = element('button', { type: 'button', className: 'ke-cat-card', 'aria-label': `Поставить: ${entry.name}`, title: `${entry.name}, ${sizeText(entry)}${entry.look ? `. ${Object.values(entry.look).join(', ')}` : entry.template ? '. Твоя вещь' : '. Пустая форма: название и описание дашь ты'}`, disabled: full }, [
+        element('span', { className: 'ico', text: entry.sign }), element('strong', { text: entry.name }), element('small', { text: sizeText(entry) })]);
+      card.addEventListener('click', () => putMany(entry));
+      return [entry, card];
+    });
+    grid.append(...cards.map(([, card]) => card));
+    const categories = [['', '🗂', 'Все'], ...(mine.length ? [['mine', '⭐', `Мои вещи (${mine.length})`]] : []), ...CATALOG_CATEGORIES].map(([key, sign, title]) => [key, button(`${sign} ${title}`, 'btn small', () => { state.planCat = key; show(); }, `Показать: ${title.toLowerCase()}`)]);
+    const show = () => {
+      const found = new Set(searchCatalog(search.value, state.planCat ?? '', everything).map(entry => entry.id));
+      for (const [entry, card] of cards) card.hidden = !found.has(entry.id);
+      none.hidden = found.size > 0;
+      for (const [key, chip] of categories) chip.classList.toggle('primary', key === (state.planCat ?? ''));
+    };
+    search.addEventListener('input', () => { state.planQuery = search.value; show(); });
+    show();
+    // while a piece is picked its description is what is wanted, so the catalogue folds
+    furnish.append(element('details', { className: 'ke-studio-block ke-catalog', open: !state.planItem }, [
+      element('summary', { text: `Каталог мебели (${CATALOG.length})` }),
+      element('div', { className: 'ku-row' }, [search, element('label', { className: 'ke-studio-field ke-count' }, [element('span', { text: 'штук за раз' }), count])]),
+      element('div', { className: 'ke-chips' }, categories.map(([, chip]) => chip)), grid, none]));
+    if (state.planNote) furnish.append(element('p', { className: 'ku-small', text: state.planNote }));
     const row = shapes('Новая вещь:', shape => put(newItem([...there, ...taken], shape, nextId(), home)), full, '', home);
     row.append(Object.assign(button('▦ Ковёр', 'btn small', () => put(newRug(nextId(), home)), 'Постелить ковёр: он лежит под мебелью'), { disabled: full }),
       ...(zoomed ? [element('span', { className: 'muted ku-small', text: `в «${shortRoom(home.name, entry.name)}»` })] : []));
@@ -408,10 +516,22 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
       const reshape = next => setParts(item.parts.map((other, index) => (index === part ? next : other)));
       furnish.append(element('div', { className: 'ku-row ke-plan-tools' }, [
         field(item.name, ITEM_LIMITS.name, 'Название вещи', value => write(item, { name: value })),
-        field(item.note ?? '', ITEM_LIMITS.note, 'Короткое описание вещи', value => write(item, { note: value }), 'коротко: продавленный, под подушкой нож'),
+        field(item.note ?? '', ITEM_LIMITS.note, 'Короткое описание вещи', value => write(item, { note: value }), 'твоя пометка: тут лежат ключи, продавленный'),
         tick('Ковёр', Boolean(item.rug), checked => changeItem(selected.id, item.id, { rug: checked }), 'Лежит на полу под мебелью; на него можно ставить вещи'),
         tick('Спрятано', Boolean(item.hidden), checked => changeItem(selected.id, item.id, { hidden: checked }), 'Модель узнает, что вещь не на виду и находится, только если её ищут'),
       ]),
+      element('div', { className: 'ke-studio-block' }, [element('strong', { text: 'Из чего сделано (уходит модели)' }),
+        element('div', { className: 'ke-look' }, LOOK_FIELDS.map(([key, title]) => element('label', { className: 'ke-studio-field' }, [element('span', { text: title }),
+          field(item.look?.[key] ?? '', ITEM_LIMITS.look, title, value => { const next = { ...(item.look ?? {}) }; if (value.trim()) next[key] = value; else delete next[key]; write(item, { look: Object.keys(next).length ? next : undefined }); }, LOOK_HINTS[key])]))),
+        (() => {
+          const box = boundsOf(item.parts);
+          const dim = (label, value, apply) => {
+            const input = element('input', { type: 'number', min: 10, max: 2000, step: 5, value: String(Math.round(value * 100)), 'aria-label': label });
+            input.addEventListener('change', () => { if (drawn === state.planDrawing && Number(input.value) > 0) apply(Number(input.value) / 100); });
+            return element('label', { className: 'ke-studio-field' }, [element('span', { text: label }), input]);
+          };
+          return element('div', { className: 'ke-look' }, [dim('Ширина, см', box.w, value => setParts(resizeParts(item.parts, value, box.h, selected))), dim('Глубина, см', box.h, value => setParts(resizeParts(item.parts, box.w, value, selected)))]);
+        })()]),
       shapes(`Добавить фигуру в «${item.name}»:`, shape => {
         state.planPart = item.parts.length;
         state.planSeparate = true;
@@ -452,7 +572,7 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
           let replaced = false;
           try { enc().apply(current => { const result = saveFurnitureTemplate(current, item); replaced = result.replaced; state.planTemplate = result.template.id; return result; }, { silent: true }); state.planNote = replaced ? `Шаблон «${item.name}» обновлён.` : `Шаблон «${item.name}» сохранён: он появится в списке «Из шаблона» в любом доме.`; } catch (error) { state.planNote = error.message; }
           ctx.render();
-        }, 'Запомнить вещь: форму, размер, название и описание; потом её можно поставить в любую комнату любого дома'),
+        }, 'Запомнить вещь: форму, размер, название и описание. Она появится в каталоге в категории «Мои вещи», её можно поставить в любую комнату любого дома'),
         act('🗑 Удалить вещь', () => { pickThing(selected.id); changeRoom(selected.id, { items: items.filter(other => other.id !== item.id) }); }),
       ]));
       if (state.planCorners && !points) furnish.append(element('p', { className: 'muted ku-small', text: 'У круга нет углов: выбери другую фигуру.' }));
@@ -482,7 +602,7 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
         const [clean] = cleanOpenings([{ ...opening, w: width.value }], selected);
         if (drawn === state.planDrawing) set({ w: clean.w, at: clean.at });
       });
-      furnish.append(element('div', { className: 'ku-row ke-plan-tools' }, [
+      openingsBox.append(element('div', { className: 'ku-row ke-plan-tools' }, [
         element('span', { text: `${sign} ${title}, ширина (м):` }), width,
         field(opening.note ?? '', ITEM_LIMITS.note, `Описание: ${title.toLowerCase()}`, describe, opening.kind === 'door' ? 'железная, запирается на засов' : 'панорамное, вид на море'),
         act(`🗑 Удалить ${opening.kind === 'door' ? 'дверь' : 'окно'}`, () => { pickThing(selected.id); changeOpenings(selected.id, list => list.filter(other => other.id !== opening.id)); }),
@@ -527,9 +647,132 @@ export function renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state, o
     return done;
   } });
 
-  view.append(tabs, bar, picture, tools, furnish, cards, list, element('details', { className: 'ke-extra' }, [element('summary', { text: 'Что узнает модель' }),
-    act('↻ Обновить описание', () => save(plan), 'Переписать описание: например, после правки карточек комнат'),
-    element('p', { className: 'ke-plan-words', text: describePlan(plan, entry.name, aboutRooms(data, plan)) }),
-    ...(planFurniture(plan, entry.name) ? [element('p', { className: 'muted ku-small', text: 'Мебель уходит отдельно, с карточкой комнаты: когда там стоит «Мы здесь» или комнату назвали в посте.' }), element('p', { className: 'ke-plan-words', text: planFurniture(plan, entry.name) })] : [])]));
+  // ---- the studio: a rail of tabs, a panel of the tab, the floor in the middle ----
+  const TABS = [['rooms', '🏠', 'Комнаты'], ['furniture', '🛋', 'Мебель'], ['openings', '🚪', 'Двери и окна'], ['yard', '🌳', 'Участок'], ['design', '🎨', 'Дизайн'], ['text', '📝', 'Описание']];
+  const tab = TABS.some(item => item[0] === state.planTab) ? state.planTab : 'rooms';
+  const rail = element('nav', { className: 'ke-studio-rail', 'aria-label': 'Разделы планировки' }, TABS.map(([key, sign, title]) => {
+    const item = element('button', { type: 'button', className: `ke-rail-btn${key === tab ? ' on' : ''}`, title, 'aria-pressed': String(key === tab) }, [element('span', { className: 'ico', text: sign }), element('span', { text: title })]);
+    item.addEventListener('click', () => { state.planTab = key; if (key !== 'openings') state.planTool = ''; ctx.render(); });
+    return item;
+  }));
+  const side = element('div', { className: 'ke-studio-side' });
+  const persist = () => enc().apply(current => savePlan(current, entry.id, plan), { silent: true });
+  const heading = (title, hint) => [element('h4', { className: 'ke-studio-title', text: title }), ...(hint ? [element('p', { className: 'muted ku-small', text: hint })] : [])];
+
+  // every tab is built, the others are only hidden: what was typed or picked in one stays as it was
+  let panel;
+  const open = key => { panel = element('div', { className: 'ke-studio-panel', hidden: key !== tab }); side.append(panel); };
+  {
+    open('rooms');
+    panel.append(...heading('Комнаты', 'Построй комнату, рядом или напротив — и между ними сам появится коридор. Лестница одна, она видна на обоих этажах.'), tools);
+    if (selected && selected.kind === 'room') {
+      const through = tickState => { state.planCorridor = tickState; ctx.render(); };
+      const corridor = state.planCorridor !== false;
+      const beside = (sideName, sign) => Object.assign(act(sign, () => {
+        const spot = roomBeside(floor, selected, sideName, { w: 4, h: 3.5, corridor });
+        if (!spot) { state.planNote = 'С этой стороны нет места: дальше край плана или всё занято.'; ctx.render(); return; }
+        const id = `room-new-${Date.now().toString(36)}`;
+        let next = withRooms([...floor.rooms, { id, name: 'Новая комната', kind: 'room', ...spot }]);
+        const now = next.floors.find(item => item.level === floor.level);
+        const { floor: grown, made } = autoCorridors(now, id);
+        if (made) next = { ...next, floors: next.floors.map(item => (item === now ? grown : item)) };
+        state.planNote = made ? 'Комната построена, коридор между ними проложен.' : '';
+        pickThing(id);
+        save(next);
+      }, `Построить новую комнату с этой стороны${corridor ? ' через коридор' : ' вплотную'}`), {});
+      panel.append(element('div', { className: 'ke-studio-block' }, [element('strong', { text: `Достроить рядом с «${shortRoom(selected.name, entry.name)}»` }),
+        element('div', { className: 'ku-row ke-plan-add' }, [beside('top', '↑'), beside('left', '←'), beside('right', '→'), beside('bottom', '↓')]),
+        tick('через коридор', corridor, through, 'С галочкой между комнатами остаётся полоса в 2 м, и в ней появляется коридор; без неё комнаты стоят вплотную')]));
+    }
+    {
+      // a room of a kind with its furniture standing: new, or put into the picked room
+      const preset = ROOM_PRESETS.find(item => item.id === state.planPreset) ?? ROOM_PRESETS[0];
+      const pick = element('select', { 'aria-label': 'Заготовка комнаты' }, ROOM_PRESETS.map(item => element('option', { value: item.id, text: `${item.name} (${item.w}×${item.h} м)`, selected: item === preset })));
+      pick.addEventListener('change', () => { state.planPreset = pick.value; });
+      const chosen = () => ROOM_PRESETS.find(item => item.id === pick.value) ?? preset;
+      const fillable = selected && (selected.kind === 'room' || selected.kind === 'balcony');
+      panel.append(element('div', { className: 'ke-studio-block' }, [element('strong', { text: 'Заготовки комнат с мебелью' }), pick,
+        element('div', { className: 'ku-row ke-plan-add' }, [
+          act('＋ Новая комната', () => {
+            const kind = chosen();
+            const id = `room-new-${Date.now().toString(36)}`;
+            const room = { id, name: kind.name, kind: 'room', x: 0, y: Math.max(0, ...floor.rooms.map(item => item.y + item.h)), w: kind.w, h: kind.h };
+            state.planNote = `Комната «${kind.name}» построена с мебелью: подвинь её на место.`;
+            pickThing(id);
+            save(withRooms([...floor.rooms, { ...room, items: presetItems(kind, room, `item-${Date.now().toString(36)}`) }]));
+          }, 'Новая комната на этом этаже: сразу с мебелью'),
+          Object.assign(act('🛋 Обставить выбранную', () => {
+            const kind = chosen();
+            const there = itemsOf(selected.id);
+            const room = floor.rooms.find(item => item.id === selected.id);
+            const added = presetItems(kind, room, `item-${Date.now().toString(36)}`);
+            const room30 = Math.max(0, ITEM_LIMITS.perRoom - there.length);
+            state.planNote = added.length > room30 ? `Поставлено ${room30} из ${added.length}: в комнате не больше ${ITEM_LIMITS.perRoom} вещей.` : `В «${shortRoom(selected.name, entry.name)}» поставлено вещей: ${added.length}. Они стоят по заготовке «${kind.name}»; если комната другого размера, подвинь их.`;
+            changeRoom(selected.id, { items: [...there, ...added.slice(0, room30)] });
+          }, 'Добавить в выбранную комнату мебель из заготовки; то, что там уже стоит, остаётся'), fillable ? {} : { disabled: true })])]));
+    }
+    if (state.planNote) panel.append(element('p', { className: 'ku-small', text: state.planNote }));
+    panel.append(element('details', { className: 'ke-extra' }, [element('summary', { text: 'Построить дом заново' }), makeRow]));
+  }
+  {
+    open('furniture');
+    panel.append(...heading('Мебель', furnish.childElementCount ? '' : 'Выбери комнату на плане (или во вкладке «Комнаты»): мебель ставится в неё.'), furnish);
+  }
+  {
+    open('openings');
+    panel.append(...heading('Двери и окна', 'Нажми на вид и кликай по стенам, сколько нужно. Кнопка остаётся нажатой, пока не нажмёшь её ещё раз.'));
+    panel.append(element('div', { className: 'ke-opening-cards' }, Object.entries(OPENINGS).map(([kind, [sign, title]]) => {
+      const card = element('button', { type: 'button', className: `ke-opening-card${tool === kind ? ' on' : ''}`, 'aria-pressed': String(tool === kind), 'aria-label': `Поставить на стену: ${title.toLowerCase()}`, title: `Ставить на стены, сколько нужно: ${title.toLowerCase()}` }, [element('span', { className: 'ico', text: sign }), element('strong', { text: title })]);
+      card.addEventListener('click', () => { state.planTool = tool === kind ? '' : kind; ctx.render(); });
+      return card;
+    })));
+    if (tool) panel.append(element('p', { className: 'ku-small', text: `Включено: ${OPENINGS[tool][1].toLowerCase()}. Жми на стены комнат.` }));
+    if (selected) {
+      const mine = ownOpenings(floor, selected);
+      panel.append(element('div', { className: 'ke-studio-block' }, [element('strong', { text: `В «${shortRoom(selected.name, entry.name)}»: ${mine.length ? '' : 'пока ничего'}` }),
+        element('div', { className: 'ku-row ke-plan-add' }, mine.map(item => { const [sign, title] = OPENINGS[item.kind]; const chip = button(`${sign} ${title}`, `btn small${item.id === state.planOpening ? ' primary' : ''}`, () => { pickThing(selected.id, '', item.id); ctx.render(); }, `Выбрать: ${title.toLowerCase()}`); return chip; }))]));
+    } else panel.append(element('p', { className: 'muted ku-small', text: 'Выбери комнату, чтобы увидеть её двери и окна.' }));
+    panel.append(openingsBox);
+  }
+  {
+    open('yard');
+    panel.append(...heading('Участок', 'Терраса, сад, забор, ворота. Всё, что здесь записано, знает модель; чего нет в списке, того вокруг дома нет.'));
+    const yard = plan.yard;
+    const setYard = next => save({ ...plan, yard: next });
+    if (!yard) panel.append(act('Вокруг дома ничего нет', () => setYard({ items: [] }), 'Модель будет знать, что у дома нет ни забора, ни сада, ни террасы'));
+    panel.append(element('div', { className: 'ke-chips' }, Object.entries(YARD_KINDS).filter(([kind]) => kind !== 'other').map(([kind, title]) => act(`＋ ${title}`, () => setYard({ ...(yard ?? {}), items: [...(yard?.items ?? []), { kind, name: title[0].toUpperCase() + title.slice(1), note: '' }] }), `Добавить: ${title}`))));
+    for (const item of yard?.items ?? []) {
+      const kind = element('select', { 'aria-label': 'Что это' }, Object.entries(YARD_KINDS).map(([key, title]) => element('option', { value: key, text: title, selected: key === item.kind })));
+      kind.addEventListener('change', () => { write(item, { kind: kind.value }); ctx.render(); });
+      panel.append(element('div', { className: 'ke-studio-block' }, [
+        element('div', { className: 'ku-row' }, [kind, act('🗑', () => setYard({ ...yard, items: yard.items.filter(other => other !== item) }), 'Убрать с участка')]),
+        field(item.name ?? '', 80, 'Название', value => write(item, { name: value }), 'Терраса с видом на сад'),
+        field(item.side ?? '', 20, 'С какой стороны дома', value => write(item, { side: value }), 'с юга'),
+        field(item.note ?? '', 300, 'Описание', value => write(item, { note: value }), 'деревянный настил, плетёные кресла, гирлянды'),
+      ]));
+    }
+    if (yard) panel.append(field(yard.note ?? '', 400, 'Общее об участке', value => write(yard, { note: value }), 'участок небольшой, соседей не видно'));
+  }
+  {
+    open('design');
+    panel.append(...heading('Дизайн дома', 'Какой дом на вид и на запах. Уходит модели вместе с планировкой: чем точнее, тем меньше она выдумывает.'));
+    const design = () => (plan.design ??= {});
+    const palette = element('div', { className: 'ke-studio-block' }, [element('strong', { text: 'Палитра (несколько цветов через запятую)' }),
+      ...['Стены', 'Пол', 'Мебель', 'Акценты'].map(group => { const row = element('label', { className: 'ke-studio-field' }, [element('span', { text: group }), field((plan.design?.palette?.[group] ?? []).join(', '), 200, group, value => { const list = value.split(',').map(item => item.trim()).filter(Boolean); const palette = (design().palette ??= {}); if (list.length) palette[group] = list; else delete palette[group]; persist(); }, group === 'Стены' ? 'тёплый беж, графит' : '')]); return row; })]);
+    panel.append(palette);
+    panel.append(field(plan.design?.style ?? '', 200, 'Стиль', value => { if (value) design().style = value; else delete design().style; persist(); }, 'лофт, минимализм, старый особняк'));
+    const titles = { smell: 'Запахи: кофе, свежее дерево, табак', fresh: 'Новизна: свежий ремонт или обжитой, потёртый', cost: 'Дороговизна: дорого-богато, средне, бедно', light: 'Свет: окна на юг, много солнца, тёплые лампы', outside: 'Дом снаружи: этажи, материал, крыша, подъезд', entrance: 'Если квартира: как выглядит подъезд' };
+    for (const [key, title] of DESIGN_FIELDS) panel.append(element('label', { className: 'ke-studio-field' }, [element('span', { text: title }), field(plan.design?.[key] ?? '', 400, title, value => { if (value) design()[key] = value; else delete design()[key]; persist(); }, titles[key].split(': ').slice(1).join(': '))]));
+  }
+  {
+    open('text');
+    panel.append(...heading('Описание для модели'), cards, list, element('details', { className: 'ke-extra', open: true }, [element('summary', { text: 'Что узнает модель' }),
+      act('↻ Обновить описание', () => save(plan), 'Переписать описание: например, после правки карточек комнат'),
+      element('p', { className: 'ke-plan-words', text: describePlan(plan, entry.name, aboutRooms(data, plan)) }),
+      ...(planFurniture(plan, entry.name) ? [element('p', { className: 'muted ku-small', text: 'Мебель уходит отдельно, с карточкой комнаты: когда там стоит «Мы здесь» или комнату назвали в посте.' }), element('p', { className: 'ke-plan-words', text: planFurniture(plan, entry.name) })] : [])]));
+  }
+  const canGhost = floor.level > 0 && Boolean(floorBelow(plan, floor.level));
+  const head = element('div', { className: 'ke-studio-head' }, [tabs, ...(canGhost ? [tick('видеть этаж ниже', state.planGhost !== false, checked => { state.planGhost = checked; ctx.render(); }, 'Бледные контуры нижнего этажа под этим: чтобы стены и лестница сходились')] : [])]);
+  view.append(element('div', { className: 'ke-studio' }, [rail, side, element('div', { className: 'ke-studio-main' }, [head, bar, picture])]));
   return view;
 }

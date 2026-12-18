@@ -25,6 +25,7 @@ import { PLAN_TITLE, roomFurniture } from './house-plan.js';
 import { FURNITURE_TITLE } from './furniture.js';
 import { describeTown, townPlanOf } from './town-plan.js';
 import { routeOnMap, routeWords } from './town-route.js';
+import { cityBrief } from './city-words.js';
 import { RIDE_TYPES, formatSpan } from './worlds-travel.js';
 import { normalizeAlias } from './ids.js';
 import { isRegexKey } from './character-cards.js';
@@ -374,6 +375,9 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
 
   // the characters on stage (scene.cards: { id, names, raceId }): their race is spoken of, their companions come with them
   const stageCards = (scene.cards ?? []).filter(card => card.names.some(name => onStage.has(normalizeAlias(name))));
+  // companions of the player's hero are with them always (scene.persona: their names), listed on stage or not
+  const owners = new Set([...onStage, ...(scene.persona ?? []).map(normalizeAlias).filter(Boolean)]);
+  const ownerCards = (scene.cards ?? []).filter(card => card.names.some(name => owners.has(normalizeAlias(name))));
 
   const candidates = [];
   let notNarrated = 0;
@@ -405,7 +409,7 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
   for (const entry of candidates) {
     if (raceIds.has(entry.id) && !mentionedRecent.has(entry.id)) { mentionedRecent.add(entry.id); wordOf.set(entry.id, 'раса героя в сцене'); }
     if (entry.type !== 'companion') continue;
-    const here = (data.members ?? []).some(member => member.clanId === entry.id && (member.cardId ? stageCards.some(card => card.id === member.cardId) : onStage.has(normalizeAlias(member.name))));
+    const here = (data.members ?? []).some(member => member.clanId === entry.id && (member.cardId ? ownerCards.some(card => card.id === member.cardId) : owners.has(normalizeAlias(member.name))));
     if (!here) continue;
     mentionedLast.add(entry.id);
     if (!mentionedRecent.has(entry.id)) { mentionedRecent.add(entry.id); wordOf.set(entry.id, 'хозяин в сцене'); }
@@ -517,7 +521,31 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
     const own = candidates.filter(other => other.parentId === entry.id && other.type === 'room').map(other => bare(other.name));
     const rooms = [...new Set((fromPlan.length ? fromPlan : own).filter(name => name && !PLACEHOLDER_ROOM.test(name)))]; // «Новая комната» tells nothing
     if (!rooms.length) return [];
-    return [{ id: `rooms:${entry.id}`, kind: 'rooms', title: 'Какие в доме есть помещения', text: `${rooms.join(', ')}. These are all the rooms of the house: there is no other room (no guest room or spare bedroom unless it is listed). Do not invent one; if the story needs a place to sleep, use only these or say that there is none.`, when: 'home', keys: [] }];
+    return [{ id: `rooms:${entry.id}`, kind: 'rooms', title: 'Какие в доме есть помещения', text: `${rooms.join(', ')}. These are all the rooms of the house: there is no other room (no study, library, office, guest room, guest zone or spare bedroom unless it is listed; a person who has a study in another place or in his canon has none here). Do not invent a room, a door or a zone; if the story needs a place that is not listed, use only the listed ones or say that there is none. The same goes for windows, balconies, terraces, fences and gates: only those the plan names exist.`, when: 'home', keys: [] }];
+  };
+  /** Who lives in the house and in which room: every housemate knows the others and whose room is whose, even in passing. */
+  const housematesSection = entry => {
+    if (!homeIds.has(entry.id)) return [];
+    const names = scene.cardNames ?? {};
+    const bare = name => String(name ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const inHouse = id => { for (let cursor = id, seen = new Set(); cursor && byId.has(cursor) && !seen.has(cursor); cursor = byId.get(cursor).parentId) { seen.add(cursor); if (cursor === entry.id) return true; } return false; };
+    const rooms = new Map();
+    for (const member of data.members ?? []) {
+      const room = byId.get(member.clanId);
+      if (!room || room.type !== 'room' || !inHouse(room.id) || VISITOR_ROLE.test(String(member.role ?? ''))) continue;
+      const person = member.cardId ? names[member.cardId] : member.name;
+      if (!person) continue;
+      if (!rooms.has(room.id)) rooms.set(room.id, new Set());
+      rooms.get(room.id).add(person);
+    }
+    const people = new Set([...rooms.values()].flatMap(set => [...set]));
+    if (people.size < 2) return [];
+    const lines = [...rooms].map(([id, set]) => {
+      const who = [...set];
+      const place = id === entry.id ? 'the house in general (no room of their own)' : `«${bare(byId.get(id).name)}»`;
+      return `${who.join(' and ')} — ${place}${who.length > 1 && id !== entry.id ? ' (one room for them both)' : ''}`;
+    });
+    return [{ id: `housemates:${entry.id}`, kind: 'housemates', title: 'Кто живёт в доме и где', text: `${lines.join('; ')}. They all live under one roof and know each other, know who has which room and who is at home; they can mention a housemate or his room in passing, as people who live together do. Nobody has a room of their own beyond this list.`, when: 'home', keys: [] }];
   };
   /** How a beast carries people: a speed written in the card must not turn a rare beast into ordinary transport. */
   const rideSection = entry => {
@@ -555,7 +583,7 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
   // a picture map with distances: only the way itself
   if (markedHere && markedGoing && !told.size) {
     for (const map of data.maps ?? []) {
-      const text = !map.town && map.kmPerPx > 0 ? way(map) : '';
+      const text = !map.town && !map.build && map.kmPerPx > 0 ? way(map) : '';
       if (text) { mapSections.set(markedHere, { id: `map:${map.id}`, kind: 'map', title: `Путь по карте «${map.name}»`, text, when: 'scene', keys: [] }); break; }
     }
   }
@@ -584,7 +612,7 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
     return null;
   };
   for (const entry of candidates) {
-    const texted = [...entry.sections, ...homeSection(entry), ...residentsSection(entry), ...membersSection(entry), ...rideSection(entry), ...(mapSections.has(entry.id) ? [mapSections.get(entry.id)] : []), ...(furniture.has(entry.id) ? [furniture.get(entry.id)] : [])].filter(section => section.text.trim());
+    const texted = [...entry.sections, ...homeSection(entry), ...housematesSection(entry), ...residentsSection(entry), ...membersSection(entry), ...rideSection(entry), ...(mapSections.has(entry.id) ? [mapSections.get(entry.id)] : []), ...(furniture.has(entry.id) ? [furniture.get(entry.id)] : [])].filter(section => section.text.trim());
     const hitsHere = [];
     const skipped = [];
     for (const section of texted) {
@@ -625,7 +653,21 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
     if (named.length) tripText += `\nFrom where the party is now${trip.modeName ? ` (by ${trip.modeName})` : ''}, along the known roads: ${named.map(item => `${byId.get(item.id).name} — about ${formatSpan(item.minutes)} (${Math.round(item.km)} km)`).join('; ')}.`;
   }
   const tripTokens = trip ? count(tripText) + 2 : 0;
-  let left = settings.tokens - tripTokens;
+  // a built town whose place takes part: its streets and travel times, once
+  const nameOf = new Map(candidates.map(entry => [entry.id, entry.name]));
+  let cityText = '';
+  for (const map of data.maps ?? []) {
+    if (!map.build) continue;
+    const from = [markedHere, ...order].filter(Boolean).map(id => pinOn(map, id)).find(Boolean)
+      ?? (order.includes(map.build.entryId) ? map.pins.find(pin => nameOf.has(pin.entryId))?.entryId : '');
+    if (!from) continue;
+    cityText = cityBrief(map, from, nameOf);
+    // never more than a third of the room of the encyclopedia: then only the nearest places
+    if (cityText && count(cityText) > settings.tokens / 3) cityText = cityBrief(map, from, nameOf, 4);
+    break;
+  }
+  const cityTokens = cityText ? count(cityText) + 2 : 0;
+  let left = settings.tokens - tripTokens - cityTokens;
   const headerPaid = new Set();
   const planned = items.filter(item => item.status === 'planned').sort((a, b) => a.tier - b.tier || (a.section.kind === 'essence' ? -1 : 1) - (b.section.kind === 'essence' ? -1 : 1));
   for (const item of planned) {
@@ -667,13 +709,14 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
     parts.push(lines.join('\n'));
   }
   if (speech.length) parts.push([SPEECH_HEAD, ...speech].join('\n'));
-  const body = [...(trip ? [tripText] : []), ...parts];
+  const body = [...(trip ? [tripText] : []), ...(cityText ? [cityText] : []), ...parts];
   const block = body.length ? `${WRAP_HEAD}\n${body.join('\n\n')}\n\n${wrapRules(sent.some(item => item.section.when === 'secret'))}` : '';
   return {
     items, block, tokens: block ? count(block) : 0, budget: settings.tokens, settings,
     entriesSent: entriesSent.length, sectionsSent: sent.length, dropped: items.filter(item => item.status === 'dropped').length,
     needed, suggest, suggestEnough: needed <= maxLimit, short: missing,
     trip: trip ? { tokens: tripTokens, line: tripText } : null,
+    city: cityText ? { tokens: cityTokens, text: cityText } : null,
     idle, notNarrated, activeCount: candidates.length,
     worldsOn: data.worlds.filter(world => worldIsOn(selection, world)).length,
   };

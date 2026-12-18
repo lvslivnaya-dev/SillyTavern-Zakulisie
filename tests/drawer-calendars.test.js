@@ -13,7 +13,8 @@ const { mountChatOverlay } = await import('../src/integration/chat-overlay.js');
 const calendar = normalizeCalendar({ anchor: '2025-04-01', events: [] });
 const todayIso = '2025-04-10';
 const monthOf = iso => monthView(calendar, iso || todayIso, { today: todayIso });
-const tileOf = (bar, name) => [...bar.querySelectorAll('.ku-tile')].find(item => item.querySelector('.ku-tile-name').textContent === name);
+const tileOf = (bar, name) => [...document.querySelectorAll('.ku-tile')].find(item => item.querySelector('.ku-tile-name').textContent === name);
+const opened = (bar, name) => tileOf(bar, name === 'Женский' || name === 'Погода' ? 'Время' : name).click();
 const view = extra => ({ chips: true, cast: [{ id: 'm', name: 'Майки', present: true, persona: false }], leaks: [], director: { open: true, techOpen: true }, ...extra });
 
 test('the calendar of the drawer: today is set there, an event gets any date, months turn', async () => {
@@ -23,7 +24,7 @@ test('the calendar of the drawer: today is set there, an event gets any date, mo
   try {
     const data = { today: '10 апр', todayIso, monthOf, month: monthOf(), next: [] };
     overlay.render(view({ calendar: data }));
-    const bar = document.getElementById('ku-scene-tech');
+    const bar = document.getElementById('ku-scene-chips');
     tileOf(bar, 'Время').click();
     const click = action => bar.querySelector(`[data-ku-action="${action}"]`).click();
     const type = (field, value) => { const input = bar.querySelector(`[data-ku-field="${field}"]`); input.value = value; input.dispatchEvent(new window.Event('input', { bubbles: true })); };
@@ -51,12 +52,12 @@ test('the cycle lies on the dates, tells what comes and offers the signs', () =>
   try {
     const cycle = { on: true, start: 10, length: 28, period: 5 };
     const clock = clockOf(calendar);
-    overlay.render(view({ cycle: { ...describeCycle(cycle, 10), name: 'Ая', people: [], monthOf, phaseOn: iso => ({ day: 10 + clock.daysBetween(todayIso, iso), number: 1, phase: 'period', label: 'Месячные', date: iso, past: iso <= todayIso }), ahead: cycleAhead(cycle, 10).map(item => ({ phase: item.phase, label: item.phase, from: '1', to: '' })) } }));
-    const bar = document.getElementById('ku-scene-tech');
-    tileOf(bar, 'Женский').click();
+    overlay.render(view({ calendar: { today: '10 апр', todayIso, monthOf, month: monthOf(), next: [] }, cycle: { ...describeCycle(cycle, 10), name: 'Ая', people: [], monthOf, phaseOn: iso => ({ day: 10 + clock.daysBetween(todayIso, iso), number: 1, phase: 'period', label: 'Месячные', date: iso, past: iso <= todayIso }), ahead: cycleAhead(cycle, 10).map(item => ({ phase: item.phase, label: item.phase, from: '1', to: '' })) } }));
+    const bar = document.getElementById('ku-scene-chips');
+    opened(bar, 'Женский');
     assert.ok(bar.querySelector('.ku-cal-mini-cell.cyc-period'));
     assert.ok(bar.querySelectorAll('.ku-cycle-ahead .ku-cycle-dot').length >= 3);
-    bar.querySelector('[data-ku-action="dir-cycle-date"][data-iso="2025-04-08"]').click();
+    bar.querySelector('[data-ku-action="dir-cal-day"][data-iso="2025-04-08"]').click();
     [...bar.querySelectorAll('[data-ku-action="dir-cycle"]')].find(item => item.dataset.op === 'start-on').click();
     assert.deepEqual(sent.at(-1), { op: 'start-on', value: '8' });
     [...bar.querySelectorAll('.ku-cycle-signs .ku-chip')].find(item => item.textContent === 'тошнит').click();
@@ -80,7 +81,7 @@ test('a typed date and the drop-down calendar with the dice of a calendar of its
   try {
     const datePick = { todayIso: '', year: 4136, months: clock.monthNames, monthOf: iso => monthView(own, iso), random: year => randomStart(own, { year, random: () => 0.5 }) };
     overlay.render(view({ calendar: null, calendarCustom: true, datePick }));
-    const bar = document.getElementById('ku-scene-tech');
+    const bar = document.getElementById('ku-scene-chips');
     tileOf(bar, 'Время').click();
     const wait = () => new Promise(resolve => setTimeout(resolve, 0));
     bar.querySelector('[data-ku-action="dir-pick-open"]').click();

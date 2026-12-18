@@ -109,44 +109,6 @@ globalThis.requestAnimationFrame = callback => setTimeout(callback, 0);
 dom.window.requestAnimationFrame = globalThis.requestAnimationFrame;
 const { createRelationshipStudio } = await import('../src/ui/studio.js');
 
-test('«Локации»: folders on the left, pictures in the gallery, a card over the window keeps what was typed', async () => {
-  const tr = addFolder(emptyLibrary(), { name: 'Сибуя' });
-  const { library, location } = addLocation(tr.library, { folderId: tr.folder.id, name: 'Бар', image: '/user/images/kulisy-library/bar.png', traits: ['неон'], description: 'Тесный бар.' });
-  const calls = [];
-  const callbacks = new Proxy({}, { get: (target, name) => (typeof name === 'string' && name.startsWith('on') ? payload => { calls.push([name, payload]); return name === 'onLibraryLorebooks' ? [] : undefined; } : undefined) });
-  const snapshot = () => ({ ...createDefaultState(), pairs: [], dossiers: {}, leaks: [], slips: [], settings: {}, lorebooks: { available: [], selected: [], cardWorlds: [] }, locationLibrary: library, linkedLocationIds: [], linkedItemIds: [] });
-  const studio = createRelationshipStudio({ store: { getSnapshot: snapshot }, open: true, layout: { mode: 'window', tab: 'places' }, callbacks });
-  const shadow = studio.element.shadowRoot;
-  const byText = text => [...shadow.querySelectorAll('button')].find(node => node.textContent === text);
-  try {
-    assert.equal(byText('+ Картинки'), undefined, 'no separate «+ Картинки» button: the only «+» is the one that creates a card');
-    shadow.querySelector('.ku-lsec .ku-folder').click();
-    assert.ok(shadow.querySelector('.ku-ltile img[src="/user/images/kulisy-library/bar.png"]'), 'the picture is in the gallery');
-    shadow.querySelector('.ku-ltile .ku-place-open').click();
-    const name = shadow.querySelector('.ku-wcard input[aria-label="Название"]');
-    name.value = 'Бар «Ворон»';
-    name.dispatchEvent(new dom.window.Event('input'));
-    studio.update(snapshot()); // any redraw (a chat event, the model finishing)
-    assert.equal(shadow.querySelector('.ku-wcard input[aria-label="Название"]').value, 'Бар «Ворон»', 'typed text survives');
-    byText('Сохранить').click();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(calls.find(([handler]) => handler === 'onLibraryUpdateLocation')?.[1].changes.name, 'Бар «Ворон»');
-    assert.equal(shadow.querySelector('.ku-wcard'), null, '«Сохранить» closes the card');
-    shadow.querySelector('.ku-ltile .ku-place-open').click();
-    byText('Описать по картинке').click();
-    assert.match(shadow.querySelector('.ku-ask').textContent, /Заменить его новым/, 'there is a description: asks first');
-    // The notes import: a real button, enabled with no folder open.
-    shadow.querySelector('.ku-wcard button[aria-label="Закрыть"]').click();
-    shadow.querySelector('.ku-lroot').click();
-    const menu = shadow.querySelector('select[aria-label="Импорт"]');
-    menu.value = 'markdown';
-    menu.dispatchEvent(new dom.window.Event('change'));
-    assert.equal(byText('Выбрать папку заметок').disabled, false);
-    assert.ok(shadow.querySelector('input[type="file"][webkitdirectory]'));
-  } finally { studio.destroy(); }
-  assert.equal(location.name, 'Бар');
-});
-
 test('wardrobe: «Унисекс» sits between «Женское» and «Мужское»', async () => {
   const { WARDROBE_GENDERS, addCard, cardsOf, emptyWardrobe } = await import('../src/core/index.js');
   const { parseDescription } = await import('../src/integration/vision.js');
@@ -203,7 +165,7 @@ test('scene: whether worn descriptions reach the narrator — whole, only the st
   assert.equal(looksFit(tight, { wardrobe, maxCharacters: fit.need - 100 })[hina.id], 'dropped', 'and the smallest such');
 });
 
-test('«Поднять объём сцены» opens «Знания и сцена» on that field', async () => {
+test('«Увеличить объём» opens «Что получает модель» on the common volume', async () => {
   const { addCard, emptyWardrobe, createEntity, createOperation } = await import('../src/core/index.js');
   const hina = createEntity('Хина');
   const { wardrobe, card } = addCard(emptyWardrobe(), { name: 'Худи', category: 'top', description: 'Красное худи с капюшоном.' });
@@ -215,11 +177,11 @@ test('«Поднять объём сцены» opens «Знания и сцен�
   const shadow = studio.element.shadowRoot;
   try {
     shadow.querySelector('.ku-tile:not(.ku-drop)').click();
-    assert.match(shadow.querySelector('.ku-count').textContent, /из 300/, 'the default per-card limit');
+    assert.match(shadow.querySelector('.ku-count').textContent, /из 3000/, 'the most one card can take');
     assert.match(shadow.querySelector('.ku-fit.dropped').textContent, /не влезли/);
-    [...shadow.querySelectorAll('button')].find(node => node.textContent === 'Поднять объём сцены').click();
+    [...shadow.querySelectorAll('button')].find(node => node.textContent === 'Увеличить объём').click();
     await new Promise(resolve => setTimeout(resolve, 0));
-    const field = shadow.querySelector('input[aria-label="Объём сцены"]');
+    const field = shadow.querySelector('input[aria-label="Общий объём"]');
     assert.ok(field, 'the settings section with the field is open');
     assert.ok(field.closest('.ku-flash'), 'and it is lit up');
   } finally { studio.destroy(); }
@@ -350,63 +312,6 @@ test('«Проверить на перевод»: в гардеробе пере
   assert.equal(byId(outside.id).description, 'Красная юбка.', 'a card that was not given is not touched');
   const again = await callbacks.onWardrobeTranslateMissing({ cardIds: [ru.id, tattoo.id, en.id] });
   assert.deepEqual([again.checked, again.missing, again.done], [3, 0, 0]);
-});
-
-test('«Локации»: комнаты дома лежат в карточке дома своей галереей, а в общей галерее показан только дом', async () => {
-  const tr = addFolder(emptyLibrary(), { name: 'Бесстыжие' });
-  let lib = addLocation(tr.library, { folderId: tr.folder.id, name: 'Дом', description: 'Двухэтажный дом.' });
-  const house = lib.location;
-  lib = addLocation(lib.library, { folderId: tr.folder.id, name: 'Кухня (Дом)', description: 'Тесная кухня.', parentId: house.id });
-  lib = addLocation(lib.library, { folderId: tr.folder.id, name: 'Чердак (Дом)', description: 'Чердак.', parentId: house.id });
-  const library = lib.library;
-  const calls = [];
-  const callbacks = new Proxy({}, { get: (target, name) => (typeof name === 'string' && name.startsWith('on') ? payload => { calls.push([name, payload]); return name === 'onLibraryLorebooks' ? [] : undefined; } : undefined) });
-  const snapshot = () => ({ ...createDefaultState(), pairs: [], dossiers: {}, leaks: [], slips: [], settings: {}, lorebooks: { available: [], selected: [], cardWorlds: [] }, locationLibrary: library, linkedLocationIds: [], linkedItemIds: [], linkedCharacterIds: [] });
-  const studio = createRelationshipStudio({ store: { getSnapshot: snapshot }, open: true, layout: { mode: 'window', tab: 'places' }, callbacks });
-  const shadow = studio.element.shadowRoot;
-  try {
-    shadow.querySelector('.ku-lsec .ku-folder').click();
-    assert.equal(shadow.querySelectorAll('.ku-ltiles .ku-ltile').length, 1, 'в общей галерее только дом');
-    assert.match(shadow.querySelector('.ku-ltile').textContent, /подлокаций: 2/);
-    shadow.querySelector('.ku-ltile .ku-place-open').click();
-    const parts = shadow.querySelectorAll('.ku-wcard .ku-parts .ku-ltile');
-    assert.equal(parts.length, 2, 'в карточке дома галерея его комнат');
-    parts[0].querySelector('.ku-place-open').click();
-    assert.equal(shadow.querySelector('.ku-wcard input[aria-label="Название"]').value, 'Кухня (Дом)', 'плитка открывает карточку комнаты');
-    const up = [...shadow.querySelectorAll('.ku-wcard button')].find(node => node.textContent.startsWith('↑'));
-    assert.ok(up && /Дом/.test(up.textContent), 'из комнаты можно вернуться в дом');
-  } finally { studio.destroy(); }
-});
-
-test('«Локации»: картинка ставится прямо с плитки, не заходя в карточку', async () => {
-  const tr = addFolder(emptyLibrary(), { name: 'Сибуя' });
-  const { library } = addLocation(tr.library, { folderId: tr.folder.id, name: 'Бар', description: 'Тесный бар.' });
-  const calls = [];
-  const callbacks = new Proxy({}, { get: (target, name) => (typeof name === 'string' && name.startsWith('on') ? payload => { calls.push([name, payload]); return name === 'onLibraryLorebooks' ? [] : undefined; } : undefined) });
-  const snapshot = () => ({ ...createDefaultState(), pairs: [], dossiers: {}, leaks: [], slips: [], settings: {}, lorebooks: { available: [], selected: [], cardWorlds: [] }, locationLibrary: library, linkedLocationIds: [], linkedItemIds: [], linkedCharacterIds: [] });
-  const studio = createRelationshipStudio({ store: { getSnapshot: snapshot }, open: true, layout: { mode: 'window', tab: 'places' }, callbacks });
-  const shadow = studio.element.shadowRoot;
-  try {
-    shadow.querySelector('.ku-lsec .ku-folder').click();
-    const pick = shadow.querySelector('.ku-ltile .ku-tilepic input[type="file"]');
-    assert.ok(pick, 'на плитке есть кнопка картинки');
-    assert.ok(shadow.querySelector('.ku-ltile .ku-tilepic.empty'), 'без картинки кнопка видна всегда');
-    assert.equal(shadow.querySelector('.ku-wcard'), null, 'карточка не открывалась');
-    // кнопка лежит над плиткой (иначе клик достаётся кнопке «открыть» и открывается карточка)
-    const css = shadow.querySelector('style')?.textContent ?? [...shadow.querySelectorAll('style')].map(node => node.textContent).join('');
-    assert.match(css, /\.ku-ltile \.ku-tilepic\{[^}]*z-index:\s*2/, 'кнопка картинки над плиткой');
-    // клик по самой кнопке не открывает карточку
-    shadow.querySelector('.ku-ltile .ku-tilepic button').click();
-    assert.equal(shadow.querySelector('.ku-wcard'), null, 'клик по кнопке картинки не открывает карточку');
-    const file = new dom.window.File(['x'], 'bar.png', { type: 'image/png' });
-    Object.defineProperty(pick, 'files', { value: [file], configurable: true });
-    pick.dispatchEvent(new dom.window.Event('change'));
-    // картинка уходит асинхронно: ждём, а не гадаем по времени (на загруженной машине 50 мс не хватало)
-    for (let i = 0; i < 80 && !calls.some(([name]) => name === 'onLibrarySetImage'); i++) await new Promise(resolve => setTimeout(resolve, 25));
-    const call = calls.find(([name]) => name === 'onLibrarySetImage');
-    assert.ok(call && call[1].kind === 'places' && call[1].id === library.locations[0].id, 'картинка ушла этой локации');
-    assert.equal(shadow.querySelector('.ku-wcard'), null);
-  } finally { studio.destroy(); }
 });
 
 test('перевод места берёт с собой его подлокации (и подлокации подлокаций), у вещей и карточек всё по-старому', async () => {

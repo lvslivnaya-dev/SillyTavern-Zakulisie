@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { registerChroniclePane } from '../src/integration/overlay-chronicle.js';
-import { registerRecordsPane } from '../src/integration/overlay-records.js';
 
 function setup() {
   const dom = new JSDOM('<div id="host"></div>');
@@ -49,69 +48,6 @@ test('the chronicle pane: summaries, new ones are marked, every action reports w
   assert.equal(calls.at(-1)[1].text, 'Правка');
 });
 
-test('the records pane: tensions and headcanons in one list (memories are milestones now), new ones marked, add, edit, pin, switch off, delete after a second press', async () => {
-  const { dom, host, press } = setup();
-  const panes = new Map();
-  const calls = [];
-  const people = [{ id: 'a', name: 'Ран' }, { id: 'b', name: 'Судзу' }];
-  let tensions = [{ id: 't0', text: 'Он пришёл первым', participantIds: ['a', 'b'], relationshipId: null, intensity: 3 }, { id: 't1', text: 'Ссора', participantIds: ['a'], relationshipId: null, intensity: 4, disabled: true }];
-  registerRecordsPane({
-    panes, rerender: () => {}, chatKey: () => 'chat', notify: () => {}, openStudio: tab => calls.push(['studio', tab]),
-    view: () => ({ enabled: true, people, memories: [{ id: 'm1', text: 'Старое воспоминание', participantIds: ['a', 'b'] }], tensions, headcanons: [{ key: 'a|b', ids: ['a', 'b'], items: [{ id: 'h1', text: 'Любит чай', enabled: true }] }] }),
-    call: async (op, payload) => { calls.push([op, payload]); return op === 'onHeadcanonKey' ? 'a|b' : true; },
-  });
-  const pane = panes.get('records');
-  pane.render(host);
-  assert.equal(host.querySelectorAll('.ku-rc-card').length, 3);
-  assert.match(host.textContent, /Все · 3/);
-  assert.equal(pane.value(), '3');
-  assert.doesNotMatch(host.textContent, /Воспомин|Старое воспоминание/);
-  tensions = [...tensions, { id: 't2', text: 'Новое напряжение', participantIds: [], relationshipId: null }];
-  pane.render(host);
-  assert.equal(host.querySelectorAll('.ku-ch-new').length, 1);
-  // the tabs and the filter
-  press('Хедканоны · 1');
-  pane.render(host);
-  assert.equal(host.querySelectorAll('.ku-rc-card').length, 1);
-  press('Все · 4');
-  pane.render(host);
-  // add a tension for two people (the first kind of the form now)
-  press('＋ Новая запись');
-  pane.render(host);
-  const field = host.querySelector('textarea');
-  field.value = 'Подарил шарф';
-  field.dispatchEvent(new dom.window.Event('input'));
-  press('Ран');
-  pane.render(host);
-  press('Судзу');
-  pane.render(host);
-  press('Добавить');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const add = calls.find(call => call[0] === 'onAddTension');
-  assert.deepEqual(add[1], { participantIds: ['a', 'b'], knownBy: ['a', 'b'], text: 'Подарил шарф', intensity: 3 });
-  // a headcanon asks for two people
-  calls.length = 0;
-  pane.render(host);
-  press('# Хедканон');
-  pane.render(host);
-  press('Добавить');
-  assert.equal(calls.length, 0, 'the text was cleared after the memory: nothing to add');
-  // actions on the first card (no dates: the headcanon, written last)
-  pane.render(host);
-  press('Закрепить: отправлять всегда, мимо отбора и лимита');
-  press('Вспомнить сейчас: в следующем ответе это всплывёт в сцене');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(calls.map(call => call[0]), ['onUpdateHeadcanon', 'onRecallRecord']);
-  // delete asks twice
-  calls.length = 0;
-  press('Удалить запись');
-  assert.equal(calls.length, 0);
-  pane.render(host);
-  press('Точно удалить?');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(calls[0][0], 'onRemoveHeadcanon');
-  press('В окне ▸');
-});
 
 test('the chronicle pane in the manual mode: chapters and arcs, the window of a record, «с #» goes on from the last chapter', async () => {
   const { dom, host, press } = setup();

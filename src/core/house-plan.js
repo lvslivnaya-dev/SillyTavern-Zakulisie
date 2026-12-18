@@ -2,6 +2,7 @@
  * The plan of a house with floors: laid out from the records of its rooms (or made up at random), edited by hand, and told to the
  * model in words (which room is first from the entrance, which is the farthest, what stands beside what). Pure: no DOM, no SillyTavern.
  *
+ * stairs: link — one staircase seen on two floors (the lower one holds the original, the upper has top: true); see core/plan-studio.js
  * plan = { seed, floors: [{ id, level, rooms: [{ id, name, entryId?, kind, x, y, w, h, items?, openings?, ownDoors?, turn?, under? }] }] }   (metres; y grows downwards)
  *   level — 1, 2, …; -1 the cellar; 0 the yard.   kind — room | corridor | stairs | balcony
  *   items, openings — the furniture, windows and doors (core/furniture.js); ownDoors — its doors are put by hand; stairs: turn — quarter turns 0…3 (where they go up), under — one walks under them
@@ -21,6 +22,49 @@ const within = (value, low, high, fallback) => (Number.isFinite(Number(value)) ?
 
 export function levelName(level) {
   return level === 0 ? 'Двор' : level < 0 ? 'Подвал' : `${level} этаж`;
+}
+
+const text = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+export const DESIGN_FIELDS = Object.freeze([['smell', 'Запахи'], ['fresh', 'Новизна'], ['cost', 'Дороговизна'], ['light', 'Свет'], ['outside', 'Снаружи'], ['entrance', 'Подъезд и вход в дом']]);
+/** The look of the whole house: a palette of several colours by group, the smell, how new and how costly it is, how it looks from outside. */
+export function cleanDesign(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const palette = {};
+  for (const [group, colours] of Object.entries(raw.palette && typeof raw.palette === 'object' ? raw.palette : {}).slice(0, 8)) {
+    const list = (Array.isArray(colours) ? colours : []).map(item => text(item, 40)).filter(Boolean).slice(0, 8);
+    if (list.length) palette[text(group, 30)] = list;
+  }
+  const out = Object.fromEntries(DESIGN_FIELDS.map(([key]) => [key, text(raw[key], 400)]).filter(([, value]) => value));
+  if (text(raw.style, 200)) out.style = text(raw.style, 200);
+  if (Object.keys(palette).length) out.palette = palette;
+  return Object.keys(out).length ? out : null;
+}
+
+export const YARD_KINDS = Object.freeze({ terrace: 'терраса', garden: 'сад', lawn: 'газон', fence: 'забор', gate: 'ворота или калитка', driveway: 'подъезд для машин', parking: 'парковка', pool: 'бассейн', porch: 'крыльцо', shed: 'хозпостройка', other: 'другое' });
+/** What lies around the house: a terrace, a garden, the fence, the gate. An empty list is a statement too: nothing else is there. */
+export function cleanYard(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) return null;
+  const items = raw.items.slice(0, 20).map(item => ({ kind: YARD_KINDS[item?.kind] ? item.kind : 'other', name: text(item?.name, 80), note: text(item?.note, 300), ...(text(item?.side, 20) ? { side: text(item.side, 20) } : {}) })).filter(item => item.name || item.kind !== 'other');
+  return { items, ...(text(raw.note, 400) ? { note: text(raw.note, 400) } : {}) };
+}
+
+/** The look of the house in words for the model. */
+export function designWords(design) {
+  if (!design) return '';
+  const parts = [];
+  const palette = Object.entries(design.palette ?? {}).map(([group, list]) => `${group.toLowerCase()}: ${list.join(', ')}`);
+  if (palette.length) parts.push(`палитра — ${palette.join('; ')}`);
+  if (design.style) parts.push(`стиль: ${design.style}`);
+  for (const [key, title] of DESIGN_FIELDS) if (design[key]) parts.push(`${title.toLowerCase()}: ${design[key]}`);
+  return parts.length ? `Оформление дома. ${parts.map(part => part[0].toUpperCase() + part.slice(1)).join('. ')}.` : '';
+}
+
+/** The ground round the house in words; '' when it is not described. */
+export function yardWords(yard) {
+  if (!yard) return '';
+  const lines = yard.items.map(item => `${item.name || YARD_KINDS[item.kind]}${item.name && item.kind !== 'other' && !norm(item.name).includes(norm(YARD_KINDS[item.kind]).split(' ')[0].slice(0, 5)) ? ` (${YARD_KINDS[item.kind]})` : ''}${item.side ? `, ${item.side}` : ''}${item.note ? ` — ${item.note.replace(/[.;]+$/, '')}` : ''}`);
+  const fenced = yard.items.some(item => item.kind === 'fence');
+  return `Участок вокруг дома: ${lines.length ? lines.join('; ') : 'ничего, кроме самого дома'}.${yard.note ? ` ${yard.note}` : ''} ${fenced ? '' : 'Забора нет. '}Ничего сверх перечисленного (забор, ворота, терраса, сад, беседка, гараж) вокруг дома нет.`;
 }
 
 export function cleanPlan(raw) {
@@ -53,6 +97,7 @@ export function cleanPlan(raw) {
         ...(ownDoors ? { ownDoors: true } : {}),
         ...(room.kind === 'stairs' && turn ? { turn } : {}),
         ...(room.kind === 'stairs' && room.under ? { under: true } : {}),
+        ...(room.kind === 'stairs' && room.link ? { link: String(room.link).slice(0, 80), ...(room.top ? { top: true } : {}) } : {}),
       });
     }
     // pairs of rooms with the wall between them taken down
@@ -67,7 +112,9 @@ export function cleanPlan(raw) {
   if (!floors.length) return null;
   // the yard last, the cellar first
   floors.sort((a, b) => (a.level === 0 ? 99 : a.level) - (b.level === 0 ? 99 : b.level));
-  return { seed: Math.max(0, Math.round(Number(raw.seed)) || 0), floors };
+  const design = cleanDesign(raw.design);
+  const yard = cleanYard(raw.yard);
+  return { seed: Math.max(0, Math.round(Number(raw.seed)) || 0), floors, ...(design ? { design } : {}), ...(yard ? { yard } : {}) };
 }
 
 const WORD_LEVELS = [[/перв(ый|ом|ого) этаж|(^|\D)1[ -]?(й |м )?этаж/, 1], [/втор(ой|ом|ого) этаж|(^|\D)2[ -]?(й |м )?этаж/, 2], [/трет(ий|ьем|ьего) этаж|(^|\D)3[ -]?(й |м )?этаж/, 3], [/четверт(ый|ом|ого) этаж|(^|\D)4[ -]?(й |м )?этаж/, 4]];
@@ -399,14 +446,29 @@ export function planFurniture(plan, house = '', options) {
 export function keepFurniture(old, next) {
   const windows = room => (room.openings ?? []).filter(item => item.kind === 'window');
   const rooms = (old?.floors ?? []).flatMap(floor => floor.rooms).filter(room => room.items?.length || room.under || windows(room).length);
-  if (!rooms.length || !next) return next;
+  if (!next) return next;
+  const extra = { ...(old?.design ? { design: old.design } : {}), ...(old?.yard ? { yard: old.yard } : {}) };
+  if (!rooms.length) return { ...next, ...extra };
   const same = (a, b) => (a.entryId || b.entryId ? a.entryId === b.entryId : a.name === b.name);
-  return { ...next, floors: next.floors.map(floor => ({ ...floor, rooms: floor.rooms.map(room => { const was = rooms.find(item => same(item, room)); return was ? { ...room, ...(was.items ? { items: was.items } : {}), ...(windows(was).length ? { openings: windows(was) } : {}), ...(was.under ? { under: true } : {}) } : room; }) })) };
+  return { ...next, ...extra, floors: next.floors.map(floor => ({ ...floor, rooms: floor.rooms.map(room => { const was = rooms.find(item => same(item, room)); return was ? { ...room, ...(was.items ? { items: was.items } : {}), ...(windows(was).length ? { openings: windows(was) } : {}), ...(was.under ? { under: true } : {}) } : room; }) })) };
 }
 
 const quote = names => names.map(name => `«${name}»`).join(', ');
 /** «Гостиная (первый этаж) (Дом Изаны)» → «Гостиная»: inside the house the house and the floor are already said. */
 export const shortRoom = (name, house = '') => String(name).split(` (${house})`).join('').replace(/\s*\((первый|второй|третий|четвертый|подземный)[^)]*\)/gi, '').trim() || String(name);
+
+/**
+ * Where to turn after the door of a room that opens onto an east–west corridor: the stairs and the entrance, by the hand.
+ * Standing in the door one faces the corridor: from a room on the north side the west is on the right hand, from the south side on the left.
+ */
+function exitWords(room, northSide, hall, stairs, entrance, name) {
+  const centre = box => box.x + box.w / 2;
+  const hand = target => { const dx = centre(target) - centre(room); if (Math.abs(dx) < Math.min(room.w, target.w) / 2) return ''; return (dx < 0) === northSide ? 'направо' : 'налево'; };
+  const goals = [[stairs && sharedWall(stairs, hall) ? stairs : null, 'лестница'], [entrance, `выход из дома через ${entrance ? name(entrance) : ''}`]];
+  const told = goals.map(([target, label]) => (target ? [label, hand(target)] : null)).filter(item => item && item[1]);
+  // what is right across is already said by «напротив»
+  return told.length ? `выйдя из двери: ${told.map(([label, side]) => `${label} — ${side}`).join(', ')}` : '';
+}
 
 const ORDINALS = ['первая', 'вторая', 'третья', 'четвёртая', 'пятая', 'шестая', 'седьмая', 'восьмая', 'девятая', 'десятая'];
 const nth = index => ORDINALS[index] ?? `${index + 1}-я`;
@@ -422,7 +484,14 @@ export function describePlan(plan, house = '', about = {}) {
   const all = clean.floors.flatMap(floor => floor.rooms);
   const entrance = all.find(room => /прихож|вход|тамбур/.test(norm(room.name)));
   const lines = [`Этажи и части: ${clean.floors.map(floor => levelName(floor.level).toLowerCase()).join(', ')}.`];
+  const indoor = clean.floors.filter(floor => floor.level !== 0);
+  const cellar = indoor.some(floor => floor.level < 0);
+  if (indoor.length) lines.push(`В доме этажей: ${indoor.length}. ${cellar ? '' : 'Подвала нет. '}Выше последнего этажа ничего нет: ни чердака, ни мансарды, ни выхода на крышу. Вниз и вверх ведут только лестницы, описанные ниже.`);
   if (entrance) lines.push(`Вход в дом: ${name(entrance)}.`);
+  const look = designWords(clean.design);
+  if (look) lines.push(look);
+  const ground = yardWords(clean.yard);
+  if (ground) lines.push(ground);
   for (const floor of clean.floors) {
     const stairs = floor.rooms.find(room => room.kind === 'stairs');
     const hall = floor.level !== 0 ? floor.rooms.find(room => room.kind === 'corridor') : null;
@@ -435,7 +504,7 @@ export function describePlan(plan, house = '', about = {}) {
     }
     for (const passage of floor.rooms.filter(room => room.under)) {
       const more = underStairs(clean, floor, passage, room => `«${shortRoom(room.name, house)}»`);
-      head.push(`Лестница никого не перегораживает${more ? `: ${more}` : ', под ней можно пройти'}.`);
+      head.push(`Лестница никого не перегораживает${more ? `: ${more}` : ', под ней можно пройти'}. Это ровный проход по этому же этажу, а не спуск${cellar ? '' : ' (подвала в доме нет, вниз тут не ведёт ничего)'}.`);
     }
     lines.push(head.join(' '));
     if (hall && about[hall.entryId]) lines.push(`- Коридор: ${inShort(about[hall.entryId])}.`);
@@ -453,6 +522,11 @@ export function describePlan(plan, house = '', about = {}) {
           .filter(other => other !== room && (other.kind !== 'stairs' || (side === left) === (stairs.y >= hall.y)) && overlap(room.x, room.x + room.w, other.x, other.x + other.w) >= Math.min(room.w, other.w) / 2);
         if (across.length) place.push(`напротив ${across.map(other => (other.kind === 'stairs' ? 'лестница' : name(other))).join(' и ')}`);
       }
+      // a room at the end of the corridor (not on its sides): the door is from the corridor's end
+      if (hall && !side && sharedWall(room, hall) && (!room.ownDoors || isOpen(floor, room.id, hall.id) || doorsOf(floor).some(door => onWallsOf(room, door) && onWallsOf(hall, door)))) place.push('дверь в самом конце коридора (с торца, прямо по ходу)');
+      // the corridor goes on (turns): a door into its other piece
+      else if (hall && !side) { const more = floor.rooms.filter(other => other.kind === 'corridor' && other !== hall && sharedWall(room, other) && doorsOf(floor).some(door => onWallsOf(room, door) && onWallsOf(other, door))); if (more.length) place.push('дверь в продолжение коридора (он идёт дальше, поворачивая у конца)'); }
+      if (side && hall.w >= hall.h) { const exits = exitWords(room, side === left, hall, stairs, entrance && floor.rooms.includes(entrance) && entrance !== room && sharedWall(entrance, hall) ? entrance : null, name); if (exits) place.push(exits); }
       const beside = rooms.filter(other => other !== room && sharedWall(room, other));
       const walls = beside.filter(other => !isOpen(floor, room.id, other.id));
       const joined = beside.filter(other => isOpen(floor, room.id, other.id));
@@ -479,5 +553,5 @@ export function describePlan(plan, house = '', about = {}) {
     }
   }
   // the model fills a gap with a room of its own: it is told outright that the list is the whole house
-  return `${lines.join('\n').slice(0, 11700)}\nЭто ВСЕ комнаты дома: других в нём нет. Не придумывай новых комнат, дверей и этажей; если героям нужна комната, которой тут нет, её в доме нет.`;
+  return `${lines.join('\n').slice(0, 11700)}\nЭто ВСЕ комнаты дома: других в нём нет. Не придумывай новых комнат, дверей, этажей, крыльев, тамбуров, холлов и коридоров: проходов в доме ровно столько, сколько описано выше; если героям нужна комната, которой тут нет, её в доме нет. Окна, балконы, террасы, заборы, ворота и внутренние стены есть только те, что названы в описании; если про окно, балкон или забор ничего не сказано, его нет.`;
 }

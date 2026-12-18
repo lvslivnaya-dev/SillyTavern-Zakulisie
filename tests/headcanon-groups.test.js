@@ -43,10 +43,10 @@ test('the analyzer may return a group headcanon; it is kept only for an allowed 
     headcanons: [
       { participantIds: ['a', 'b', 'c'], text: 'Всегда садятся в одном порядке' },
       { participantIds: ['a', 'b'], text: 'Парный факт' },
-      { participantIds: ['a'], text: 'Один не считается' },
+      { participantIds: ['a'], text: 'Факт об одном: проходит разбор, но этой группе не достаётся' },
     ],
   }));
-  assert.equal(parsed.headcanons.length, 2);
+  assert.equal(parsed.headcanons.length, 3);
   const result = applyAnalysisResult(state, parsed, { messageId: '5' }, [], { headcanonKeys: [headcanonKey('a', 'b', 'c')] });
   assert.deepEqual(result.headcanons, [{ key: 'a|b|c', text: 'Всегда садятся в одном порядке' }]);
 });

@@ -17,7 +17,7 @@ export const AUX_PURPOSES = Object.freeze({
 });
 
 /** The purposes that may have a model of their own, and where its settings lie. */
-export const OWN_MODELS = Object.freeze({ translation: 'translate', ask: 'askModel' });
+export const OWN_MODELS = Object.freeze({ translation: 'translate', ask: 'askModel', where: 'whereModel' });
 
 /** The own model of a purpose when one is chosen (a profile or an address), else null. */
 export function ownModelFor(settings, purpose) {
@@ -31,6 +31,7 @@ export function auxEnabledFor(settings, purpose) {
   if (ownModelFor(settings, purpose)) return true;
   if (purpose === 'translation') return false; // not chosen: the chat's own model, never the auxiliary one
   if (purpose === 'ask' && settings?.askModel?.mode === 'main') return false;
+  if (purpose === 'where') return false; // «Кто где»: only a model of its own, or the chat's own (main); never the shared auxiliary one
   return (aux.mode === 'profile' || aux.mode === 'custom') && aux.purposes?.[purpose] !== false;
 }
 

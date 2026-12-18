@@ -7,7 +7,7 @@ import { icon } from '../icons.js';
 import { PLACED_CATEGORIES, WARDROBE_CATEGORIES, hasTag, wardrobeTags, WARDROBE_GENDERS, WARDROBE_SHELVES, cardLabel, cardsOf, composeOutfit, personalPieces, searchCards } from '../../core/index.js';
 import { wardrobeFocus } from '../wardrobe-focus.js';
 import { fileToDataUrl, imageUrl } from '../../integration/wardrobe-images.js';
-import { normalizeLooksLimits } from '../../integration/world-prompt.js';
+import { LOOKS_RANGE, normalizeLooksLimits } from '../../integration/world-prompt.js';
 
 /**
  * «Гардероб»: a gallery of pictures (descriptions open on click, in a card over the
@@ -107,21 +107,20 @@ export function createWardrobePages(ctx) {
     return characters().map(characterId).sort((left, right) => Number(left === persona) - Number(right === persona));
   }
 
-  /** Description limits as set in «Настройки → Знания и сцена». */
-  const limits = () => normalizeLooksLimits({ card: snapshot().settings?.looksCardCharacters, character: snapshot().settings?.looksCharacterCharacters });
+  /** The most a description can take: only the common volume cuts below this. */
+  const limits = () => normalizeLooksLimits({ card: LOOKS_RANGE.card[1], character: LOOKS_RANGE.character[1] });
 
-  /** «Нужно ~2300 (сейчас 1500)»: how far to raise the scene volume. */
-  function needText(fit) {
-    const now = Number(snapshot().settings?.scenePromptCharacters) || 1500;
-    return fit.need ? `Хватит объёма сцены ${fit.need} (сейчас ${now}).` : `Даже 20000 мало (сейчас ${now}): сократите описания или уберите лишнее со сцены.`;
+  /** What to do when the clothes did not fit. */
+  function needText() {
+    return 'Не хватило общего объёма: подними его в «Настройки → Что получает модель».';
   }
 
-  /** Does the narrator get the descriptions of what `id` wears? A line, with «Поднять объём сцены» when they did not fit. */
+  /** Does the narrator get the descriptions of what `id` wears? A line, with «Увеличить объём» when they did not fit. */
   function looksNote(id, { withName = false } = {}) {
     const fit = snapshot().looksFit ?? {};
     const who = withName ? `${nameOf(id)}: ` : '';
-    const raise = () => button('Поднять объём сцены', 'btn small', () => { openId = ''; draft = null; ctx.openSettingsSection?.('scene', { focus: 'Объём сцены' }); },
-      'Открыть «Настройки → Знания и сцена → Объём сцены»');
+    const raise = () => button('Увеличить объём', 'btn small', () => { openId = ''; draft = null; ctx.openSettingsSection?.('prompt', { focus: 'Общий объём' }); },
+      'Открыть «Настройки → Что получает модель»');
     if (fit.off) return element('p', { className: 'ku-fit muted ku-small', text: `${who}сцена не отправляется модели (выключено в «Настройках»).` });
     const status = fit[id];
     if (!status) return null;
@@ -374,7 +373,7 @@ export function createWardrobePages(ctx) {
     ]);
     fold.open = chatThingsOpen;
     fold.addEventListener('toggle', () => { chatThingsOpen = fold.open; });
-    pane.append(fold, ctx.renderLibrary('items'));
+    pane.append(fold);
     return pane;
   }
 
@@ -1042,33 +1041,17 @@ export function createWardrobePages(ctx) {
     if (!need) {
       return element('div', { className: 'ku-fit full ku-row' }, [icon('check'), element('span', { className: 'ku-small', text: 'Сейчас описания надетого у всех на сцене доходят до модели целиком.' })]);
     }
-    const now = limits();
-    const scene = Number(snapshot().settings?.scenePromptCharacters) || 1500;
-    const patch = {};
-    if (need.card > now.card) patch.looksCardCharacters = need.card;
-    if (need.character > now.character) patch.looksCharacterCharacters = need.character;
-    if (need.scene && need.scene > scene) patch.scenePromptCharacters = need.scene;
-    const steps = [
-      need.card > now.card ? `«Описание одной вещи» — ${need.card} (сейчас ${now.card})` : '',
-      need.character > now.character ? `«Всё надетое» — ${need.character} (сейчас ${now.character})` : '',
-      need.scene && need.scene > scene ? `«Объём сцены» — ${need.scene} (сейчас ${scene})` : '',
-    ].filter(Boolean);
     const box = element('div', { className: 'ku-fit dropped ku-looks-advice' });
-    box.append(element('p', { className: 'ku-small', text: steps.length
-      ? `Чтобы всё дошло целиком, нужно: ${steps.join(', ')}.`
-      : 'Значений больше не поднять: дело в длине самих описаний.' }));
     for (const item of need.tooLong ?? []) {
       box.append(element('p', { className: 'ku-small', text: `«${item.label}» у ${nameOf(item.entityId)} — ${item.total} символов, а на одну вещь можно не больше 3000: целиком не уйдёт, сократите описание.` }));
     }
     for (const id of need.overCharacter ?? []) {
       box.append(element('p', { className: 'ku-small', text: `У ${nameOf(id)} все описания вместе больше 16000 символов: целиком не уйдут, сократите или снимите лишнее.` }));
     }
-    if (!need.scene) box.append(element('p', { className: 'ku-small', text: 'Даже с объёмом сцены 20000 описания не влезут: сократите их или уберите кого-то со сцены.' }));
-    if (Object.keys(patch).length) {
-      box.append(button('Поставить нужные значения', 'btn primary small', () => attempt(() => act('onSettingsChange', { settings: patch }, 'settings-change'), 'Лимиты подняты'),
-        'Записать эти значения в «Настройки → Знания и сцена»'));
+    if (!(need.tooLong ?? []).length && !(need.overCharacter ?? []).length) {
+      box.append(element('p', { className: 'ku-small', text: needText() }),
+        button('Увеличить объём', 'btn primary small', () => ctx.openSettingsSection?.('prompt', { focus: 'Общий объём' })));
     }
-    box.append(element('p', { className: 'muted ku-small', text: 'Когда всё доходит, здесь появится зелёная строка, а в «Проверке» будет «Одежда · 0».' }));
     return box;
   }
 

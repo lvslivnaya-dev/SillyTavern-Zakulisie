@@ -82,14 +82,12 @@ test('the narrator gets the stage and its rule while the stage runs, whatever th
   assert.doesNotMatch(buildScenePrompt(op(state, 'clock.set', { flashback: true })), /intimacy stage: 3/, 'not in a flashback');
 });
 
-test('«Начало» is a dice group; by default it has its own button and a full roll leaves it out', () => {
+test('«Начало» stays in the data but no roll takes it', () => {
   assert.ok(DICE_GROUPS.some(group => group.id === 'start' && group.options.length >= 8 && group.options.every(option => option.text && option.en)));
   assert.equal(normalizeDice({}).rollMode, 'separate');
   const full = rollDice({}, { npcs, random: low });
   assert.equal(full.some(pick => pick.group === 'start'), false);
-  const only = rollDice({}, { npcs, only: 'start', random: low });
-  assert.deepEqual(only.map(pick => pick.group), ['start']);
-  assert.ok(only[0].text && only[0].en);
+  assert.equal(rollDice({ rollMode: 'stage' }, { npcs, stage: 'spark', random: low }).some(pick => pick.group === 'start'), false);
 });
 
 test('in the mode «по стадии» one button takes the groups that fit the stage', () => {
@@ -97,8 +95,8 @@ test('in the mode «по стадии» one button takes the groups that fit the
   assert.equal(normalizeDice(settings).rollMode, 'stage');
   assert.equal(updateDice(settings, { rollMode: 'whatever' }).rollMode, 'separate');
   const groupsAt = stage => rollDice(settings, { npcs, stage, random: low }).map(pick => pick.group);
-  assert.deepEqual(groupsAt('spark'), ['initiative', 'start', 'mood']);
-  assert.deepEqual(groupsAt(''), ['initiative', 'start', 'mood'], 'no stage counts as the spark');
+  assert.deepEqual(groupsAt('spark'), ['initiative', 'mood']);
+  assert.deepEqual(groupsAt(''), ['initiative', 'mood'], 'no stage counts as the spark');
   assert.deepEqual(groupsAt('kiss'), ['initiative', 'setting', 'mood', 'pace'].sort((left, right) => DICE_GROUPS.findIndex(g => g.id === left) - DICE_GROUPS.findIndex(g => g.id === right)));
   assert.ok(groupsAt('act').includes('act') && !groupsAt('act').includes('start'));
   assert.deepEqual(groupsAt('after'), ['mood', 'twist']);
@@ -140,13 +138,13 @@ test('what lies ahead of the stage is held back in the direction, and comes aliv
 test('the user own long option is not cut, and goes to the narrator as her own request that must show', () => {
   const long = 'она сонно ерзает на нём, он возбуждается и начинает осторожно ласкать её сквозь сон, раздумывая над тем, насколько правильно это делать с девушкой, которая ему доверяет и не понимает, что с ней происходит';
   assert.ok(long.length > 120 && long.length < 400);
-  let settings = updateDice({}, { group: 'start', addCustom: long });
-  const own = optionsOf(settings, 'start').find(option => option.custom);
+  let settings = updateDice({}, { group: 'mood', addCustom: long });
+  const own = optionsOf(settings, 'mood').find(option => option.custom);
   assert.equal(own.text, long, 'no cutting at 120 signs');
-  const picks = togglePick(settings, [], 'start', own.id);
+  const picks = togglePick(settings, [], 'mood', own.id);
   assert.equal(picks[0].custom, true);
   const cue = diceCue(picks, { stage: 'touch' });
-  assert.match(cue.detail, /THE USER'S OWN REQUEST, it must visibly happen in this reply \(inside the stage, in the character's own manner\): how it begins: она сонно ерзает/);
+  assert.match(cue.detail, /THE USER'S OWN REQUEST, it must visibly happen in this reply \(inside the stage, in the character's own manner\): mood: она сонно ерзает/);
   assert.equal(cue.text, long);
   assert.doesNotMatch(diceCue(picks.map(pick => ({ ...pick, ahead: true })), { stage: 'touch' }).detail, /THE USER'S OWN REQUEST/, 'a request that waits ahead is held back like the rest');
 });
@@ -160,7 +158,7 @@ globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 globalThis.Element = dom.window.Element;
 const { mountChatOverlay } = await import('../src/integration/chat-overlay.js');
-const tileOf = (bar, name) => [...bar.querySelectorAll('.ku-tile')].find(item => item.querySelector('.ku-tile-name').textContent === name);
+const tileOf = (bar, name) => [...document.querySelectorAll('.ku-tile')].find(item => item.querySelector('.ku-tile-name').textContent === name);
 
 test('the ladder in the drawer: stages are buttons, steps and the lock go out, the plaque asks', async () => {
   const calls = [];
@@ -202,11 +200,9 @@ test('the ladder in the drawer: stages are buttons, steps and the lock go out, t
     assert.deepEqual(calls.at(-1), { lock: true });
     press('Сцена закончена').click(); await settle();
     assert.deepEqual(calls.at(-1), { clear: true });
-    // Mode А: «Начало» has its own button; mode Б: it does not.
-    press('✨ Начало').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['roll', { only: 'start' }]);
-    overlay.render(intimView({ id: 'spark', label: 'Искра', hint: 'взгляды' }, 'stage'));
+    // «Начало» has no button and no row any more.
     assert.equal(press('✨ Начало'), undefined);
+    assert.equal(document.querySelector('#ku-scene-chips .ku-dir-dice-row'), null);
     // The plaque under the reply asks about the next stage.
     overlay.render(intimView({ id: 'touch', label: 'Касания', hint: 'x' }, 'separate', { questHints: [{ messageIndex: 4, id: 'stage:kiss', icon: 'fa-heart', title: 'Сцена дошла до стадии «Поцелуи»?', detail: 'целуются', confirm: 'Перейти: Поцелуи', confirmTitle: 'Поставить' }] }));
     const note = document.querySelector('#chat .ku-quest-note-chat');

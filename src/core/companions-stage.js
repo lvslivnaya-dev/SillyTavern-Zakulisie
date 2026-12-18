@@ -3,11 +3,12 @@ import { activeEntries } from './worlds-chat.js';
 
 /**
  * The companions whose owner is on stage, for the drawer (the same «owner is here» rule as in worlds-prompt.js).
- * cards: library cards [{ id, name, aliases }]; present: names and aliases of those on stage.
+ * cards: library cards [{ id, name, aliases }]; present: names and aliases of those on stage;
+ * persona: names of the player's hero — their companions are with them whether or not the chronicle listed them.
  * → [{ id, name, image, owners: [name] }]
  */
-export function companionsOnStage(data, selection, { cards = [], present = [] } = {}) {
-  const here = new Set(present.map(normalizeAlias).filter(Boolean));
+export function companionsOnStage(data, selection, { cards = [], present = [], persona = [] } = {}) {
+  const here = new Set([...present, ...persona].map(normalizeAlias).filter(Boolean));
   if (!here.size) return [];
   const byCard = new Map(cards.map(card => [card.id, card]));
   const ownerName = member => {

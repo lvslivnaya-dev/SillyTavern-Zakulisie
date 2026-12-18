@@ -37,6 +37,10 @@ export const PLAN_SVG_STYLE = `
 .ku-plan .ku-plan-handle { fill: var(--SmartThemeQuoteColor); cursor: nwse-resize; }
 .ku-plan .ku-plan-move { fill: var(--SmartThemeBlurTintColor); stroke: var(--SmartThemeQuoteColor); stroke-width: 3; cursor: move; }
 .ku-plan-room.stairs.under rect { fill: color-mix(in srgb, currentColor 5%, transparent); stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ku-plan-below { pointer-events: none; }
+.ku-plan-ghost { fill: color-mix(in srgb, currentColor 5%, transparent); stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 6 5; opacity: .38; }
+.ku-plan-ghost.corridor { fill: color-mix(in srgb, currentColor 3%, transparent); stroke-dasharray: 2 5; }
+.ku-plan-ghost-name { fill: currentColor; font-size: calc(10px * var(--ku-k, 1)); opacity: .4; }
 .ku-plan-room.stairs.under.on rect { stroke: var(--SmartThemeQuoteColor); stroke-width: 4; }
 .ku-plan-up { fill: none; stroke: var(--SmartThemeQuoteColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .ku-plan-item { cursor: pointer; outline: none; opacity: .9; }
@@ -141,7 +145,7 @@ function shapeNode(part, x, y) {
  *            draw: { roomId, points } — a shape is being drawn point by point, onDraw(x, y) metres of the room, onDrawEnd() }
  */
 export function planSvg(floor, options = {}) {
-  const { house = '', selected = '', marks = {}, onPick, onChange, onWall, canvas, pickedItem = '', pickedPart = 0, separate = false, onItem, onParts, pickedOpening = '', onOpening, onOpeningMove, onPlace, focus = '', corners = false, pickedCorner = -1, onCorner, onShape, draw = null, onDrawEnd, onDraw } = options;
+  const { house = '', selected = '', marks = {}, onPick, onChange, onWall, canvas, pickedItem = '', pickedPart = 0, separate = false, onItem, onParts, pickedOpening = '', onOpening, onOpeningMove, onPlace, focus = '', corners = false, pickedCorner = -1, onCorner, onShape, draw = null, onDrawEnd, onDraw, below = null } = options;
   const right = Math.max(10, canvas?.w ?? 0, ...floor.rooms.map(room => room.x + room.w));
   const bottom = Math.max(6, canvas?.h ?? 0, ...floor.rooms.map(room => room.y + room.h));
   const editable = Boolean(onChange);
@@ -233,6 +237,19 @@ export function planSvg(floor, options = {}) {
   const layer = room => (room.under ? 100 : room.kind === 'corridor' ? 0 : 1 + depth(room));
   // the picked room over the others of its layer
   const ordered = [...floor.rooms].sort((a, b) => layer(a) - layer(b) || Number(a.id === selected) - Number(b.id === selected));
+  // the floor under this one, faint: to build the upper one over the lower
+  if (below?.rooms?.length) {
+    const ghost = svg('g', { class: 'ku-plan-below', 'aria-hidden': 'true' });
+    for (const room of below.rooms) {
+      ghost.append(svg('rect', { class: `ku-plan-ghost ${room.kind}`, x: room.x * PX, y: room.y * PX, width: room.w * PX, height: room.h * PX }));
+      if (room.kind === 'room' || room.kind === 'stairs') {
+        const label = svg('text', { class: 'ku-plan-ghost-name', x: (room.x + room.w / 2) * PX, y: (room.y + room.h / 2) * PX, 'text-anchor': 'middle', 'dominant-baseline': 'middle' });
+        label.textContent = room.kind === 'stairs' ? 'лестница' : shortRoom(room.name, house);
+        ghost.append(label);
+      }
+    }
+    root.append(ghost);
+  }
   for (const room of ordered) {
     const mark = marks[room.id] ?? '';
     const group = svg('g', { class: `ku-plan-room ${room.kind}${room.under ? ' under' : ''}${room.id === selected ? ' on' : ''}${room === near ? ' focus' : ''}${holderOf(floor, room) ? ' inner' : ''}${mark ? ` ${mark}` : ''}`, tabindex: '0', role: 'button', 'aria-label': room.name });

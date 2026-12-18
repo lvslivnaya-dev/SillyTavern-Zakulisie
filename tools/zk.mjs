@@ -77,7 +77,9 @@ function load() {
   const data = existsSync(worldsFile) ? normalizeWorlds(JSON.parse(readText(worldsFile))) : normalizeWorlds(null);
   const settingsFile = join(DATA, 'settings.json');
   const settings = existsSync(settingsFile) ? JSON.parse(readText(settingsFile)) : {};
-  return { data: liveData(data), library: normalizeLibrary(settings.extension_settings?.kulisy?.locationLibrary), calendars: normalizeSystems(settings.extension_settings?.kulisy?.calendarSystems) };
+  // the people of the worlds live in the encyclopedia's file; an old tavern that did not move them yet has them in the settings
+  const inFile = existsSync(worldsFile) ? JSON.parse(readText(worldsFile)).library : null;
+  return { data: liveData(data), library: normalizeLibrary(inFile ?? settings.extension_settings?.kulisy?.locationLibrary), calendars: normalizeSystems(settings.extension_settings?.kulisy?.calendarSystems) };
 }
 const CALENDAR_TEMPLATE = [
   '---', 'тип: календарь', '---',

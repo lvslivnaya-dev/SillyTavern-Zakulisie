@@ -297,7 +297,7 @@ export function createSystemPages(ctx) {
       list(
         settingRow('Верхняя панель кнопок', barSideSelect(current), 'Где стоит ряд кнопок таверны: сверху, снизу под чатом, слева или справа колонкой. Панель ничего не перекрывает: чат и окна Закулисья отступают от неё. На телефоне панель всегда сверху.'),
 
-        settingRow('Кнопки шторки', drawerTilesControl(current), 'Какие кнопки показывать в шторках. «Сцена» есть всегда. Выключенная кнопка просто пропадает, её данные никуда не деваются.'),
+        settingRow('Кнопки шторки', drawerTilesControl(current), 'Какие кнопки показывать в шторке. «Сцена» есть всегда. Выключенная кнопка просто пропадает, её данные никуда не деваются.'),
       ),
     ];
   }
@@ -335,7 +335,6 @@ export function createSystemPages(ctx) {
         switchRow('Записи библиотеки в промпт', 'sendBonds', 'Воспоминания, напряжения и хедканоны из библиотеки («Отношения → Записи»): только те, чьи герои все на сцене.', current),
         switchRow('Автозаполнение хедканонов', 'autoHeadcanons', 'Анализатор предлагает под ответом новые устойчивые факты о парах и группах, а заметив, что факт изменился, предлагает его переписать. Записывается только то, что примешь. Работает для всех пар; одну пару можно выключить в её карточке хедканонов.', current),
         settingRow('Хедканонов к сцене', slider('Хедканонов к сцене', current.headcanonLimit ?? 8, 1, 30, value => change({ headcanonLimit: value }))),
-        settingRow('Объём отношений, символов', numberInput('Объём отношений', current.maxPromptCharacters ?? 4000, 800, 60000, value => change({ maxPromptCharacters: value })), 'Не влезает всё — уходят самые слабые линии и старые записи. ~1 токен на 3–4 символа.'),
       ),
     ];
   }
@@ -348,28 +347,21 @@ export function createSystemPages(ctx) {
         switchRow('Летописец знаний', 'trackKnowledge', 'Кто в сцене, что произошло, кто что узнал, кто с кем познакомился, утечки.', current),
         switchRow('Знания в промпт', 'sendKnowledge', 'Кто чего НЕ знает и кто с кем не знаком.', current),
         settingRow('Событий летописцу', slider('Событий летописцу', current.knowledgeCandidates ?? 15, 1, 40, value => change({ knowledgeCandidates: value })), 'Больше — точнее ловит утечки, но дороже.'),
-        settingRow('Объём знаний, символов', numberInput('Объём знаний', current.knowledgePromptCharacters ?? 2000, 300, 30000, value => change({ knowledgePromptCharacters: value })), 'Не влезает — первыми уходят слухи, незнакомства и секреты остаются.'),
       ),
       element('div', { className: 'set-group', text: 'Карточки персонажей' }),
       list(
         switchRow('Карточки в промпт', 'sendCards', 'Разделы карточек (окно «Библиотека персонажей») тех, кто в сцене или назван: какие именно, решают правила «Суфлёра».', current),
-        settingRow('Объём карточек, символов', numberInput('Объём карточек', current.cardsPromptCharacters ?? 12000, 500, 200000, value => change({ cardsPromptCharacters: value })), 'Не влезает — разделы, что идут позже, придерживаются; в «Что получает модель» видно, какие. Считается в символах всего блока (с заголовками и правилами); в «Что получает модель» то же самое в токенах: 1 токен ≈ 3,5 знака, так что 20 000 символов это около 5 700 токенов.'),
       ),
       element('div', { className: 'set-group', text: 'Сцена' }),
       list(
         switchRow('Летописец сцены', 'trackWorld', 'Время (24 ч), место, одежда, состояние и вещи. Закреплённое вручную не меняется. Убедитесь, что в чате включены нужные локации: летописец выбирает место из включённых миров энциклопедии.', current),
         switchRow('Сцена в промпт', 'sendScene', 'Только тех, кто на сцене.', current),
+        switchRow('Сверка перед ответом', 'sendContinuity', 'Каждый раз: последнее, что модель читает перед ответом, чем кончился прошлый ответ, кто где стоит и что у кого в руках, и приказ сверить это до написания. Может сделать сцену вялой. Обычно хватает кнопки «🤬 Обматюкать» и других кнопок на один раз над полем ввода: она включает эту сверку на одну генерацию.', current),
         switchRow('Погода в промпт', 'sendWeather', 'Одна строка в блоке сцены: какая погода на улице. Задаётся в «Мир → Погода».', current),
         switchRow('Случайные дата и время в новом чате', 'randomStart', 'Новый чат без даты получает случайные число и время истории. Поменять можно руками в календаре и во «Времени».', current),
         switchRow('Календарь в промпт', 'sendCalendar', 'Дата истории, события сегодняшнего дня и то, что скоро. Нужна дата истории в «Мир → Календарь».', current),
         switchRow('Отправлять договорённости с ассистентом', 'sendGm', 'Пункты из окна «Ассистент», которые вы приняли («Да») и не выключили: уходят рассказчику с каждым запросом. Сам разговор не уходит никогда.', current),
         switchRow('Квесты в промпт', 'sendQuests', 'Идущие квесты: цель, текущий шаг, срок. Скрытые идут, только когда на сцене кто-то из знающих.', current),
-        switchRow('Предупреждать, если что-то не влезло', 'looksWarning', 'Полоса над чатом, когда из-за объёма что-то обрезано или не ушло модели: сцена и одежда, знания, карточки, энциклопедия, персона, хроника, отношения. Крестик прячет её, пока не перестанет влезать что-то ещё.', current),
-        settingRow('Объём сцены, символов', numberInput('Объём сцены', current.scenePromptCharacters ?? 1500, 300, 20000, value => change({ scenePromptCharacters: value })), 'Не влезает — первыми уходят описание места и мелкие вещи.'),
-        settingRow('Описание одной вещи, символов', numberInput('Описание одной вещи', current.looksCardCharacters ?? 300, 80, 3000, value => change({ looksCardCharacters: value })), 'Сколько от описания каждой карточки гардероба уходит модели. Дальше — обрезается; что обрезано, видно в «Проверке» и в досье.'),
-        settingRow('Всё надетое на персонаже, символов', numberInput('Всё надетое', current.looksCharacterCharacters ?? 1200, 200, 16000, value => change({ looksCharacterCharacters: value })), 'Общий предел описаний одного персонажа. Больше лимит — больше нужен и объём сцены.'),
-        ...(ctx.looksAdvice?.() ? [ctx.looksAdvice()] : []),
-        ...(ctx.snapshot.looksFit?.need !== undefined ? [element('p', { className: 'ku-fit dropped ku-small', text: `Описания из гардероба сейчас не влезают. ${ctx.needText?.(ctx.snapshot.looksFit) ?? ''} Примерно 1 токен на 3–4 символа русского текста.` })] : []),
         settingRow('Вещи в тень через, сообщений', numberInput('Вещи в тень через', current.itemsDormantAfter ?? 40, 0, 500, value => change({ itemsDormantAfter: value })), 'Обычная вещь, о которой столько сообщений ни слова, хранится, но не отправляется модели. Упомянут снова — вернётся. 0 — никогда.'),
       ),
     ];
@@ -459,7 +451,6 @@ export function createSystemPages(ctx) {
       list(
         settingRow('Прятать сжатые сообщения от модели', toggle('Прятать сжатые сообщения', config.hideSummarized, value => setChronicle({ hideSummarized: value })), 'Сжатые сообщения не идут модели — вместо них сводки. Сам чат не меняется.'),
         settingRow('Последние сообщения всегда целиком', numberInput('Сколько последних сообщений не сжимать', config.keepRecent, 2, 200, value => setChronicle({ keepRecent: value })), 'Первая сводка появится, когда сообщений станет больше, чем «каждые» + это число.'),
-        settingRow('Объём хроники, символов', numberInput('Объём хроники', config.maxPromptCharacters, 500, 100000, value => setChronicle({ maxPromptCharacters: value })), 'Не влезает — первыми уходят самые старые сводки.'),
       ),
     ];
   }
@@ -485,7 +476,7 @@ export function createSystemPages(ctx) {
       case 'loregate': body = sectionLoreGate(current); break;
       case 'encyclopedia': body = [heading('Энциклопедия миров', 'Уходит ли она модели, сколько места занимает и что именно уйдёт с ближайшим ответом.'), encyclopediaModel.render()]; break;
       case 'prompt': body = sectionPrompt(); break;
-      case 'models': body = [heading('Модели и API'), renderAuxApi(), renderAskApi(), renderTranslateApi(), renderVisionApi(), renderEmbeddings()]; break;
+      case 'models': body = [heading('Модели и API'), renderAuxApi(), renderAskApi(), renderWhereApi(), renderTranslateApi(), renderVisionApi(), renderEmbeddings()]; break;
       case 'data': body = [heading('Данные'), renderMove(), renderCleaner(), renderImageStorage(), renderHoraeImport(), renderDataTransfer()]; break;
       case 'diagnostics': body = [heading('Диагностика'), renderDiagnostics()]; break;
       default: body = sectionModules(current);
@@ -598,7 +589,11 @@ export function createSystemPages(ctx) {
     }));
     return [
       heading('Что получает модель', 'Всё, что Закулисье добавит к следующему ответу. Блоки идут в том порядке, в каком модель их читает; у каждого написано, что это и откуда. Раскрой «Что именно уйдёт», чтобы увидеть содержимое словами.'),
-      element('div', { className: 'set-total' }, [element('strong', { text: `${tokens(total)} токенов` }), element('span', { className: 'muted', text: `в ${sent.length} блоках от Закулисья · считает токенизатор таверны для выбранной модели` })]),
+      list(
+        settingRow('Сколько места отдать Закулисью, токенов', numberInput('Общий объём', ctx.snapshot.settings?.promptBudget ?? 16000, 2000, 500000, value => change({ promptBudget: value })), 'Одно число на всё. Сначала занимают место сцена, знания и отношения, потом карточки, энциклопедия, хроника и песни: если не хватает, режется с конца. Это потолок: пустое место ничего не стоит.'),
+        switchRow('Предупреждать, если что-то не влезло', 'looksWarning', 'Полоса над чатом с кнопкой «Увеличить».', ctx.snapshot.settings || {}),
+      ),
+      element('div', { className: 'set-total' }, [element('strong', { text: `${tokens(total)} токенов` }), element('span', { className: 'muted', text: ` из ${(ctx.snapshot.settings?.promptBudget ?? 16000).toLocaleString('ru-RU')} отведённых · в ${sent.length} блоках от Закулисья · считает токенизатор таверны для выбранной модели` })]),
       bar,
       legend,
       ...blocks.map((block, index) => promptBlock(block, index, blocks.length)),
@@ -974,6 +969,74 @@ export function createSystemPages(ctx) {
       setStatus('Настройки Сиесты сохранены');
     });
     card.append(field('Модель', mode), profileBlock, customBlock, common, field('Поиск по смыслу (эмбеддинги)', search), sharedNote, senseBlock, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]));
+    return card;
+  }
+
+  /** «Кто где» отдельным запросом: a cheap model that only keeps the placement of people. */
+  function renderWhereApi() {
+    const own = { mode: 'off', ...(ctx.snapshot.settings?.whereModel ?? {}) };
+    const card = element('div', { className: 'card settings', style: { marginTop: '14px' } }, [
+      element('h3', { text: '«Кто где»: отдельный запрос' }),
+      element('p', { className: 'muted', style: { fontSize: '11px', marginTop: '0' }, text: 'Расстановку («где стоит, что в руках, кто наверху») обычно пишет основной анализ вместе с десятком других задач и иногда путает её. Здесь её можно отдать отдельной дешёвой модели (например, DeepSeek): она получает только прошлую расстановку, список героев и новый текст и больше ничего не делает. Это один дополнительный запрос на ответ. Если он не удался, берётся расстановка основного анализа.' }),
+    ]);
+    const field = (label, control, hint) => element('div', { className: 'field' }, [
+      element('label', { text: label }), control, ...(hint ? [element('p', { className: 'muted', style: { fontSize: '11px', margin: '0' }, text: hint })] : []),
+    ]);
+    const choose = (label, options, value) => element('select', { 'aria-label': label }, options.map(([id, text]) => element('option', { value: id, text, selected: id === value })));
+    const mode = choose('Модель «Кто где»', [['off', 'Выключено: расстановку пишет основной анализ'], ['main', 'Отдельный запрос к модели чата'], ['profile', 'Профиль подключения (Connection Manager)'], ['custom', 'Свой адрес API']], own.mode);
+    const profileSelect = element('select', { 'aria-label': 'Профиль «Кто где»' });
+    const fillProfiles = () => {
+      const profiles = facade.invoke('onAuxProfiles', {}) ?? [];
+      profileSelect.replaceChildren(element('option', { value: '', text: profiles.length ? 'Выберите профиль' : 'Профилей нет' }),
+        ...profiles.map(profile => element('option', { value: profile.id, text: profile.name, selected: profile.id === own.profileId })));
+    };
+    fillProfiles();
+    const profileBlock = element('div', {}, [field('Профиль', profileSelect, 'Профиль создаётся в Connection Manager (значок вилки в верхней панели таверны).'), button('Обновить список профилей', 'btn', fillProfiles)]);
+    const url = element('input', { type: 'text', value: own.url ?? '', placeholder: 'https://openrouter.ai/api/v1', 'aria-label': 'URL API «Кто где»' });
+    const key = element('input', { type: 'password', value: own.key ?? '', autocomplete: 'off', 'aria-label': 'Ключ API «Кто где»' });
+    const reveal = button('👁', 'icon', () => { key.type = key.type === 'password' ? 'text' : 'password'; }, 'Показать или скрыть ключ');
+    const modelList = element('datalist', { id: nextControlId('rs-where-models') });
+    const model = element('input', { type: 'text', value: own.model ?? '', 'aria-label': 'Название модели «Кто где»' });
+    model.setAttribute('list', modelList.id);
+    const fetchModels = button('Получить модели', 'btn', async () => {
+      fetchModels.disabled = true;
+      try {
+        const models = await facade.invoke('onFetchAuxModels', { url: url.value, key: key.value });
+        modelList.replaceChildren(...models.map(id => element('option', { value: id })));
+        setStatus(`Моделей найдено: ${models.length}: выберите в поле «Модель»`);
+      } catch (error) { setStatus(error?.message || 'Не удалось получить список моделей', true); }
+      finally { fetchModels.disabled = false; }
+    });
+    const noThinking = element('input', { type: 'checkbox', checked: own.noThinking !== false });
+    const customBlock = element('div', {}, [
+      field('URL API', url, 'Базовый адрес OpenAI-совместимой точки.'),
+      field('Ключ API', element('div', { className: 'row', style: { flexWrap: 'nowrap' } }, [key, reveal]), 'Хранится в настройках расширений SillyTavern на этом сервере.'),
+      field('Модель', element('div', { className: 'row', style: { flexWrap: 'nowrap' } }, [model, fetchModels]), 'Заполните URL и ключ, затем получите список моделей.'),
+      modelList,
+      element('label', { className: 'roster-item', style: { margin: '10px 0 0' } }, [noThinking, 'Без размышлений (только OpenRouter): быстрее и дешевле, для расстановки хватает']),
+    ]);
+    const maxTokens = element('input', { type: 'number', min: 256, max: 32000, value: own.maxTokens ?? 2000, 'aria-label': 'Максимум токенов ответа «Кто где»' });
+    const common = field('Максимум токенов ответа', maxTokens, 'Ответ короткий: 1000–2000 хватает. Модели с размышлениями тратят токены и на них.');
+    const collect = () => ({ whereModel: { mode: mode.value, profileId: profileSelect.value, url: url.value, key: key.value, model: model.value, maxTokens: Number(maxTokens.value), noThinking: noThinking.checked } });
+    const sync = () => {
+      profileBlock.hidden = mode.value !== 'profile';
+      customBlock.hidden = mode.value !== 'custom';
+      common.hidden = mode.value !== 'profile' && mode.value !== 'custom';
+    };
+    mode.addEventListener('change', sync);
+    sync();
+    const test = button('Проверить модель', 'btn', async () => {
+      test.disabled = true;
+      setStatus('Проверяю модель «Кто где»…');
+      try { setStatus(await facade.invoke('onTestWhereModel', collect())); }
+      catch (error) { setStatus(error?.message || 'Модель не ответила', true); }
+      finally { test.disabled = false; }
+    });
+    const save = button('Сохранить', 'btn primary', () => {
+      act('onSettingsChange', { settings: collect() }, 'settings-change');
+      setStatus('Настройки «Кто где» сохранены');
+    });
+    card.append(field('Модель', mode), profileBlock, customBlock, common, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]));
     return card;
   }
 

@@ -19,6 +19,27 @@ export function cleanCity(raw) {
   return { parentId, at, ...(raw.entryId ? { entryId: String(raw.entryId).slice(0, 80) } : {}) };
 }
 
+/** The names written over a built town: [{ t, k: 'street' | 'district', p: [[x, y]] }] in pixels of the picture. */
+export function cleanLabels(raw) {
+  return (Array.isArray(raw) ? raw : []).slice(0, 200).map(item => ({
+    t: String(item?.t ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), k: item?.k === 'district' ? 'district' : 'street',
+    p: (Array.isArray(item?.p) ? item.p : []).slice(0, 200).map(point => [Math.round(Number(point?.[0])), Math.round(Number(point?.[1]))]).filter(point => point.every(Number.isFinite)),
+  })).filter(item => item.t && item.p.length);
+}
+
+/** How a town map was built, so that it can be drawn again: a real place (query, size) or an invented one (seed, style, water, names). */
+export function cleanBuild(raw) {
+  if (!raw || (raw.source !== 'real' && raw.source !== 'gen')) return null;
+  const text = (value, max) => String(value ?? '').slice(0, max);
+  const list = value => (Array.isArray(value) ? value : []).map(item => text(item, 60)).filter(Boolean).slice(0, 20);
+  return {
+    source: raw.source, ...(raw.entryId ? { entryId: text(raw.entryId, 80) } : {}),
+    ...(Array.isArray(raw.placed) && raw.placed.length ? { placed: raw.placed.map(item => text(item, 80)).filter(Boolean).slice(-500) } : {}),
+    ...(raw.source === 'real' ? { query: text(raw.query, 200), size: raw.size === 'city' ? 'city' : 'district' }
+      : { seed: Math.max(1, Math.round(Number(raw.seed)) || 1), style: text(raw.style, 20), water: text(raw.water, 20), roads: list(raw.roads), districts: list(raw.districts) }),
+  };
+}
+
 /** The town maps joined to a map of the world. */
 export const citiesOf = (data, mapId) => (data.maps ?? []).filter(map => map.city?.parentId === mapId);
 /** The town map of a card on that map of the world, or null. */

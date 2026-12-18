@@ -69,7 +69,7 @@ export function chronicleConfig(raw = {}) {
 }
 
 export function emptyChronicle() {
-  return { version: 1, seq: 0, mode: 'auto', summaries: [] };
+  return { version: 1, seq: 0, mode: 'manual', summaries: [] };
 }
 
 function clone(value) {

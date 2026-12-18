@@ -17,7 +17,6 @@ import { createDialogs } from './pages/dialogs.js';
 import { createCharactersPage } from './pages/characters.js';
 import { createOverviewPage } from './pages/overview.js';
 import { createRecordsPage } from './pages/records.js';
-import { createHeadcanonsPage } from './pages/headcanons.js';
 import { createTrianglesPage } from './pages/triangles.js';
 import { SETTINGS_STYLE, createSystemPages } from './pages/system.js';
 import { KNOWLEDGE_STYLE, createKnowledgePages } from './pages/knowledge.js';
@@ -32,7 +31,6 @@ import { MEDIA_STYLE, createMediaPages } from './pages/media.js';
 import { ALBUM_STYLE, createAlbumPages } from './pages/album.js';
 import { SETUP_STYLE, createSetupPage } from './pages/setup.js';
 import { PERSONA_CARD_STYLE, createPersonaCardPage } from './pages/persona-card.js';
-import { BONDS_STYLE, createBondsPage } from './pages/bonds.js';
 import { WEATHER_STYLE, createWeatherPages } from './pages/weather.js';
 import { DICE_STYLE, createDicePages } from './pages/dice.js';
 import { QUESTS_STYLE, createQuestsPages } from './pages/quests.js';
@@ -53,7 +51,7 @@ const PAGE_TITLES = Object.freeze({
   scene: 'Сейчас', characters: 'Персонажи', persona: 'Персона', leaks: 'Проверка ответов', events: 'Лента событий', secrets: 'Секреты',
   chronicle: 'Хроника', encyclopedia: 'Энциклопедия миров', emap: 'Карта', egraph: 'Связи', places: 'Локации', items: 'Вещи', cards: 'Библиотека персонажей', wardrobe: 'Гардероб', calendar: 'Календарь',
   weather: 'Погода', dice: 'Кубик близости', names: 'Имена', songs: 'Песни', player: 'Плеер', album: 'Альбом', quests: 'Квесты', setup: 'Настройка чата',
-  overview: 'Все отношения', headcanons: 'Записи между героями',
+  overview: 'Все отношения', headcanons: 'Между ними',
   help: 'Справочник', journal: 'История изменений', settings: 'Настройки',
 });
 
@@ -88,7 +86,7 @@ export function createRelationshipStudio(options = {}) {
   /** The window carried out to a window of the browser of its own (shared/popout.js), or null. */
   let popped = null;
 
-  const style = element('style', { text: STYLE + KNOWLEDGE_STYLE + SETTINGS_STYLE + WORLD_STYLE + WARDROBE_STYLE + LIBRARY_STYLE + CALENDAR_STYLE + CALENDAR_BUILDER_STYLE + NAMES_STYLE + SONGS_STYLE + TAGS_STYLE + TAG_MANAGER_STYLE + MEDIA_STYLE + ALBUM_STYLE + SETUP_STYLE + PERSONA_CARD_STYLE + BONDS_STYLE + WEATHER_STYLE + DICE_STYLE + QUESTS_STYLE + ENCYCLOPEDIA_STYLE + HELP_STYLE + `
+  const style = element('style', { text: STYLE + KNOWLEDGE_STYLE + SETTINGS_STYLE + WORLD_STYLE + WARDROBE_STYLE + LIBRARY_STYLE + CALENDAR_STYLE + CALENDAR_BUILDER_STYLE + NAMES_STYLE + SONGS_STYLE + TAGS_STYLE + TAG_MANAGER_STYLE + MEDIA_STYLE + ALBUM_STYLE + SETUP_STYLE + PERSONA_CARD_STYLE + WEATHER_STYLE + DICE_STYLE + QUESTS_STYLE + ENCYCLOPEDIA_STYLE + HELP_STYLE + `
     .relationship-card{min-width:0;overflow:hidden}.relationship-card .grid{display:flex;flex-direction:column;gap:14px}.relationship-card .card{min-width:0;width:100%;position:static;grid-area:auto}.relationship-card .metric{grid-template-columns:minmax(80px,110px) minmax(0,1fr) 42px}.relationship-card input[type=range]{min-width:0;width:100%}.item p{overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.chips .active{border-color:var(--rs-accent)}.triangle-edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.header{flex-wrap:wrap}
     input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;accent-color:var(--rs-accent)}
     input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:4px;background:var(--rs-track);border:1px solid var(--rs-line)}
@@ -184,16 +182,6 @@ export function createRelationshipStudio(options = {}) {
     .line-settings-row select{margin-left:auto;width:auto;min-width:150px}
     .line-settings .scale-editor{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--rs-line)}
     .pair-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-top:16px;padding-top:12px;border-top:1px solid var(--rs-line)}
-    .headcanon-pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px}
-    .headcanon-pair{display:grid;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--rs-line);border-radius:10px;background:var(--rs-inset);color:var(--rs-text);cursor:pointer;font:inherit}
-    .headcanon-pair:hover,.headcanon-pair:focus-visible{border-color:var(--rs-accent);outline:none}
-    .headcanon-pair .muted{font-size:12px}
-    .headcanon-auto{font-size:11px;color:var(--rs-muted)}
-    .headcanon-auto.on{color:var(--rs-accent)}
-    .headcanon-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-    .headcanon-head h3{margin:0}
-    .headcanon-view{margin:0 0 10px;padding:0 0 10px;border-bottom:1px dashed var(--rs-line);line-height:1.45;overflow-wrap:anywhere}
-    .headcanon-view.off{opacity:.45}
     .pair-title{display:flex;align-items:flex-start;gap:8px;min-width:0;cursor:pointer}
     .pair-title input{width:15px;height:15px;margin:2px 0 0;flex:0 0 auto}
     .relationship-card.selected{border-color:var(--rs-danger)}
@@ -662,6 +650,13 @@ export function createRelationshipStudio(options = {}) {
   }
 
   /** The pages the analysis of the chat is about; on the others (wardrobe, places, calendar, media…) the two buttons are not shown. */
+  /** «Между ними»: the same cards as in the drawer, drawn by integration/overlay-between.js. */
+  function renderBetween() {
+    const box = element('div', {});
+    facade.invoke('onRenderBetween', { container: box });
+    return box;
+  }
+
   const ANALYSIS_TABS = new Set(['scene', 'characters', 'chronicle', 'events', 'secrets', 'overview', 'headcanons', 'triangles']);
 
   function renderHeader() {
@@ -878,7 +873,7 @@ export function createRelationshipStudio(options = {}) {
         : tab === 'tensions' ? renderCollection(pair, 'tensions')
           : tab === 'journal' ? renderJournal()
               : tab === 'triangles' ? renderTriangles()
-                : tab === 'headcanons' || tab === 'memories' ? renderBondsTab({ tension: () => (pair ? renderCollection(pair, 'tensions') : null), headcanon: renderHeadcanons })
+                : tab === 'headcanons' || tab === 'memories' ? renderBetween()
             : renderSettings();
     content.append(view);
     return content;
@@ -1003,16 +998,16 @@ export function createRelationshipStudio(options = {}) {
     get triangleSetupId() { return triangleSetupId; },
     set triangleSetupId(value) { triangleSetupId = value; },
   };
-  for (const create of [createDialogs, createCharactersPage, createOverviewPage, createRecordsPage, createHeadcanonsPage, createTrianglesPage, createSystemPages, createKnowledgePages, createWorldPages, createWardrobePages, createLibraryPages, createCalendarPages, createNamesPages, createSongsPages, createMediaPages, createAlbumPages, createSetupPage, createPersonaCardPage, createBondsPage, createWeatherPages, createDicePages, createQuestsPages, createEncyclopediaPages, createEncyclopediaToolPages, createHelpPage]) Object.assign(ctx, create(ctx));
+  for (const create of [createDialogs, createCharactersPage, createOverviewPage, createRecordsPage, createTrianglesPage, createSystemPages, createKnowledgePages, createWorldPages, createWardrobePages, createLibraryPages, createCalendarPages, createNamesPages, createSongsPages, createMediaPages, createAlbumPages, createSetupPage, createPersonaCardPage, createWeatherPages, createDicePages, createQuestsPages, createEncyclopediaPages, createEncyclopediaToolPages, createHelpPage]) Object.assign(ctx, create(ctx));
   cleanups.push(() => ctx.destroyWardrobe?.(), () => ctx.destroyLibrary?.());
   const pillTimer = setInterval(refreshPill, 700);
   pillTimer?.unref?.(); // a test process may end while the page is still «open»
   cleanups.push(() => clearInterval(pillTimer));
   const {
     renderFactorsDialog, renderTriangleDialog, renderAllRelationships, renderCollection, renderJournal,
-    renderTriangles, renderHeadcanons, renderSettings,
+    renderTriangles, renderSettings,
     renderCharacters, renderEvents, renderSecrets,
-    renderNow, renderPlaces, renderCards, renderPersonas, renderEmbeddedCard, renderChronicle, renderChecks, renderWardrobe, renderCalendar, renderNames, renderSongs, renderPlayer, renderAlbum, renderSetup, renderPersonaCard, renderBondsTab, renderWeather, renderDice, renderQuests, renderEncyclopedia, renderEncyclopediaMap, renderEncyclopediaGraph, renderHelp,
+    renderNow, renderPlaces, renderCards, renderPersonas, renderEmbeddedCard, renderChronicle, renderChecks, renderWardrobe, renderCalendar, renderNames, renderSongs, renderPlayer, renderAlbum, renderSetup, renderPersonaCard, renderWeather, renderDice, renderQuests, renderEncyclopedia, renderEncyclopediaMap, renderEncyclopediaGraph, renderHelp,
   } = ctx;
 
   document.addEventListener('keydown', onKeyDown);

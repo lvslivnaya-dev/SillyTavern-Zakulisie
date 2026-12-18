@@ -9,8 +9,6 @@ import { button, clamp, element, infoDot, infoRow, metricDefinitions, nextContro
 export function createOverviewPage(ctx) {
   const { facade } = ctx;
   const act = (...args) => ctx.act(...args);
-  const openFactors = (...args) => ctx.openFactors(...args);
-  const openHeadcanonViewer = (...args) => ctx.openHeadcanonViewer(...args);
   const render = (...args) => ctx.render(...args);
   const renderCharacterManager = (...args) => ctx.renderCharacterManager(...args);
   const setStatus = (...args) => ctx.setStatus(...args);
@@ -89,13 +87,6 @@ export function createOverviewPage(ctx) {
       const hiddenFromDrawer = (ctx.snapshot.ui?.hiddenRelationshipIds ?? []).includes(pairId(pair));
       const editingScales = scaleEditorPairId === pairId(pair);
       const hiddenCount = (pair.hiddenScales ?? []).length;
-      const strangerKey = [pairSource(pair), pairTarget(pair)].sort().join('|');
-      // Who has met whom now lives in the character dossiers (Персонажи → Знакомства).
-      // Headcanons belong to the unordered pair, the same key as strangers.
-      const headcanonCount = (ctx.snapshot.ui?.headcanons?.[strangerKey]?.items ?? []).length;
-      const autoHeadInput = element('input', { type: 'checkbox', checked: Boolean(facade.invoke('onAutoHeadcanons', { key: strangerKey })) });
-      autoHeadInput.addEventListener('change', () => act('onSetHeadcanonAuto', { key: strangerKey, auto: autoHeadInput.checked }, 'headcanon-auto'));
-      const autoHead = element('label', { className: 'strangers-toggle', title: 'Автозаполнение хедканонов этой пары по ходу игры' }, [autoHeadInput, 'Авто-хедканоны']);
       const isSelected = selectedPairs.has(pairId(pair));
       const selectInput = element('input', { type: 'checkbox', checked: isSelected, className: 'pair-select', 'aria-label': `Выбрать линию ${pairLabel(ctx.snapshot, pair)}` });
       selectInput.addEventListener('change', () => {
@@ -108,7 +99,7 @@ export function createOverviewPage(ctx) {
       eye.setAttribute('aria-pressed', String(!hiddenFromDrawer));
       const gearOpen = scaleEditorPairId === pairId(pair);
       const hiddenCount0 = (pair.hiddenScales ?? []).length;
-      const gear = element('button', { type: 'button', className: `icon gear-toggle${gearOpen ? ' on' : ''}`, 'aria-expanded': String(gearOpen), 'aria-label': 'Настройки линии: факторы роста, темп, какие шкалы показывать', title: `Настройки линии: факторы роста, темп, шкалы${hiddenCount0 ? ` (скрыто ${hiddenCount0})` : ''}` }, [icon('gear')]);
+      const gear = element('button', { type: 'button', className: `icon gear-toggle${gearOpen ? ' on' : ''}`, 'aria-expanded': String(gearOpen), 'aria-label': 'Настройки линии: темп, какие шкалы показывать', title: `Настройки линии: темп, шкалы${hiddenCount0 ? ` (скрыто ${hiddenCount0})` : ''}` }, [icon('gear')]);
       gear.addEventListener('click', () => { scaleEditorPairId = gearOpen ? null : pairId(pair); render(); });
       const removeLine = button('×', 'icon remove-line', () => act('onRemovePair', {
         sourceId: pairSource(pair), targetId: pairTarget(pair),
@@ -120,10 +111,6 @@ export function createOverviewPage(ctx) {
         ]),
         ...(editingScales ? [renderLineSettings(pair)] : []),
         renderOverview(pair),
-        element('div', { className: 'pair-foot' }, [
-          button(`Хедканоны (${headcanonCount})`, 'btn small', () => openHeadcanonViewer(strangerKey), 'Посмотреть хедканоны этой пары'),
-          autoHead,
-        ]),
       ]);
       grid.append(card);
     }
@@ -132,19 +119,18 @@ export function createOverviewPage(ctx) {
 
   const TEMPO_CHOICES = [['', 'Как во всём чате'], ['very-slow', 'Очень медленно'], ['slow', 'Медленно'], ['normal', 'Обычно'], ['fast', 'Быстро']];
 
-  /** The gear of a line: its tempo (each pair has its own), the growth factors and which scales to show. */
+  /** The gear of a line: its tempo (each pair has its own) and which scales to show. */
   function renderLineSettings(pair) {
     const id = pairId(pair);
     const current = ctx.snapshot.ui?.pairTempo?.[id] ?? '';
     const tempo = element('select', { 'aria-label': 'Темп этой линии' }, TEMPO_CHOICES.map(([value, text]) => element('option', { value, text, selected: value === current })));
     tempo.addEventListener('change', () => act('onSetPairTempo', { relationshipId: id, tempo: tempo.value }, 'pair-tempo'));
     const note = element('p', { className: 'ku-hint', text: '' });
-    note.textContent = 'Насколько сильно каждый ответ двигает шкалы именно этой линии. Очень медленно: ×0,4 и не больше ±3 за ответ; медленно: ×0,65 и не больше ±6; быстро: ×1,5. У каждой линии свой темп. Темп отдельной шкалы ставится в «Факторах роста», рядом с ростом и падением.';
+    note.textContent = 'Насколько сильно каждый ответ двигает шкалы именно этой линии. Очень медленно: ×0,4 и не больше ±3 за ответ; медленно: ×0,65 и не больше ±6; быстро: ×1,5. У каждой линии свой темп.';
     const dot = infoDot(note, 'Пояснение про темп');
     return element('div', { className: 'line-settings' }, [
       element('div', { className: 'line-settings-row' }, [icon('speed'), element('span', { className: 'line-settings-label', text: 'Темп линии' }), dot, tempo]),
       note,
-      element('div', { className: 'line-settings-row' }, [button('Факторы роста…', 'btn small', () => openFactors(id), 'Что двигает чувства этой линии, конечная точка, генерация'), element('span', { className: 'muted', style: { fontSize: '12px' }, text: `факторов: ${(pair.factors ?? []).length}` })]),
       renderScaleEditor(pair),
     ]);
   }

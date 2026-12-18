@@ -1,3 +1,4 @@
+import { BUDGET_DEFAULT, budgetFromOld } from '../core/budget.js';
 export const MODULE_ID = 'kulisy';
 const LEGACY_MODULE_ID = 'relationshipEngine';
 export const METADATA_KEY = 'kulisy.v1';
@@ -10,6 +11,8 @@ export const KNOWLEDGE_PROMPT_KEY = 'kulisy-knowledge';
 export const CHRONICLE_PROMPT_KEY = 'kulisy-chronicle';
 /** The scene block (time, place, clothes, things), next to the knowledge block. */
 export const SCENE_PROMPT_KEY = 'kulisy-scene';
+/** The last block of the request, after the player's post: «who stands where, what is in the hands» (turn-extras.js buildContinuityBlock). */
+export const CONTINUITY_PROMPT_KEY = 'kulisy-continuity';
 /** Shown on the strip: which code the page really runs (a stale browser cache is the first thing to rule out). */
 export const KULISY_BUILD = '0.2.0';
 /** Extension prompt key of the story calendar (today's events, what is coming). */
@@ -67,6 +70,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sendBirthdays: true,
   autoHeadcanons: true,
   headcanonLimit: 8,
+  // One volume for everything that is added to a request, in tokens (core/budget.js). The separate limits in
+  // characters below are kept only so that an older version still finds them.
+  promptBudget: BUDGET_DEFAULT,
   maxPromptCharacters: 4000,
   analysisMaxCharacters: 40000,
   // The chronicler (knowledge-analysis.js): who is present, what happens, who learns what.
@@ -75,6 +81,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   trackWorld: true,
   // Send the narrator the scene block (world-prompt.js) and how big it may be.
   sendScene: true,
+  sendContinuity: false,
   // Send the narrator the story calendar: the date, today's events and what is coming.
   sendCalendar: true,
   // A new chat gets a date and a time of the story drawn at random (they can be changed by hand).
@@ -87,6 +94,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   askWorld: { on: false, secrets: false, perched: false, home: null, sense: 'shared', senseModel: 'Xenova/multilingual-e5-small' },
   // A model of its own for the questions to the encyclopedia: off = as the auxiliary API says, main = the chat's own, profile, custom.
   askModel: { mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 6000, noThinking: false },
+  // «Кто где» as a request of its own (a cheap model): off = the main analysis tells it, main = the chat's model, profile, custom.
+  whereModel: { mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 2000, noThinking: true },
   sendQuests: true,
   // Library character cards (card-prompt.js): send their sections.
   sendCards: true,
@@ -125,8 +134,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   knowledgePromptCharacters: 2000,
   // The encyclopedia of worlds (core/worlds-prompt.js): send it at all, the token budget of the block, how many last posts count as «mentioned» and as «named».
   encyclopedia: { send: true, tokens: 2500, recent: 8, named: 3 },
-  // Places kept across chats, in folders (location-library.js). Not chat data.
-  locationLibrary: { version: 1, folders: [], locations: [], items: [] },
+  // The people of the worlds (location-library.js) are not kept here: they live in the encyclopedia's file (worlds-store.js).
+  // A key that is still here is the old copy of an earlier version; index.js moves it into the file once.
   // When the old «Локации» were copied into the encyclopedia (worlds-migrate.js); '' = not yet. The old library itself stays as it was.
   worldsMigrated: '',
   // Ordinary things nobody mentioned in this many messages go into the shade (item-tidy.js); 0 = never.
@@ -233,6 +242,8 @@ export function getSettings(context) {
     settingsRoot[MODULE_ID] = start;
   }
   const settings = settingsRoot[MODULE_ID];
+  // the separate limits became one volume: theirs together, so that nothing that fitted is cut now
+  if (settings.promptBudget === undefined) settings.promptBudget = budgetFromOld(settings);
   mergeMissing(settings, DEFAULT_SETTINGS);
   // 2400 was the old built-in limit and was never editable, so it is never a user's choice.
   if (settings.maxPromptCharacters === 2400) settings.maxPromptCharacters = DEFAULT_SETTINGS.maxPromptCharacters;

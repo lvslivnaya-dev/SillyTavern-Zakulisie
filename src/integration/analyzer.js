@@ -53,7 +53,7 @@ export async function analyzeMessage(context, state, message, settings, loreCont
       .flatMap(relation => (relation.tensions ?? []).filter(item => !item.disabled)
         .map(item => `${item.id}: ${state.entities?.[relation.from]?.name ?? relation.from} > ${state.entities?.[relation.to]?.name ?? relation.to} — ${item.text}`)),
   ].slice(0, 20);
-  const prompt = buildAnalysisPrompt(roster, message.mes.slice(-settings.analysisMaxCharacters), message.playerPosts > 0)
+  const prompt = buildAnalysisPrompt(roster, message.mes, message.playerPosts > 0)
     + (personaName ? `\nThe user persona is "${personaName}" (ID: ${personaId}). The persona's own outgoing feelings are user-controlled: NEVER return operations with subjectId equal to ${personaId}. Track incoming feelings toward the persona whenever the scene shows them.` : '')
     + `\nExisting records (do not repeat them):\n${JSON.stringify(existingRecords).slice(0, 12000)}\nShared records:\n${JSON.stringify(sharedRecords).slice(0, 6000)}\n`
     + (triangleGoals(state) ? `Long-term end points of character triangles and single lines (context only: they explain the intended direction; never change a scale because of a goal itself, only because of evidence in this scene):\n${triangleGoals(state)}\n` : '')
@@ -149,7 +149,7 @@ export async function analyzeKnowledge(context, state, message, settings, candid
   const label = parts.knowledge ? 'летописец: кто что знает…' : 'летописец: время, место, одежда…';
   try {
     return await requestStructured(context, {
-      prompt: buildKnowledgeRequest(state, message.mes.slice(-settings.analysisMaxCharacters), candidates, { ...parts, playerPosts: message.playerPosts > 0 }),
+      prompt: buildKnowledgeRequest(state, message.mes, candidates, { ...parts, playerPosts: message.playerPosts > 0 }),
       trimNames: false,
       busyLabel: label,
     }, raw => parseKnowledgeResponse(parseModelObject(raw), parts));
@@ -198,12 +198,15 @@ export function parseAnalysis(raw) {
   data.participants = Array.isArray(data.participants) ? data.participants.map(String).slice(0, 20) : [];
   data.newCharacters = parseNewCharacters(data.newCharacters);
   data.headcanons = (Array.isArray(data.headcanons) ? data.headcanons : [])
-    .filter(item => Array.isArray(item?.participantIds) && item.participantIds.length >= 2 && typeof item.text === 'string' && item.text.trim())
+    .filter(item => Array.isArray(item?.participantIds) && item.participantIds.length >= 1 && typeof item.text === 'string' && item.text.trim())
     .slice(0, 3)
     .map(item => ({
       participantIds: item.participantIds.map(String), text: item.text.trim().slice(0, 400),
       ...(Array.isArray(item.knownBy) ? { knownBy: [...new Set(item.knownBy.filter(id => typeof id === 'string'))] } : {}),
     }));
+  data.factKnown = (Array.isArray(data.factKnown) ? data.factKnown : [])
+    .filter(item => typeof item?.id === 'string' && typeof item?.who === 'string')
+    .slice(0, 3);
   data.headcanonUpdates = (Array.isArray(data.headcanonUpdates) ? data.headcanonUpdates : [])
     .filter(item => typeof item?.id === 'string' && item.id && typeof (item.text ?? '') === 'string')
     .slice(0, 2)
@@ -372,7 +375,7 @@ function formatTranscript(messages, maxCharacters) {
 
 export const MIN_CONFIDENCE = 0.35;
 
-const HEADCANON_INSTRUCTIONS = ` Also return "headcanons": [{"participantIds":["a","b"],"knownBy":["a","b"],"text":"one short Russian fact"}] — at most 2 NEW stable facts about how one of the listed pairs or groups relates (participantIds = exactly its members), clearly established in this scene and still true later on. Quality over quantity: a fact must be specific (who, what, how), never a mood of this one scene; one that repeats, rephrases or is covered by an already known fact of that pair is NOT new, leave it out. Kinds: a habit, a way of showing care or hostility, an unspoken rule; what one has learned about another (a taste, a fear, an allergy, a sore subject, how they take their coffee); how one addresses the other (a nickname, a pet name, a rude name); a shared joke or a phrase of their own. One fact per item. Not an event (events are memories), not a feeling level (that is a scale), never a guess. knownBy lists who knows the fact: the members of the group, plus only those who were present when it came up or were told; whoever was not there is not listed. Only the listed pairs and groups; an empty array is the normal answer. When the scene clearly shows that an already known fact (its ID is in square brackets) has CHANGED or is no longer true (a nickname dropped, a habit given up, a taste changed), also return "headcanonUpdates": [{"id":"its ID","text":"the fact as it is now, in Russian, or an empty string when it is simply no longer true","why":"what in the scene shows it, a few Russian words"}] — at most 2; never for a fact that still holds.`;
+const HEADCANON_INSTRUCTIONS = ` Also return "headcanons": [{"participantIds":["a","b"],"knownBy":["a","b"],"text":"one short Russian fact"}] — at most 2 NEW stable facts about how one of the listed pairs or groups relates (participantIds = exactly its members), clearly established in this scene and still true later on. Quality over quantity: a fact must be specific (who, what, how), never a mood of this one scene; one that repeats, rephrases or is covered by an already known fact of that pair is NOT new, leave it out. Kinds: a habit, a way of showing care or hostility, an unspoken rule; what one has learned about another (a taste, a fear, an allergy, a sore subject, how they take their coffee); how one addresses the other (a nickname, a pet name, a rude name); a shared joke or a phrase of their own. One fact per item. Not an event (events are memories), not a feeling level (that is a scale), never a guess. knownBy lists who knows the fact: the members of the group, plus only those who were present when it came up or were told; whoever was not there is not listed. A single ID in participantIds (when it is listed) means a fact that came out about that one person: a like, a fear, a skill, a piece of the past. A fact line ends with «knows: …»; when the scene shows someone outside that list clearly knowing that fact (learned it, or speaks as if they knew), return "factKnown": [{"id":"its ID","who":"their ID"}]. Only the listed pairs, groups and people; an empty array is the normal answer. When the scene clearly shows that an already known fact (its ID is in square brackets) has CHANGED or is no longer true (a nickname dropped, a habit given up, a taste changed), also return "headcanonUpdates": [{"id":"its ID","text":"the fact as it is now, in Russian, or an empty string when it is simply no longer true","why":"what in the scene shows it, a few Russian words"}] — at most 2; never for a fact that still holds.`;
 
 function headcanonBlock(state, pairs) {
   if (!pairs?.length) return '';
@@ -380,7 +383,7 @@ function headcanonBlock(state, pairs) {
   const lines = pairs.map(key => {
     const ids = key.split('|');
     // every known fact (switched-off ones too): a «new» one that only rephrases an old one is what makes the list grow with twins
-    const existing = (state.ui?.headcanons?.[key]?.items ?? []).slice(-40).map(item => `[${item.id}] ${item.text}`);
+    const existing = (state.ui?.headcanons?.[key]?.items ?? []).slice(-40).map(item => `[${item.id}] ${item.text}${item.shelf === 'open' ? ` (knows: ${(item.knowers ?? []).join(', ') || 'nobody'})` : ''}`);
     return `${ids.join(' & ')} (${ids.map(name).join(' & ')})${existing.length ? `; already known: ${existing.join(' | ')}` : ''}`;
   });
   return `\nPairs and groups with automatic headcanons (participant IDs; do not repeat known facts):\n${lines.join('\n').slice(0, 8000)}\n`;

@@ -10,20 +10,16 @@ const { mountChatOverlay } = await import('../src/integration/chat-overlay.js');
 
 const view = (director = {}, extra = {}) => ({ chips: true, cast: [{ id: 'm', name: 'Майки', present: true }], leaks: [], director, ...extra });
 
-test('the arrow at the foot rolls a drawer up and brings it back, each on its own', () => {
-  const rolls = [];
-  const overlay = mountChatOverlay({ onRoll: (side, rolled) => rolls.push([side, rolled]) });
+test('there is no rolled-up drawer any more: the dock is always there and an old rolled state is ignored', () => {
+  const overlay = mountChatOverlay({ onRoll: () => {} });
   try {
-    overlay.render(view({ open: true }));
-    const left = document.getElementById('ku-scene-chips');
-    left.querySelector('.ku-roll').click();
-    assert.deepEqual(rolls, [['left', true]]);
     overlay.render(view({ open: true, hidden: true }));
-    assert.ok(left.classList.contains('ku-rolled') && !left.classList.contains('open'));
+    const left = document.getElementById('ku-scene-chips');
+    assert.equal(left.classList.contains('ku-rolled'), false);
+    assert.ok(left.classList.contains('open'));
+    assert.ok(document.getElementById('ku-dock'), 'the dock with the scene card is there');
     assert.equal(document.documentElement.style.getPropertyValue('--ku-rail-left'), '0px');
-    assert.equal(document.documentElement.style.getPropertyValue('--ku-rail-right'), '78px');
-    left.querySelector('.ku-roll').click();
-    assert.deepEqual(rolls.at(-1), ['left', false]);
+    assert.equal(document.documentElement.style.getPropertyValue('--ku-rail-right'), '0px');
   } finally { overlay.unmount(); }
 });
 
@@ -36,8 +32,8 @@ test('«Секреты» opens in the drawer: who knows is changed by a tap, a w
       reveals: [{ messageIndex: 3, entityId: 'm', eventId: 'e1', name: 'Майки', eventText: 'про сестру' }],
       secretList: [{ kind: 'chat', eventId: 'e1', title: 'Сестра жива', text: 'подробности', status: 'в сцене никто не знает', people: [{ id: 'm', name: 'Майки', on: false }] }],
     }));
-    const bar = document.getElementById('ku-scene-tech');
-    bar.querySelector('.ku-tile[data-pane="secrets"]').click();
+    const bar = document.getElementById('ku-scene-chips');
+    document.querySelector('.ku-tile[data-pane="secrets"]').click();
     const card = bar.querySelector('.ku-dir-secrets');
     assert.match(card.textContent, /Сестра жива/);
     card.querySelector('.ku-dir-knowers button').click();

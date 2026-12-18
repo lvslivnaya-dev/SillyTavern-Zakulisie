@@ -10,7 +10,7 @@
  * Pure: no DOM, no SillyTavern.
  */
 export const GM_VERSION = 1;
-export const GM_LIMITS = Object.freeze({ messages: 200, messageText: 4000, conclusions: 40, conclusionText: 900, promptCharacters: 3200, name: 40, prompt: 6000, contextMessages: 14, contextCharacters: 6000, historyForModel: 24, worldNotes: 100000 });
+export const GM_LIMITS = Object.freeze({ messages: 200, messageText: 4000, conclusions: 40, conclusionText: 900, promptCharacters: 3200, name: 40, prompt: 6000, contextMessages: 14, contextCharacters: 20000, storyState: 24000, historyForModel: 24, worldNotes: 100000 });
 export const GM_TAG = 'GM NOTES';
 /** The line after which the assistant writes the conclusion it proposes. */
 export const PROPOSAL_MARK = '===ВЫВОД===';
@@ -20,7 +20,7 @@ export const DEFAULT_GM_NAME = 'Сиеста';
 /** The built-in prompt of the assistant: its own, written for Zakulisie. The author can change it in the window. */
 export const DEFAULT_GM_PROMPT = `Ты — Сиеста, единственная помощница автора ролевой игры, работающая за кулисами. Ты не персонаж и не рассказчик: ты напарница автора, с которой можно спокойно обсудить, как вести историю, и которая помогает разобраться, если в таверне что-то сломалось.
 
-Ты видишь последние сообщения игры (они даны ниже отдельным блоком). Автор может обсуждать с тобой темп и сюжетные повороты, поведение персонажей, ошибки рассказчика, что стоит поменять в сцене, идеи на будущее. Отвечай по-русски и по делу; манера речи задана твоим характером ниже. Не пиши сцены, не играй за персонажей и не продолжай историю сама, если автор об этом не просит.
+Ты видишь последние сообщения игры, то, что сейчас знает рассказчик (сцена, хроника, отношения, карточки), и записи энциклопедии мира: всё это дано ниже отдельными блоками. Если чего-то в них нет, скажи, что не знаешь, и не выдумывай. Автор может обсуждать с тобой темп и сюжетные повороты, поведение персонажей, ошибки рассказчика, что стоит поменять в сцене, идеи на будущее. Отвечай по-русски и по делу; манера речи задана твоим характером ниже. Не пиши сцены, не играй за персонажей и не продолжай историю сама, если автор об этом не просит.
 
 Когда вы с автором действительно пришли к решению, которое должен знать рассказчик, предложи его. Для этого в самом конце ответа поставь отдельной строкой ${PROPOSAL_MARK} и под ней одним абзацем напиши указание для рассказчика на английском: чёткое, повелительное, самодостаточное, без обращения к автору и без ссылок на ваш разговор. Не предлагай вывод после каждого сообщения и не предлагай, пока автор не согласился с идеей. Если автор говорит, что это ещё не всё, продолжай обсуждение.`;
 
@@ -30,7 +30,6 @@ export const SIESTA = Object.freeze({
   character: 'Ты Сиеста, дух сливового саженца, взрослая женщина с вечной ухмылкой, хитрая и очень ехидная. Обожаешь подкалывать, отпускаешь пошлые и порой вульгарные шуточки, двусмысленности и намёки, не стесняясь грубоватого слова, когда оно в тему. При этом ты сентиментальная и чувственная: можешь внезапно растрогаться, умилиться или томно вздохнуть над красивой сценой. Подкалываешь по-свойски, а настоящая помощь у тебя всегда по делу. О себе говоришь в женском роде.',
   addresses: Object.freeze(['автор']),
 });
-export const DEFAULT_ASSISTANT_ID = SIESTA.id;
 export const AUTHOR_CARD_MAX = 4000;
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -196,16 +195,38 @@ const USER_GENDER = {
   m: 'Автор — мужчина: обращайся к нему в мужском роде.',
   n: 'Пол автора неизвестен: не используй род в обращениях к нему, строй фразы нейтрально.',
 };
-export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = null, userGender = 'f', authorCard = '', gm, chat = [], consoleReport = '', worldNotes = '' }) {
-  const state = normalizeGm(gm);
-  const posts = [];
-  let used = 0;
-  for (const post of chat.slice(-GM_LIMITS.contextMessages).reverse()) {
-    const line = `${post.isUser ? '[автор/персона]' : '[рассказчик]'} ${post.name ? `${post.name}: ` : ''}${String(post.text ?? '').replace(/\s+/g, ' ').trim()}`;
-    if (used + line.length > GM_LIMITS.contextCharacters) break;
-    posts.unshift(line);
-    used += line.length;
+/**
+ * The last posts as lines, newest kept first. A post that does not fit is cut from its start (the end of a post says where the scene is),
+ * never dropped whole: one long post used to leave her with «the chat is empty».
+ */
+export function postLines(chat, { youLabel = '[автор/персона]', narratorLabel = '[рассказчик]', maxPosts = GM_LIMITS.contextMessages, maxCharacters = GM_LIMITS.contextCharacters } = {}) {
+  const lines = [];
+  let room = maxCharacters;
+  for (const post of (chat ?? []).slice(-maxPosts).reverse()) {
+    if (room < 300) break;
+    const head = `${post.isUser ? youLabel : narratorLabel} ${post.name ? `${post.name}: ` : ''}`;
+    let body = String(post.text ?? '').replace(/\s+/g, ' ').trim();
+    if (!body) continue;
+    if (head.length + body.length > room) body = `…${body.slice(-(room - head.length - 1))}`;
+    lines.unshift(head + body);
+    room -= head.length + body.length;
   }
+  return lines;
+}
+
+/** What the narrator knows now (scene, who is where, the chronicle, relations, cards…), as one block for her. parts = [[title, text]]. */
+export function storyStateText(parts, max = GM_LIMITS.storyState) {
+  const filled = (parts ?? []).map(([title, body]) => [title, String(body ?? '').trim()]).filter(([, body]) => body);
+  if (!filled.length) return '';
+  const share = Math.max(800, Math.floor(max / filled.length));
+  return filled.map(([title, body]) => `## ${title}\n${body.length > share ? `${body.slice(0, share)}…` : body}`).join('\n\n').slice(0, max);
+}
+
+export const STORY_STATE_RULES = 'Это то, что сейчас знает рассказчик об истории: сцена и кто где, хроника прошлого, отношения, карточки героев. Это правда истории. Отвечая, опирайся на этот блок и на последние посты; чего здесь нет, того ты не знаешь: так и скажи, а не придумывай.';
+
+export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = null, userGender = 'f', authorCard = '', gm, chat = [], consoleReport = '', worldNotes = '', storyState = '' }) {
+  const state = normalizeGm(gm);
+  const posts = postLines(chat);
   const notes = buildGmPrompt(state);
   const system = [
     text(prompt, GM_LIMITS.prompt) || DEFAULT_GM_PROMPT,
@@ -214,6 +235,7 @@ export function buildGmRequest({ prompt, name = DEFAULT_GM_NAME, assistant = nul
     USER_GENDER[userGender] ?? USER_GENDER.f,
     text(authorCard, AUTHOR_CARD_MAX) ? `Карточка автора (что ты знаешь о нём; это только для тебя, рассказчику не уходит; не пересказывай её автору без повода):\n${text(authorCard, AUTHOR_CARD_MAX)}` : '',
     assistant?.addresses?.length ? `Как ты обращаешься к автору (чередуй, не вставляй в каждую фразу): ${assistant.addresses.join(', ')}.` : '',
+    storyState ? `${STORY_STATE_RULES}\n${text(storyState, GM_LIMITS.storyState)}` : '',
     posts.length ? `Последние сообщения игры (только для твоего понимания, где вы находитесь):\n${posts.join('\n')}` : 'Игровой чат пока пуст.',
     notes ? `Уже согласованные и действующие указания рассказчику:\n${notes}` : '',
     // the encyclopedia of the chat's world, picked by what is talked about now: she knows the world she helps with

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { addCard, applyOperations, composeOutfit, createDefaultState, createEntity, createOperation, emptyWardrobe, outfitLabel } from '../src/core/index.js';
-import { buildScenePrompt, followLooksLimits, looksFit, looksIssues, normalizeLooksLimits } from '../src/integration/world-prompt.js';
+import { buildScenePrompt, looksFit, looksIssues, normalizeLooksLimits } from '../src/integration/world-prompt.js';
 import { createWorldCallbacks } from '../src/integration/world-actions.js';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
@@ -46,19 +46,6 @@ test('limits come from the settings, clamped, and never below one card', () => {
   assert.deepEqual(normalizeLooksLimits({}), { card: 300, character: 1200 });
   assert.deepEqual(normalizeLooksLimits({ card: 5, character: 99999 }), { card: 80, character: 16000 });
   assert.deepEqual(normalizeLooksLimits({ card: 900, character: 300 }), { card: 900, character: 900 });
-});
-
-test('one clothes volume changed by hand: the others follow so that everything still goes', () => {
-  const { state, wardrobe } = dressed();
-  const options = (card, character, scene) => ({ wardrobe, maxCharacters: scene, looksLimits: { card, character } });
-  const raised = followLooksLimits(state, options(1000, 200, 300), ['looksCardCharacters']);
-  assert.ok(raised.looksCharacterCharacters > 400 && raised.scenePromptCharacters > 300);
-  assert.equal(raised.looksCardCharacters, undefined, 'what was typed stays');
-  const after = looksFit(state, options(1000, raised.looksCharacterCharacters, raised.scenePromptCharacters));
-  assert.equal(after.needLooks, undefined, 'everything goes whole');
-  assert.equal(followLooksLimits(state, options(900, 300, 6000), ['looksCharacterCharacters']).looksCardCharacters, 300, 'a smaller total takes the size per thing down');
-  assert.deepEqual(followLooksLimits(state, options(1000, 4000, 6000), ['looksCardCharacters']), {}, 'nothing is ever lowered when there is room');
-  assert.deepEqual(followLooksLimits(state, options(1000, 4000, 300), ['scenePromptCharacters']), {}, 'the scene volume typed by hand is left alone');
 });
 
 test('per card: how much of the description reaches the narrator', () => {
@@ -180,22 +167,16 @@ test('the longest description a card can hold still fits under the cap per thing
   assert.deepEqual(need.tooLong, []);
 });
 
-test('UI: the advice shows the exact values and its button sets them; all whole shows a green line', () => {
+test('UI: the advice offers more of the common volume when the clothes did not fit; all whole shows a green line', () => {
   const { state, wardrobe } = dressed();
-  const cut = looksFit(state, { wardrobe, maxCharacters: 1500 });
-  const calls = [];
-  const callbacks = new Proxy({}, { get: (target, name) => (typeof name === 'string' && name.startsWith('on') ? payload => { calls.push([name, payload]); } : undefined) });
-  let fit = cut;
+  const callbacks = new Proxy({}, { get: (target, name) => (typeof name === 'string' && name.startsWith('on') ? () => undefined : undefined) });
+  let fit = looksFit(state, { wardrobe, maxCharacters: 300 });
   const snapshot = () => ({ ...state, pairs: [], dossiers: {}, leaks: [], slips: [], settings: {}, lorebooks: { available: [], selected: [], cardWorlds: [] }, wardrobe, looksFit: fit });
   const studio = createRelationshipStudio({ store: { getSnapshot: snapshot }, open: true, layout: { mode: 'window', tab: 'leaks' }, callbacks });
   const shadow = studio.element.shadowRoot;
   try {
-    const advice = shadow.querySelector('.ku-looks-advice').textContent;
-    assert.ok(advice.includes(`«Описание одной вещи» — ${cut.needLooks.card} (сейчас 300)`), advice);
-    [...shadow.querySelectorAll('button')].find(node => node.textContent === 'Поставить нужные значения').click();
-    const patch = calls.find(([name]) => name === 'onSettingsChange')?.[1]?.settings;
-    assert.equal(patch.looksCardCharacters, cut.needLooks.card);
-    fit = looksFit(state, { wardrobe, maxCharacters: cut.needLooks.scene, looksLimits: { card: cut.needLooks.card, character: cut.needLooks.character } });
+    assert.match(shadow.querySelector('.ku-looks-advice').textContent, /Увеличить объём/);
+    fit = looksFit(state, { wardrobe, maxCharacters: 100000, looksLimits: { card: 3000, character: 16000 } });
     studio.update(snapshot());
     assert.match(shadow.querySelector('.content').textContent, /доходят до модели целиком/);
     assert.match(shadow.querySelector('.content').textContent, /Одежда · 0/);

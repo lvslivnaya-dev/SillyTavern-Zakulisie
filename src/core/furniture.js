@@ -8,7 +8,9 @@
  * room.openings = [{ id, kind: 'door' | 'window', side: 'top' | 'bottom' | 'left' | 'right', at, w, note? }]   at — its middle as a share of the wall
  */
 export const FURNITURE_TITLE = 'Что где стоит';
-export const ITEM_LIMITS = Object.freeze({ perRoom: 30, parts: 20, name: 60, note: 200, openings: 12, step: 0.25, points: 40, corner: [0.1, 3] });
+export const ITEM_LIMITS = Object.freeze({ perRoom: 30, parts: 20, name: 60, note: 200, look: 80, openings: 12, step: 0.25, size: 0.05, points: 40, corner: [0.1, 3] });
+/** What a piece is made of, told to the model: [key, title for the field, title in the words]. */
+export const LOOK_FIELDS = Object.freeze([['material', 'Материал', 'материал'], ['base', 'Основа, ножки', 'основа'], ['texture', 'Поверхность', 'поверхность'], ['gloss', 'Блеск', 'блеск'], ['weight', 'Вес', 'вес']]);
 export const CORNERS = Object.freeze(['Острый', 'Скруглить', 'Срезать']);
 const UNNAMED = Object.freeze(['Новая вещь', 'Вещь']);
 export const SHAPES = Object.freeze({ rect: ['▭', 'Прямоугольник'], circle: ['◯', 'Круг или овал'], tri: ['◺', 'Треугольник'] });
@@ -18,6 +20,7 @@ export const SIDES = Object.freeze(['top', 'bottom', 'left', 'right']);
 const { step } = ITEM_LIMITS;
 const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const snap = value => Math.round(value / step) * step;
+const fine = value => Math.round(Math.round(value / ITEM_LIMITS.size) * ITEM_LIMITS.size * 100) / 100;
 const between = (value, low, high) => Math.min(high, Math.max(low, value));
 const number = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const quarter = value => ((Math.round(number(value, 0)) % 4) + 4) % 4;
@@ -43,10 +46,10 @@ function cleanPoints(raw) {
 export function fitPart(part, room) {
   const points = part?.shape === 'poly' ? cleanPoints(part.points) : null;
   const shape = points ? 'poly' : Object.hasOwn(SHAPES, part?.shape) ? part.shape : 'rect';
-  const w = between(snap(number(part?.w, 1)), step, Math.max(step, room.w));
-  const h = between(snap(number(part?.h, 1)), step, Math.max(step, room.h));
+  const w = between(fine(number(part?.w, 1)), 0.1, Math.max(0.1, room.w));
+  const h = between(fine(number(part?.h, 1)), 0.1, Math.max(0.1, room.h));
   const turn = shape === 'tri' ? quarter(part?.turn) : 0;
-  return { shape, x: between(snap(number(part?.x, 0)), 0, Math.max(0, room.w - w)), y: between(snap(number(part?.y, 0)), 0, Math.max(0, room.h - h)), w, h, ...(turn ? { turn } : {}), ...(points ? { points } : {}) };
+  return { shape, x: between(fine(number(part?.x, 0)), 0, Math.max(0, room.w - w)), y: between(fine(number(part?.y, 0)), 0, Math.max(0, room.h - h)), w, h, ...(turn ? { turn } : {}), ...(points ? { points } : {}) };
 }
 
 const turnedPoints = points => points.map(([u, v, ...corner]) => [thousandth(1 - v), u, ...corner]);
@@ -130,6 +133,28 @@ export function turnParts(parts, room) {
   return turned.map(part => fitPart({ ...part, x: part.x + back.x, y: part.y + back.y }, room));
 }
 
+/** What a piece is made of: { material, base, texture, gloss, weight }, each a short line; undefined when nothing is said. */
+export function cleanLook(raw) {
+  const out = {};
+  for (const [key] of LOOK_FIELDS) { const value = line(raw?.[key], ITEM_LIMITS.look); if (value) out[key] = value; }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** «материал — дерево; основа — четыре ножки; …» */
+export function lookWords(look) {
+  const clean = cleanLook(look);
+  return clean ? LOOK_FIELDS.filter(([key]) => clean[key]).map(([key,, word]) => `${word} — ${clean[key]}`).join('; ') : '';
+}
+
+/** A piece made larger or smaller: every shape of it scales with the box, so the form stays. Sizes in metres. */
+export function resizeParts(parts, w, h, room) {
+  const box = boundsOf(parts);
+  const kx = between(fine(number(w, box.w)), 0.1, room.w) / box.w;
+  const ky = between(fine(number(h, box.h)), 0.1, room.h) / box.h;
+  const scaled = parts.map(part => ({ ...part, x: box.x + (part.x - box.x) * kx, y: box.y + (part.y - box.y) * ky, w: part.w * kx, h: part.h * ky }));
+  return moveParts(scaled.map(part => fitPart(part, { w: Infinity, h: Infinity })), 0, 0, room).map(part => fitPart(part, room));
+}
+
 export function cleanItems(raw, room) {
   const seen = new Set();
   const out = [];
@@ -143,7 +168,8 @@ export function cleanItems(raw, room) {
     // a room made smaller pushes the whole piece, so its shapes stay together
     parts = moveParts(parts.map(part => fitPart(part, { w: Infinity, h: Infinity })), 0, 0, room).map(part => fitPart(part, room));
     const note = line(item.note, ITEM_LIMITS.note);
-    out.push({ id, name: line(item.name, ITEM_LIMITS.name) || 'Вещь', ...(note ? { note } : {}), ...(item.hidden ? { hidden: true } : {}), ...(item.rug ? { rug: true } : {}), parts });
+    const look = cleanLook(item.look);
+    out.push({ id, name: line(item.name, ITEM_LIMITS.name) || 'Вещь', ...(note ? { note } : {}), ...(look ? { look } : {}), ...(item.hidden ? { hidden: true } : {}), ...(item.rug ? { rug: true } : {}), parts });
   }
   return out;
 }
@@ -224,7 +250,8 @@ export function cleanTemplates(raw) {
     seen.add(id);
     const box = boundsOf(parts);
     const note = line(item.note, ITEM_LIMITS.note);
-    out.push({ id, name: line(item.name, ITEM_LIMITS.name) || 'Вещь', ...(note ? { note } : {}), ...(item.hidden ? { hidden: true } : {}), ...(item.rug ? { rug: true } : {}),
+    const look = cleanLook(item.look);
+    out.push({ id, name: line(item.name, ITEM_LIMITS.name) || 'Вещь', ...(note ? { note } : {}), ...(look ? { look } : {}), ...(item.hidden ? { hidden: true } : {}), ...(item.rug ? { rug: true } : {}),
       parts: parts.map(part => ({ ...part, x: part.x - box.x, y: part.y - box.y })) });
   }
   return out;
@@ -242,7 +269,7 @@ export function placeTemplate(items, template, id, room) {
   const taken = items.filter(item => !item.rug).map(item => boundsOf(item.parts));
   const free = template.rug ? spots[8] : spots.find(spot => !taken.some(box => spot.x < box.x + box.w && box.x < spot.x + fitW && spot.y < box.y + box.h && box.y < spot.y + fitH)) ?? spots.at(-1);
   const parts = moveParts(template.parts.map(part => ({ ...part, x: part.x + snap(free.x), y: part.y + snap(free.y) })), 0, 0, room).map(part => fitPart(part, room));
-  return { id, name: template.name, ...(template.note ? { note: template.note } : {}), ...(template.hidden ? { hidden: true } : {}), ...(template.rug ? { rug: true } : {}), parts };
+  return { id, name: template.name, ...(template.note ? { note: template.note } : {}), ...(template.look ? { look: template.look } : {}), ...(template.hidden ? { hidden: true } : {}), ...(template.rug ? { rug: true } : {}), parts };
 }
 
 /** The next shape of a piece: it stands against the right side of what there is, else below it. */
@@ -390,7 +417,7 @@ const WALLS = {
   '': { top: 'верхней стены', bottom: 'нижней стены', left: 'левой стены', right: 'правой стены' },
 };
 
-const metres = value => String(Math.round(value * 4) / 4).replace('.', ',');
+const metres = value => String(Math.round(value * 20) / 20).replace('.', ',');
 const CELL = 0.125;
 
 /** The empty heaps inside the box of a piece: [{ share, sides (the sides of the box it reaches), boxy (a straight-edged bite) }]. */
@@ -441,6 +468,18 @@ const pointed = part => {
   });
 };
 
+/** The side a half-round piece bulges to (a box with two neighbouring corners rounded as far as they go), else null. */
+function arcSide(part) {
+  if (part.shape !== 'poly' || part.points.length !== 4) return null;
+  const round = part.points.map((point, index) => (point[2] === 1 ? index : -1)).filter(index => index >= 0);
+  if (round.length !== 2 || (round[1] - round[0] + 4) % 4 > 1 && (round[0] - round[1] + 4) % 4 > 1) return null;
+  const [a, b] = round.map(index => part.points[index]);
+  const gap = Math.hypot((a[0] - b[0]) * part.w, (a[1] - b[1]) * part.h);
+  if (a[3] < gap * 0.45 || b[3] < gap * 0.45) return null;
+  const [u, v] = [(a[0] + b[0]) / 2 - 0.5, (a[1] + b[1]) / 2 - 0.5];
+  return Math.abs(u) > Math.abs(v) ? (u < 0 ? 'left' : 'right') : (v < 0 ? 'top' : 'bottom');
+}
+
 /** The look of a piece in words, as seen from the door: «буквой «Г», вырез в дальнем правом углу», «круглая форма»… */
 export function shapeWords(room, parts, side) {
   const box = boundsOf(parts);
@@ -458,8 +497,10 @@ export function shapeWords(room, parts, side) {
   ];
   const toward = wall => `в сторону ${WALLS[side][wall]}`;
   const corner = sides => placeOf({ x: sides.includes('left') ? 0 : 1, y: sides.includes('top') ? 0 : 1 }, side);
+  const bulge = parts.length === 1 ? arcSide(only) : null;
   let form;
-  if (parts.length === 1 && only.shape === 'circle') form = long < 1.2 ? 'круглая' : 'овальная';
+  if (bulge) form = `полукруглая, выпуклой стороной ${toward(bulge)}`;
+  else if (parts.length === 1 && only.shape === 'circle') form = long < 1.2 ? 'круглая' : 'овальная';
   else if (parts.length === 1 && cornersOf(only).length === 3) form = 'треугольная';
   else if (heaps > 1) form = `из отдельных частей (${heaps})`;
   else {
@@ -586,7 +627,8 @@ export function furnitureWords(room, side, { hidden = true, walls = null, behind
       ...(on.length ? [`, на нём стоят ${quoted(on)}`] : []),
     ].join('');
     const near = nearWords(boundsOf(item.parts), around, side);
-    return `- ${item.name}: ${shapeWords(room, item.parts, side)}; ${pieceWords(room, item.parts, side)}${!item.rug && byWindow(room, item.parts, windows) ? ', у окна' : ''}${layer}${tail(item.note)}.${near ? ` Рядом: ${near}.` : ''}`;
+    const made = lookWords(item.look);
+    return `- ${item.name}: ${shapeWords(room, item.parts, side)}; ${pieceWords(room, item.parts, side)}${made ? `; ${made}` : ''}${!item.rug && byWindow(room, item.parts, windows) ? ', у окна' : ''}${layer}${tail(item.note)}.${near ? ` Рядом: ${near}.` : ''}`;
   };
   const opening = item => `- ${OPENINGS[item.kind][1]}${item.kind === 'door' && behind?.(item) ? ` в ${behind(item)}` : ''}: на ${WALLS[side][item.side].replace('стены', 'стене')}, ${item.w >= wallLength(room, item.side) * 0.8 ? 'во всю стену' : `шириной ${metres(item.w)} м`}${tail(item.note)}.`;
   const seen = items.filter(item => !item.hidden);

@@ -105,7 +105,8 @@ export function groupsForRoll(mode, stageId, allIds) {
   const known = stageOf(stageId)?.id;
   const base = known ? STAGE_GROUPS[known] : mode === 'stage' ? STAGE_GROUPS.spark : null;
   const ids = base ? allIds.filter(id => base.includes(id)) : allIds;
-  return mode === 'stage' ? ids : ids.filter(id => id !== 'start');
+  // «Начало» is no longer rolled (2026-12-13): the drawer does not show it
+  return ids.filter(id => id !== 'start');
 }
 
 /**

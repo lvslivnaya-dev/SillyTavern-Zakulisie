@@ -105,7 +105,7 @@ export function selectRuntimePrompt(state, options = {}) {
     if (memories) fields.push(`mem=${memories}`);
     if (tensions) fields.push(`ten=${tensions}`);
     const factors = options.includeFactors === false ? '' : (relation.factors || []).slice(0, 6)
-      .map(factor => `${factor.direction === 'down' ? '-' : '+'}${factor.scaleId}: ${clip(String(factor.text).replace(/\s*\n\s*/g, ' '), 140)}`).join(' | ');
+      .map(factor => `${factor.direction === 'down' ? '-' : '+'}${factor.scaleId}: ${clip(String(factor.text).replace(/\s*\n\s*/g, ' '), 400)}`).join(' | ');
     if (factors) fields.push(`grow[${factors.trim()}]`);
     if (options.includeFactors !== false && relation.goal) fields.push(`endpoint=${clip(relation.goal, 400)}`);
     relationLines.push(fields.filter(Boolean).join(';'));

@@ -345,3 +345,23 @@ test('a character tied to a ROOM: the room says who lives in it (a shared one is
   assert.match(out.block, /Пентхаус верхушки/, 'the house around the room goes with it');
   assert.match(out.block, /Какие в доме есть помещения\nКомната братьев, Кухня\./);
 });
+
+test('housemates in different rooms: the house says who lives in which room, so each knows the others', async () => {
+  const { addMember } = await import('../src/core/worlds.js');
+  let data = emptyWorlds();
+  const made = addWorld(data, { name: 'Бонтен', kind: 'fandom' });
+  const house = addEntry(made.data, { worldId: made.world.id, type: 'room', name: 'Пентхаус', essence: 'Пентхаус верхушки.' });
+  data = house.data;
+  const mine = addEntry(data, { worldId: made.world.id, type: 'room', name: 'Комната Мику', parentId: house.entry.id, essence: 'Спальня.' });
+  data = mine.data;
+  const other = addEntry(data, { worldId: made.world.id, type: 'room', name: 'Комната Санзу', parentId: house.entry.id, essence: 'Спальня.' });
+  data = other.data;
+  data = addMember(data, mine.entry.id, { cardId: 'c-miku', role: 'живёт' });
+  data = addMember(data, other.entry.id, { cardId: 'c-sanzu', role: 'живёт' });
+  data = addMember(data, other.entry.id, { cardId: 'c-guest', role: 'бывает в гостях' });
+  const stage = { ...scene(['Утро.'], 'Кафе'), present: ['Мику'], cards: [{ id: 'c-miku', names: ['Мику'] }], cardNames: { 'c-miku': 'Мику', 'c-sanzu': 'Санзу', 'c-guest': 'Гость' } };
+  const out = planEncyclopedia(data, everyWorld(), stage);
+  assert.match(out.block, /Кто живёт в доме и где\nМику — «Комната Мику»; Санзу — «Комната Санзу»\./);
+  assert.match(out.block, /know each other, know who has which room/);
+  assert.doesNotMatch(out.block, /Гость —/, 'a visitor has no room here');
+});

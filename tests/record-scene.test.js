@@ -110,7 +110,7 @@ test('the chronicle: the whole story goes when it fits, meaning only adds folded
 test('the chronicle: a folded scene close to the current one comes back in detail under its chapter', async () => {
   const { buildChroniclePrompt, normalizeChronicle } = await import('../src/core/index.js');
   const long = word => `${word} `.repeat(40).trim();
-  const chronicle = normalizeChronicle({ version: 1, seq: 5, summaries: [
+  const chronicle = normalizeChronicle({ version: 1, seq: 5, mode: 'auto', summaries: [
     { id: 's0', level: 0, seq: 0, text: long('пожар'), parentId: 'c1', when: 'день 1, 10:00', place: 'дом', createdAt: '' },
     { id: 's1', level: 0, seq: 1, text: long('море'), parentId: 'c1', when: 'день 2, 12:00', place: 'пляж', createdAt: '' },
     { id: 'c1', level: 1, seq: 0, text: 'Глава о лете', childIds: ['s0', 's1'], when: 'день 1, 10:00 — день 2, 12:00', createdAt: '' },

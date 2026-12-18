@@ -304,12 +304,13 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
 
     const mode = info.mode === 'manual' ? 'manual' : 'auto';
     const headRow = node('div', 'ku-ch-headrow');
-    const switchRow = node('label', 'ku-lg-switch');
-    const box = node('input');
-    box.type = 'checkbox';
-    box.checked = Boolean(config.enabled);
-    box.addEventListener('change', () => run('onChronicleSettings', { changes: { enabled: box.checked } }, box.checked ? 'Хроника включена' : 'Хроника выключена'));
-    switchRow.append(box, node('span', null, 'Хроника пишется'));
+    const switchRow = node('button', 'ku-ch-switch' + (config.enabled ? ' on' : ''));
+    switchRow.type = 'button';
+    switchRow.setAttribute('role', 'switch');
+    switchRow.setAttribute('aria-checked', String(Boolean(config.enabled)));
+    switchRow.title = config.enabled ? 'Хроника пишется: нажми, чтобы выключить' : 'Хроника выключена: нажми, чтобы включить';
+    switchRow.append(node('span', 'ku-ch-switch-knob'), node('span', 'ku-ch-switch-text', config.enabled ? 'Хроника пишется' : 'Хроника выключена'));
+    switchRow.addEventListener('click', () => { const next = !config.enabled; run('onChronicleSettings', { changes: { enabled: next } }, next ? 'Хроника включена' : 'Хроника выключена'); });
     headRow.append(switchRow, button('⚙', 'ku-ch-gear', () => openSettings?.(), 'Настройки хроники: как часто писать сводки и сколько сообщений оставлять целиком'));
     page.append(headRow);
     if (config.enabled) page.append(modeRow(mode));

@@ -10,6 +10,8 @@ import { createMapMenu } from './map-menu.js';
 import { entryOptions, entryPicker, finderField } from '../entry-picker.js';
 import { compassRose } from '../map-compass.js';
 import { townCard } from './encyclopedia-town.js';
+import { cityBuilder, cityRedraw, settleTown } from './encyclopedia-city.js';
+import { mapLabels } from '../map-labels.js';
 import { cardsOfCity, citiesOf, cityOfEntry } from '../../core/city-map.js';
 import { setBigView, watchBigViewExit } from './big-view.js';
 import { DEFAULT_MODES, dayKm, modesOf } from '../../core/worlds-travel.js';
@@ -55,7 +57,7 @@ const DRAW_TOOLS = Object.freeze([['main', 'roadmain'], ['street', 'roadstreet']
 
 export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry, showWorld = () => {}, typeLabel = type => type, groupLabels = {} }) {
   const placeTypes = new Set(ENTRY_GROUPS.place);
-  const m = { mapId: '', tool: 'pan', path: [], calib: [], views: new Map(), armed: '', note: null, roadKind: 'road', full: false, from: '', to: '', unit: 'km', streetCard: '', town: {}, moving: false, moveTo: '', withCards: false, roadCard: '', open: new Set(), find: '', found: null, distFrom: '', calibUnit: 'km', streetName: '', streetKind: 'road', looks: false, lookPin: '', panel: '', scroll: {}, draw: null, editStreet: '', editLive: null, movePin: '' };
+  const m = { mapId: '', tool: 'pan', path: [], calib: [], views: new Map(), armed: '', note: null, roadKind: 'road', full: false, from: '', to: '', unit: 'km', streetCard: '', town: {}, moving: false, moveTo: '', withCards: false, roadCard: '', open: new Set(), find: '', found: null, distFrom: '', calibUnit: 'km', streetName: '', streetKind: 'road', looks: false, lookPin: '', panel: '', scroll: {}, draw: null, editStreet: '', editLive: null, movePin: '', build: null, redraw: {} };
   const travel = createTravelView({ ctx, enc, invoke, attempt });
   // keys of the map: Esc leaves a mode, Enter ends a road, Backspace takes the last point back
   if (typeof document !== 'undefined') document.addEventListener('keydown', event => { if (!m.anchor?.isConnected || /^(input|textarea|select)$/i.test(event.target?.tagName ?? '')) return; m.key?.(event); });
@@ -218,7 +220,7 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
   function labelsCard(data, map, entryOf) {
     const kinds = new Set(map.pins.map(pin => entryOf(pin.entryId)).filter(Boolean).map(kindOfPin));
     if (citiesOf(data, map.id).some(city => !city.city.entryId)) kinds.add('city');
-    const rows = [...[...kinds].map(kind => [kind, kind === 'capital' ? 'Столица' : typeLabel(kind)]).sort((a, b) => a[1].localeCompare(b[1], 'ru')), ...(map.streets?.length ? [['streets', 'Улицы и кварталы']] : [])];
+    const rows = [...[...kinds].map(kind => [kind, kind === 'capital' ? 'Столица' : typeLabel(kind)]).sort((a, b) => a[1].localeCompare(b[1], 'ru')), ...(map.streets?.length || map.labels?.length ? [['streets', 'Улицы и кварталы']] : [])];
     const hidden = new Set(map.hiddenLabels ?? []);
     const change = changes => attempt(async () => { enc().apply(current => updateMap(current, map.id, changes), { silent: true }); ctx.render(); });
     const tick = (text, checked, run, off = false) => {
@@ -240,7 +242,8 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
   }
 
   const mapLabel = map => (map.city ? `🏙 ${map.name}` : map.name);
-  const openMap = id => { m.panel = ''; m.mapId = id; m.cityNew = null; m.path = []; m.calib = []; m.find = ''; m.found = null; m.distFrom = ''; m.roadCard = ''; ctx.render(); };
+  const builderDeps = (extra = {}) => ({ ctx, enc, invoke, opened: id => { m.build = null; m.views.delete(id); openMap(id); }, ...extra });
+  const openMap = id => { m.panel = ''; m.mapId = id; m.cityNew = null; m.build = null; m.path = []; m.calib = []; m.find = ''; m.found = null; m.distFrom = ''; m.roadCard = ''; ctx.render(); };
 
   /** A new town map: whose town it is, how it is called, and the picture of the town. */
   function cityForm(data, map) {
@@ -270,7 +273,8 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
       element('p', { className: 'muted ku-small', text: 'Загрузите картинку города (PNG, JPG или WebP). Она станет обычной картой, привязанной к этой точке: на неё можно ставить карточки, а при наведении на город на карте мира видно, кто на ней есть. Картинка модели не отправляется.' }),
       element('div', { className: 'ku-row', style: { gap: '8px', flexWrap: 'wrap' } }, [card, name]),
       element('div', { className: 'ku-row', style: { gap: '8px' } }, [
-        button('Выбрать картинку города', 'btn small primary', () => input.click()), input,
+        button('🏗 Построить карту', 'btn small primary', () => { m.build = { worldId: map.worldId, at: { parentId: map.id, x: spot.x, y: spot.y, entryId: spot.entryId }, entryId: spot.entryId, name: spot.name }; m.cityNew = null; ctx.render(); }, 'Без своей картинки: расширение нарисует настоящий или выдуманный город'),
+        button('Выбрать картинку города', 'btn small', () => input.click()), input,
         button('Отмена', 'btn small', () => { m.cityNew = null; ctx.render(); }),
       ]),
       note,
@@ -299,14 +303,44 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
     ]);
   }
 
+  /**
+   * Put a record in the middle of the map that holds it and ring it. `ids` go from the record to its outer places:
+   * a room without a pin of its own is shown where its house stands. False when none of them is on a map.
+   */
+  function showEntry(data, worldId, ids) {
+    const maps = data.maps.filter(item => item.worldId === worldId);
+    for (const id of ids) {
+      let map = maps.find(item => item.pins.some(pin => pin.entryId === id));
+      let at = map?.pins.find(pin => pin.entryId === id);
+      if (!map) {
+        const built = maps.find(item => item.build?.entryId === id && !item.city);
+        if (built) { m.views.delete(built.id); Object.assign(m, { mapId: built.id, found: null, find: '', panel: '', cityNew: null, build: null }); return true; }
+        const city = maps.find(item => item.city?.entryId === id);
+        map = city && maps.find(item => item.id === city.city.parentId);
+        at = map && city.city.at;
+      }
+      if (!map) continue;
+      const picture = { width: map.width, height: map.height };
+      const whole = fitView(map.width, map.height);
+      const w = whole.w / 3;
+      m.views.set(map.id, centerOn({ ...whole, w, h: whole.h / 3 }, at, picture));
+      Object.assign(m, { mapId: map.id, found: { x: at.x, y: at.y }, find: '', panel: '', cityNew: null });
+      return true;
+    }
+    return false;
+  }
+
   function renderMap(data, worldId) {
     const view = element('div', { className: `ke-mapview${m.full ? ' ke-full' : ''}` });
     m.anchor = view;
     const map = currentMap(data, worldId);
     const mapsHere = data.maps.filter(item => item.worldId === worldId);
-    if (!map) { view.append(addMapForm(worldId, true)); return view; }
+    if (!map) { m.build ??= { worldId }; if (m.build.worldId !== worldId) m.build = { worldId }; view.append(addMapForm(worldId, true), cityBuilder(data, { worldId, at: null }, m.build, builderDeps())); return view; }
     if (map.city && !map.image) { view.append(cityPictureless(data, map)); return view; }
     if (m.cityNew?.mapId !== map.id) m.cityNew = null;
+    if (m.build && m.build.worldId !== worldId) m.build = null;
+    // a built town takes in the cards of places it lacks, so that nothing has to be put by hand
+    if (settleTown(data, map, enc).length) return renderMap(enc().data, worldId);
     const entryOf = id => data.entries.find(entry => entry.id === id);
     const picture = { width: map.width, height: map.height };
     if (!m.views.has(map.id)) m.views.set(map.id, fitView(map.width, map.height));
@@ -350,6 +384,7 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
       element('div', { className: 'ke-mapmore-body' }, [
         ...(map.town ? [] : [button('Заменить картинку', 'btn small', () => replace.click()), replace]),
         button('＋ Ещё карта', 'btn small', () => addOther.click()), addOther,
+        button('🏗 Построить город', `btn small${m.build ? ' primary' : ''}`, () => { m.build = m.build ? null : { worldId }; ctx.render(); }, 'Настоящий или выдуманный город: карту нарисует расширение'),
         button('☆ В общий шаблон', 'btn small', () => attempt(async () => {
           const made = enc().apply(current => saveMapTemplate(current, map.id));
           ctx.render();
@@ -360,13 +395,16 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
         remove,
       ]),
     ]);
+    const redraw = cityRedraw(data, map, m.redraw, { ctx, enc, invoke, forget: id => m.views.delete(id) });
     view.append(element('div', { className: 'ke-maphead' }, [
       ...(map.city && data.maps.some(item => item.id === map.city.parentId) ? [button('← Карта мира', 'btn small primary', () => { m.tool = 'pan'; openMap(map.city.parentId); }, 'Вернуться на карту мира')] : []),
       element('label', { className: 'ke-headfield' }, [element('span', { className: 'muted ku-small', text: 'Карта' }), pick]),
       element('label', { className: 'ke-headfield ke-mapname' }, [element('span', { className: 'muted ku-small', text: 'Название карты' }), name]),
+      ...(redraw ? [redraw] : []),
       more,
     ]), headNote);
     if (m.moving) view.append(moveRow(data, map));
+    if (m.build) view.append(cityBuilder(data, { worldId, at: m.build.at ?? null }, m.build, builderDeps({ close: () => { m.build = null; ctx.render(); } })));
 
     // ---- tools
     // what the map says to the person (it stays beside the tools, not in the line of the window)
@@ -438,6 +476,7 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
         glyph.textContent = '🧭';
         overlay.append(glyph);
       }
+      if (map.labels && !map.hideNames && !map.hiddenLabels?.includes('streets')) overlay.append(mapLabels(map.labels, u, v));
       for (const point of [...m.path, ...m.calib]) overlay.append(svg('circle', { cx: point.x, cy: point.y, r: 4 * u, class: 'ke-mdot' }));
       if (m.calib.length === 2) line(m.calib, 'ke-mcalib');
       for (const saved of map.pins) {
@@ -1017,6 +1056,7 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
       ...(map.streets ?? []).map(street => ({ name: street.name, kind: STREET_KINDS[street.kind], at: middle(street.points) })),
       ...data.edges.filter(road => road.path?.mapId === map.id).map(road => ({ name: `${entryOf(road.fromId)?.name ?? '?'} — ${entryOf(road.toId)?.name ?? '?'}`, kind: ROAD_KIND_LABELS[road.kind] ?? road.kind, at: middle(road.path.points) })),
       ...citiesOf(data, map.id).map(city => ({ name: city.name, kind: 'Карта города', at: city.city.at })),
+      ...(map.labels ?? []).map(label => ({ name: label.t, kind: label.k === 'district' ? 'Район' : 'Улица', at: { x: middle(label.p)[0], y: middle(label.p)[1] } })),
     ];
     const find = element('input', { type: 'search', className: 'ke-mapfind', placeholder: 'Найти на карте', 'aria-label': 'Найти на карте', value: m.find });
     const found = element('div', { className: 'ke-mapfound', hidden: true });
@@ -1107,5 +1147,5 @@ export function createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry,
   }
   if (typeof window !== 'undefined') window.addEventListener('resize', () => m.fit?.());
 
-  return { renderMap, exitFull };
+  return { renderMap, showEntry, exitFull };
 }

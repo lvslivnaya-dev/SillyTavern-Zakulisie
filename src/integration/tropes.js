@@ -302,7 +302,6 @@ export function fillTropeText(text, people = {}) {
   return filled.charAt(0).toLocaleUpperCase('ru-RU') + filled.slice(1);
 }
 
-export const PACE_LABELS = Object.freeze({ fast: 'быстро', slow: 'медленно' });
 
 export function pairTropes() {
   return PAIR_TROPES.map(({ id, label, description, pace }) => ({ id, label, description, pace: { ...(pace ?? {}) } }));

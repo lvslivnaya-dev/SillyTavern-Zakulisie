@@ -60,16 +60,18 @@ test('positions reach the narrator; the reply shows its time and changes; undo, 
     assert.equal(chatState().ui.album, undefined);
 
     const bar = document.getElementById('ku-scene-chips');
-    const tile = name => [...bar.querySelectorAll('.ku-tile')].find(item => item.querySelector('.ku-tile-name').textContent === name);
+    const tile = name => [...document.querySelectorAll('.ku-tile')].find(item => item.querySelector('.ku-tile-name').textContent === name);
+    // «Дневник» and «Слухи» are tabs of the button «Мелочи» now
+    const inTrifles = name => { tile('Мелочи').click(); [...bar.querySelectorAll('.ku-dir-tabs .ku-dir-seg')].find(item => item.textContent === name)?.click(); };
     assert.equal(tile('Альбом'), undefined, 'альбома в шторке больше нет');
 
     tile('Новый кадр').click();
     await wait();
-    bar.querySelector('.ku-dir-inner [aria-label="Три варианта"]').click();
+    document.querySelector('#ku-dock [aria-label="Три варианта"]').click();
     await wait();
-    press(bar.querySelector('.ku-dir-inner'), 'Звонок');
+    press(document.querySelector('#ku-dock .ku-dk-drawer.open .ku-dk-inner'), 'Звонок');
     await wait();
-    assert.equal(bar.querySelector('[data-ku-field="scene"]').value, 'Звонит телефон.');
+    assert.equal(document.querySelector('#ku-dock [data-ku-field="scene"]').value, 'Звонит телефон.');
 
     // a swipe with a wish: the wish is in the request of that redo
     document.querySelector('#chat [data-ku-action="wish-send"][data-wish="shorter"]').click();
@@ -77,7 +79,7 @@ test('positions reach the narrator; the reply shows its time and changes; undo, 
     assert.match(swiped[0], /FOR THIS REDO[\s\S]*noticeably shorter/);
 
     // the diary: the thoughts of the reply stand in their own page of the drawer and reach the narrator
-    tile('Дневник').click();
+    inTrifles('Дневник');
     await wait();
     assert.match(bar.querySelector('.ku-dir-inner').textContent, /Ран[\s\S]*Не хочу её отпускать/);
     assert.match([...prompts.values()].join('\n'), /PRIVATE THOUGHTS[\s\S]*Ран: Не хочу её отпускать/);
@@ -96,7 +98,7 @@ test('positions reach the narrator; the reply shows its time and changes; undo, 
     await wait();
     assert.equal(chatState().ui.ledger.status['deals-1'], 'kept');
     assert.doesNotMatch([...prompts.values()].join('\n'), /AGREEMENTS/);
-    tile('Слухи').click();
+    inTrifles('Слухи');
     await wait();
     assert.match(bar.querySelector('.ku-dir-inner').textContent, /Тихо/);
 

@@ -36,7 +36,7 @@ export function mentionedEntities(state, text) {
 /** How many of those who know a fact are here, and the share: { here, total }. The persona is left out unless she is the only one. */
 export function knowersHere(state, item, pair, present) {
   const personaId = state.ui?.personaId || '';
-  const known = [...new Set([...pair.ids, ...(item.knownBy ?? [])])];
+  const known = [...new Set([...pair.ids, ...(item.knownBy ?? []), ...(item.knowers ?? [])])];
   const others = known.filter(id => id !== personaId);
   const counted = others.length ? others : known;
   return { here: counted.filter(id => present.has(id)).length, total: counted.length };

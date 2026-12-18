@@ -138,6 +138,9 @@ test('the tab builds a piece, puts a window on a wall, takes them away, deletes 
   await press('Поставить сюда: «Гостиная», нижняя стена');
   assert.equal(now().openings.filter(item => item.kind === 'window').length, 2);
   assert.equal(now().openings.filter(item => item.kind === 'door').length, 1, 'the door of the plan stays, now by hand');
+  assert.equal(state.planTool, 'window', 'the tool stays on: windows are put one after another');
+  await press('Поставить на стену: окно');
+  assert.equal(state.planTool, '', 'the same card switches it off');
   assert.equal(tab.querySelectorAll('.ku-plan-end').length, 2, 'the new window can be stretched');
   await press('🗑 Удалить окно');
   assert.equal(now().openings.length, 2);
@@ -433,4 +436,106 @@ test('the template put is the one chosen in the list, not the first one', async 
   [...tab.querySelectorAll('button')].find(item => item.textContent === '＋ Поставить').click();
   await Promise.resolve();
   assert.equal(floor().rooms.find(item => item.id === room.id).items.at(-1).name, 'Стол');
+});
+
+test('the catalogue in the tab: a card puts a piece, «штук за раз» puts several, search narrows the cards, the description and the size change', async () => {
+  let { data, home, room } = house();
+  const state = { planRoom: room.id, planTab: 'furniture', planLevel: 1 };
+  let tab;
+  const draw = () => { tab = renderPlanTab(data, data.entries.find(item => item.id === home.id), { ctx: { render: draw }, enc: () => ({ apply: change => { data = change(data).data; } }), invoke() {}, attempt: run => run(), state, openEntry() {} }); };
+  const click = node => node.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const card = name => [...tab.querySelectorAll('.ke-cat-card')].find(item => item.getAttribute('aria-label') === `Поставить: ${name}`);
+  const now = () => data.entries.find(item => item.id === home.id).plan.floors[0].rooms.find(item => item.id === room.id);
+  draw();
+  const was = now().items.length;
+  assert.ok(tab.querySelectorAll('.ke-cat-card').length >= 150);
+  click(card('Угловой диван'));
+  assert.equal(now().items.length, was + 1);
+  const sofa = now().items.at(-1);
+  assert.equal(sofa.name, 'Угловой диван');
+  assert.equal(sofa.parts.length, 2, 'the corner sofa is two shapes: the L is seen on the plan');
+  assert.match(sofa.look.material, /ткань/);
+  assert.equal(state.planItem, sofa.id, 'the new piece is picked, so its description is at hand');
+  // several at once
+  const count = tab.querySelector('input[aria-label="Сколько штук ставить за раз"]');
+  count.value = '3';
+  count.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(state.planCount, 3);
+  click(card('Стул'));
+  assert.equal(now().items.filter(item => item.name === 'Стул').length, 3);
+  // search and category only hide cards
+  const search = tab.querySelector('input[aria-label="Поиск по каталогу мебели"]');
+  search.value = 'ванна';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const shown = [...tab.querySelectorAll('.ke-cat-card')].filter(item => !item.hidden).map(item => item.getAttribute('aria-label'));
+  assert.ok(shown.length >= 8 && shown.length < 20, `${shown.length} cards for the bathroom`);
+  assert.ok(shown.includes('Поставить: Унитаз') && !shown.includes('Поставить: Угловой диван'));
+  assert.equal(state.planQuery, 'ванна');
+  // the words typed in the fields go to the piece
+  draw();
+  const field = label => tab.querySelector(`input[aria-label="${label}"]`);
+  field('Блеск').value = 'яркий блеск';
+  field('Блеск').dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(now().items.find(item => item.id === state.planItem).look.gloss, 'яркий блеск');
+  const width = field('Ширина, см');
+  width.value = '300';
+  width.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.ok(Math.abs(boundsOf(now().items.find(item => item.id === state.planItem).parts).w - 3) < 0.06);
+});
+
+test('a preset room comes with its furniture, fills a picked room, and a saved piece appears in «Мои вещи»', async () => {
+  let { data, home, room } = house();
+  const state = { planRoom: room.id, planTab: 'rooms', planLevel: 1 };
+  let tab;
+  const draw = () => { tab = renderPlanTab(data, data.entries.find(item => item.id === home.id), { ctx: { render: draw }, enc: () => ({ apply: change => { data = change(data).data; } }), invoke() {}, attempt: run => run(), state, openEntry() {} }); };
+  const click = node => node.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const press = text => click([...tab.querySelectorAll('button')].find(item => item.textContent === text));
+  const floor = () => data.entries.find(item => item.id === home.id).plan.floors[0];
+  draw();
+  const rooms = floor().rooms.length;
+  const pick = tab.querySelector('select[aria-label="Заготовка комнаты"]');
+  pick.value = 'bath';
+  pick.dispatchEvent(new window.Event('change', { bubbles: true }));
+  press('＋ Новая комната');
+  const made = floor().rooms.at(-1);
+  assert.equal(floor().rooms.length, rooms + 1);
+  assert.equal(made.name, 'Ванная');
+  assert.ok(made.items.some(item => item.name === 'Ванна') && made.items.length === 4);
+  // into the picked room: what stood there stays
+  state.planRoom = room.id;
+  draw();
+  const before = floor().rooms.find(item => item.id === room.id).items.length;
+  press('🛋 Обставить выбранную');
+  assert.equal(floor().rooms.find(item => item.id === room.id).items.length, before + 4);
+  // a piece saved as a template stands among the cards
+  state.planTab = 'furniture';
+  state.planItem = 's';
+  state.planRoom = room.id;
+  draw();
+  press('💾 Сохранить как шаблон');
+  assert.equal(data.furnitureTemplates.length, 1);
+  state.planItem = '';
+  draw();
+  assert.ok([...tab.querySelectorAll('.ke-cat-card')].some(card => card.getAttribute('aria-label') === 'Поставить: Диван' && card.textContent.includes('Диван')));
+  assert.ok([...tab.querySelectorAll('button')].some(item => item.textContent.startsWith('⭐ Мои вещи')));
+});
+
+test('the card shows the plan as a picture; the studio opens over the window and closes back', async () => {
+  const { renderPlanCard } = await import('../src/ui/pages/encyclopedia-plan.js');
+  let { data, home, living } = house();
+  const state = {};
+  let tab;
+  const draw = () => { tab = renderPlanCard(data, data.entries.find(item => item.id === home.id), { ctx: { render: draw }, enc: () => ({ apply: change => { data = change(data).data; } }), invoke() {}, attempt: run => run(), state, openEntry() {} }); };
+  const press = text => [...tab.querySelectorAll('button')].find(node => node.textContent === text).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  draw();
+  assert.ok(tab.querySelector('.ke-plan-preview .ku-plan'), 'the picture stands in the card');
+  assert.equal(tab.querySelector('.ke-studio'), null, 'the studio is not squeezed into the card');
+  press('🛠 Открыть студию');
+  assert.ok(tab.querySelector('.ke-studio') && tab.classList.contains('ke-full'));
+  press('✓ Готово');
+  assert.ok(tab.querySelector('.ke-plan-preview') && !tab.classList.contains('ke-full'));
+  // a press on a room of the picture opens the studio on that room
+  tab.querySelector('.ke-plan-preview .ku-plan [role=button]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.ok(state.planFull && state.planRoom && tab.querySelector('.ke-studio'));
+  assert.ok(living);
 });

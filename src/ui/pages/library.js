@@ -1612,7 +1612,7 @@ ${add}` : (d.fields[field.id] || add);
       ? element('span', { className: 'ku-chip told', text: 'сейчас уходит в запрос' })
       : element('span', { className: 'ku-chip', title: own.action === 'trim' ? 'Блок «Карточки» упёрся в лимит объёма' : '', text: own.action === 'trim' ? 'не влезло в лимит объёма' : `сейчас придержан${own.why ? `: ${own.why}` : ''}` });
     const trimmedNote = own?.action === 'trim'
-      ? element('p', { className: 'ku-hint', text: `Сейчас этот раздел не уходит рассказчику: все карточки вместе упёрлись в лимит ${snapshot().settings?.cardsPromptCharacters ?? 12000} знаков (в запрос идут те, кто в сцене, и только нужные разделы). Лимит меняется в «Настройки → Знания и сцена → Карточки → Объём карточек, символов» (до 200000). Английский текст короче русского, а целая анкета — около 10 000 знаков.` })
+      ? element('p', { className: 'ku-hint', text: `Сейчас этот раздел не уходит рассказчику: не хватило общего объёма Закулисья (в запрос идут те, кто в сцене, и только нужные разделы). Объём меняется в «Настройки → Что получает модель».` })
       : null;
 
     // This section alone into English, even when the rest of the card is translated already.

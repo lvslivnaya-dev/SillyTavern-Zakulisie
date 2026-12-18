@@ -16,7 +16,7 @@ import {
 import { cardIsEnglish, cardRussianSections, textIsRussian } from '../../core/location-library.js';
 import { KEY_REGEX_MODES, keyFromRegex, keyToRegex, splitKeys } from '../../core/character-cards.js';
 import { entryIsOn, offHolder, worldIsOn, worldNarrator } from '../../core/worlds-chat.js';
-import { renderPlanTab } from './encyclopedia-plan.js';
+import { renderPlanCard } from './encyclopedia-plan.js';
 import { cardChoices, personaGone } from '../../core/world-cards.js';
 import { createWorldAuPane } from './encyclopedia-au.js';
 import { createInboxPanel } from './encyclopedia-inbox.js';
@@ -60,7 +60,7 @@ export function createEncyclopediaPages(ctx) {
   const invoke = (name, payload = {}) => ctx.facade.invoke(name, payload);
 
   // What is open: the world (none: the gallery of worlds), the category, the type, the search, the card and its section.
-  const s = { shelfPicked: new Set(), shelfTarget: '', renaming: false, treeOpen: new Set(), worldId: '', group: 'place', type: 'all', query: '', openId: '', sectionId: '', shown: PAGE, armed: '', plan: null, namesOpen: '', picking: false, picked: new Set(), translating: '', stopTranslate: false, failed: new Map(), failedCards: new Map(), leftOpen: false, filling: '', describing: '', linksOpen: '', moveOpen: '', kidsMode: 'grid', listMode: 'grid', cardTab: 'sections', membersMode: 'grid', addInside: '', nested: false, showTree: false, wide: false, order: [], showAu: false, people: '', tags: new Set(), everywhere: false, allQuery: '', allTags: new Set(), tagManager: false, tagState: { armed: '', drafts: new Map() } };
+  const s = { shelfPicked: new Set(), shelfTarget: '', renaming: false, treeOpen: new Set(), worldId: '', group: 'place', type: 'all', query: '', openId: '', sectionId: '', shown: PAGE, armed: '', plan: null, namesOpen: '', picking: false, picked: new Set(), translating: '', stopTranslate: false, failed: new Map(), failedCards: new Map(), leftOpen: false, filling: '', describing: '', linksOpen: '', moveOpen: '', kidsMode: 'grid', listMode: 'grid', cardTab: 'sections', membersMode: 'grid', addInside: '', nested: false, showTree: true, wide: false, order: [], showAu: false, people: '', tags: new Set(), everywhere: false, allQuery: '', allTags: new Set(), tagManager: false, tagState: { armed: '', drafts: new Map() } };
 
   async function attempt(run, done) {
     try { const result = await run(); if (done) setStatus(done); return result; }
@@ -1719,10 +1719,20 @@ export function createEncyclopediaPages(ctx) {
     const insideCount = childrenOf(data, entry.id).length + looseAttached(data, entry.id).length;
     const tab = (id, label) => {
       const node = element('button', { type: 'button', className: `ke-cardtab${s.cardTab === id ? ' on' : ''}`, role: 'tab', 'aria-selected': String(s.cardTab === id), text: label });
-      node.addEventListener('click', () => { s.cardTab = id; s.addInside = ''; ctx.render(); });
+      node.addEventListener('click', () => { s.cardTab = id; s.addInside = ''; s.planFocusedFor = ''; ctx.render(); });
       return node;
     };
     const crumbs = renderCrumbs(data, entry);
+    // places: description, plan, map and what is inside are tabs of one record. A room without a plan of its own shows the plan of the nearest house above it.
+    const isPlace = ENTRY_GROUPS.place.includes(entry.type);
+    const houseOf = isPlace && !entry.plan ? [...pathOf(data, entry.id)].slice(0, -1).reverse().find(step => step.plan) ?? null : null;
+    const mapTab = element('button', { type: 'button', className: 'ke-cardtab', role: 'tab', 'aria-selected': 'false', text: 'На карте', title: 'Показать это место на карте' });
+    mapTab.addEventListener('click', () => {
+      const found = ctx.showOnMap?.(data, entry.worldId, pathOf(data, entry.id).map(step => step.id).reverse());
+      s.mapOpen = true; s.openId = '';
+      ctx.render();
+      if (!found) setStatus(`«${entry.name}» ещё не стоит на карте: правая кнопка по карте → «Поставить карточку…»`);
+    });
     view.append(
       bar,
       ...(crumbs ? [crumbs] : []),
@@ -1734,8 +1744,12 @@ export function createEncyclopediaPages(ctx) {
         ...(kinBlock ? [cardFold(entry, 'kin', 'Родственные виды', kinBlock)] : []),
         ...(membersBlock ? [cardFold(entry, 'members', MEMBER_WORDS[entry.type].title, membersBlock)] : []),
       ])] : []),
-      element('div', { className: 'ke-cardtabs', role: 'tablist', 'aria-label': 'Вкладки записи' }, [tab('sections', 'Разделы'), tab('inside', insideCount ? `Внутри · ${insideCount}` : 'Внутри'), ...(ENTRY_GROUPS.place.includes(entry.type) ? [tab('plan', entry.plan ? 'План ✓' : 'План')] : [])]),
-      s.cardTab === 'plan' && ENTRY_GROUPS.place.includes(entry.type) ? renderPlanTab(data, entry, { ctx, enc, invoke, attempt, state: s, openEntry: id => { s.cardTab = 'sections'; openEntry(id); } })
+      element('div', { className: 'ke-cardtabs', role: 'tablist', 'aria-label': 'Вкладки записи' }, [
+        tab('sections', isPlace ? 'Описание' : 'Разделы'),
+        ...(isPlace ? [tab('plan', entry.plan ? 'План ✓' : houseOf ? 'План дома' : 'План'), mapTab] : []),
+        tab('inside', insideCount ? `Внутри · ${insideCount}` : 'Внутри'),
+      ]),
+      s.cardTab === 'plan' && isPlace ? renderPlanCard(data, houseOf ?? entry, { ctx, enc, invoke, attempt, state: s, roomEntryId: houseOf ? entry.id : '', openEntry: id => { s.cardTab = 'sections'; openEntry(id); } })
         : s.cardTab === 'inside' ? renderInside(data, entry) : element('div', { className: 'ke-editor' }, [list, sectionEditor(entry, section)]),
     );
     return view;
@@ -1907,6 +1921,46 @@ export const ENCYCLOPEDIA_STYLE = `
 .ke-plan-tools input{width:auto;flex:1 1 220px}
 .ke-plan-scroll{overflow:auto;max-width:100%;padding:6px;border:1px solid var(--rs-line);border-radius:12px;background:var(--rs-panel)}
 .ke-plan-words{white-space:pre-line;margin:6px 0 0}
+.ke-studio{display:grid;grid-template-columns:62px minmax(250px,340px) minmax(0,1fr);gap:12px;align-items:start}
+.ke-studio-rail{display:flex;flex-direction:column;gap:6px;position:sticky;top:0}
+.ke-rail-btn{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 2px;border:1px solid transparent;border-radius:14px;background:transparent;color:inherit;cursor:pointer;font-size:10.5px;line-height:1.15;text-align:center;opacity:.78;transition:background .15s,opacity .15s,border-color .15s}
+.ke-rail-btn .ico{font-size:21px}
+.ke-rail-btn:hover{opacity:1;background:var(--rs-panel)}
+.ke-rail-btn.on{opacity:1;background:var(--rs-panel);border-color:var(--rs-line);box-shadow:0 2px 10px color-mix(in srgb,currentColor 18%,transparent)}
+.ke-studio-side{display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px;border:1px solid var(--rs-line);border-radius:16px;background:var(--rs-panel);max-height:calc(100vh - 230px);overflow:auto}
+.ke-studio-panel{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ke-studio-panel[hidden]{display:none}
+.ke-studio-main{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ke-studio-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ke-studio-title{margin:0;font-size:16px}
+.ke-studio-block{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--rs-line);border-radius:12px}
+.ke-studio-field{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.ke-studio-field>span{opacity:.75}
+.ke-studio-side .ku-row{flex-wrap:wrap;gap:6px}
+.ke-studio-side .ke-plan-tools input[type=text],.ke-studio-side input[type=text]{flex:1 1 100%;width:100%;min-width:0}
+.ke-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ke-catalog input[type=search]{flex:1 1 140px;min-width:0}
+.ke-count{flex:0 0 74px}
+.ke-catalog>summary{cursor:pointer;font-weight:700;margin-bottom:6px}
+.ke-catalog .ke-chips .btn{padding:2px 8px;font-size:12px}
+.ke-cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;max-height:340px;overflow:auto;padding:2px}
+.ke-cat-card{display:grid;gap:2px;justify-items:center;text-align:center;padding:8px 4px;border:1px solid var(--rs-line);border-radius:10px;background:transparent;color:inherit;cursor:pointer;font:inherit}
+.ke-cat-card[hidden]{display:none}
+.ke-cat-card:hover:not(:disabled){border-color:var(--rs-accent,currentColor)}
+.ke-cat-card:disabled{opacity:.5;cursor:default}
+.ke-cat-card .ico{font-size:22px;line-height:1}
+.ke-cat-card strong{font-size:12px;font-weight:600;line-height:1.2}
+.ke-cat-card small{opacity:.7;font-size:11px}
+.ke-look{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px}
+.ke-opening-cards{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.ke-opening-card{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px;border:1px solid var(--rs-line);border-radius:14px;background:transparent;color:inherit;cursor:pointer;transition:background .15s,border-color .15s}
+.ke-opening-card .ico{font-size:24px}
+.ke-opening-card:hover{background:var(--rs-bg)}
+.ke-opening-card.on{border-color:var(--SmartThemeQuoteColor,currentColor);box-shadow:0 0 0 2px color-mix(in srgb,var(--SmartThemeQuoteColor,currentColor) 35%,transparent)}
+.ke-plan.ke-full .ke-studio{flex:1 1 0;min-height:0;align-items:stretch}
+.ke-plan.ke-full .ke-studio-main{min-height:0}
+.ke-plan.ke-full .ke-studio-side{max-height:none}
+@media(max-width:900px){.ke-studio{grid-template-columns:1fr}.ke-studio-rail{flex-direction:row;flex-wrap:wrap;position:static}.ke-rail-btn{flex:1 1 70px}.ke-studio-side{max-height:none}}
 .ke-plan-furnish{display:flex;flex-direction:column;gap:8px}
 .ke-plan-bar select{width:auto;max-width:240px;flex:0 0 auto}
 .ke-plan-tools .ke-town-tick input{width:auto;flex:0 0 auto}
@@ -1920,9 +1974,9 @@ export const ENCYCLOPEDIA_STYLE = `
 .ke-town-tick input{width:auto}
 .ke-plan-issues{display:flex;flex-direction:column;gap:8px}
 .ke-plan-issue{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--rs-line);border-radius:12px;background:var(--rs-panel)}
-.ke-plan.ke-full .ke-plan-cards,.ke-plan.ke-full .ke-plan-issues{display:none}
+.ke-plan-preview svg{display:block;width:100%;height:auto;max-height:64vh}
+@media(min-width:901px){.ke-plan.ke-full .ke-studio{grid-template-rows:minmax(0,1fr)}.ke-plan.ke-full .ke-studio-side{min-height:0}}
 .ke-plan.ke-full{position:fixed;inset:0;z-index:40;background:var(--rs-bg);backdrop-filter:blur(40px);padding:12px 16px;box-sizing:border-box;overflow:auto}
-.ke-plan.ke-full .ke-plan-make{display:none}
 .ke-plan.ke-full .ke-plan-scroll{flex:1 1 0;min-height:240px;overflow:hidden}
 .ke-plan.ke-full .ke-plan-scroll svg{width:100%;height:100%}
 /* a floating window is stretched over the whole screen too */
@@ -2111,6 +2165,7 @@ button.ke-hit:hover{background:var(--k-accent-soft)}
 .ke-cityface{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;font-size:10.5px;line-height:1.15;text-align:center}
 .ke-cityface img,.ke-cityface .ke-pinbubble-none{width:46px;height:46px;border-radius:50%;object-fit:cover;font-size:18px;background:var(--k-accent-soft)}
 .ke-cityface>span:last-child{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.ke-citycards-list{gap:4px 14px;flex-wrap:wrap;max-height:160px;overflow:auto}.ke-citycards .ke-town-tick input{width:auto}.ke-citybuild{display:flex;flex-direction:column;gap:8px}.ke-citybuild-row{gap:10px;flex-wrap:wrap;align-items:flex-end}.ke-citybuild-row .ke-field{flex:1 1 180px;min-width:0}.ke-citybuild input,.ke-citybuild select{width:100%;box-sizing:border-box}
 .ke-citynew{display:flex;flex-direction:column;gap:8px}.ke-citynew select{width:auto}.ke-citynew input{flex:1 1 200px;width:auto;min-width:0}
 .ke-mseg{stroke:var(--k-accent);opacity:.55}
 .ke-mroad{stroke:var(--k-warn,var(--k-accent));stroke-linejoin:round;stroke-linecap:round;opacity:.85;cursor:help}
@@ -2149,7 +2204,6 @@ button.ke-hit:hover{background:var(--k-accent-soft)}
 .ke-pinfilters{display:flex;flex-wrap:wrap;gap:6px}
 .ke-pinfilters .ke-pinkind{width:auto;flex:0 0 auto}
 .ke-pinfilters input{width:auto;flex:1 1 220px}
-.ke-town-draw{display:flex;flex-direction:column;gap:8px}
 .ke-town-wish{width:100%;box-sizing:border-box}
 .ke-pinchip{-webkit-appearance:none;appearance:none;padding:3px 11px;border:1px solid var(--rs-line);border-radius:999px;background:var(--rs-panel);color:var(--k-text);font:inherit;font-size:13px;cursor:grab;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ke-pinchip:hover{border-color:var(--k-accent)}

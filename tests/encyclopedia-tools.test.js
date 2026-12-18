@@ -608,3 +608,64 @@ test('the map: a road says its words in a tip of our own, pins have signs by the
     assert.equal(encyclopedia.data.maps[0].hideNames, true);
   } finally { studio.destroy(); }
 });
+
+test('«На карте» of a card goes to the map and rings the place; the card does not stay over it', async () => {
+  const { studio, root, encyclopedia } = harness({ tab: 'encyclopedia' });
+  try {
+    await toolWorld(encyclopedia);
+    const { addEntry } = await import('../src/core/worlds.js');
+    const { addMap, setPin } = await import('../src/core/worlds-maps.js');
+    const worldId = encyclopedia.data.worlds[0].id;
+    const town = encyclopedia.apply(data => addEntry(data, { worldId, type: 'city', name: 'Аспенвич' })).entry;
+    const lost = encyclopedia.apply(data => addEntry(data, { worldId, type: 'city', name: 'Морталия' })).entry;
+    const map = encyclopedia.apply(data => addMap(data, { worldId, name: 'Мир', image: 'user/images/map.png', width: 4000, height: 3000 })).map;
+    encyclopedia.apply(data => setPin(data, map.id, town.id, 1000, 700));
+    const go = async id => { encyclopedia.requestFocus(id); await flush(); byText(root, 'На карте').click(); await flush(); };
+    await go(town.id);
+    assert.ok(root.querySelector('svg.ke-mapsvg'), 'the map is shown');
+    assert.equal(root.querySelector('.ke-peek-box'), null, 'no card over the map');
+    assert.ok(root.querySelector('circle.ke-mfound'), 'the place is ringed');
+    assert.equal(root.querySelector('circle.ke-mfound').getAttribute('cx'), '1000');
+    await go(lost.id);
+    assert.ok(root.querySelector('svg.ke-mapsvg'));
+    assert.equal(root.querySelector('.ke-peek-box'), null);
+  } finally { studio.destroy?.(); }
+});
+
+test('«Построить карту города»: an invented town appears with its new places and names, and can be drawn anew', async () => {
+  let encyclopediaRef;
+  const { redrawCity } = await import('../src/integration/city-build.js');
+  const { generateCity } = await import('../src/core/city-gen.js');
+  const draw = async () => 'data:image/jpeg;base64,AAAA';
+  let asked = null;
+  const callbacks = {
+    onCityBuild: async spec => {
+      asked = spec;
+      const places = [{ id: 'new-0', name: 'Аптека Мори', essence: 'Аптека.', sections: [{ title: 'Планировка', text: 'Зал.' }] }];
+      const town = generateCity({ seed: 3, style: spec.style, roads: ['улица Один'], places });
+      return { imageDataUrl: await draw(), width: town.width, height: town.height, kmPerPx: town.metres / 1000, labels: town.labels, build: { source: 'gen', seed: 3, style: spec.style, water: '', roads: ['улица Один'], districts: [] }, spots: town.spots, places };
+    },
+    onCityRedraw: async ({ build, places }) => redrawCity(build, places, { draw }),
+    onEncyclopediaMapAdd: async ({ worldId, name, width, height }) => {
+      const { addMap } = await import('../src/core/worlds-maps.js');
+      return { mapId: encyclopediaRef.apply(data => addMap(data, { worldId, name, image: 'user/images/map.jpg', width, height })).map.id };
+    },
+    onEncyclopediaMapReplace: async () => {},
+  };
+  const { studio, root, encyclopedia } = harness({ tab: 'emap', callbacks });
+  encyclopediaRef = encyclopedia;
+  try {
+    await toolWorld(encyclopedia);
+    byText(root, 'Построить').click();
+    for (let i = 0; i < 8; i += 1) await flush();
+    assert.equal(asked.source, 'gen');
+    const map = () => encyclopedia.data.maps[0];
+    assert.equal(map().pins.length, 1);
+    assert.ok(encyclopedia.data.entries.some(entry => entry.name === 'Аптека Мори'));
+    assert.equal(root.querySelector('.ke-citynames')?.getElementsByTagName('textPath')[0]?.textContent, 'улица Один');
+    byText(root, '🎲 Другая планировка').click();
+    for (let i = 0; i < 8; i += 1) await flush();
+    assert.equal(map().build.seed, 4);
+    assert.equal(map().pins.length, 1);
+  } finally { studio.destroy?.(); }
+});

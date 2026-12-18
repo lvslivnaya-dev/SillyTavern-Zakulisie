@@ -110,32 +110,3 @@ export function firstSentence(text, max = 120) {
   const sentence = match ? match[1] : clean;
   return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
 }
-
-/**
- * Справочник карточками: [{ id, title, note, cards: [{ id, cover, title, badge, summary, parts: [[подпись, текст]] }] }].
- * cover — значок на обложке («о чём карточка»). Тексты берутся из тех же таблиц выше, ничего не дублируется.
- */
-export function guideSections({ typeLabels, groupLabels, entryGroups }) {
-  const intro = [
-    { id: 'intro-0', cover: '📚', title: 'Запись — это одна вещь', badge: '', summary: 'Город, зверь, народ, правило магии, валюта: каждому своя запись.', parts: [['', 'Энциклопедия — это записи о вашем мире. Одна запись — одна вещь: город, зверь, народ, правило магии, валюта.']] },
-    { id: 'intro-1', cover: '🎯', title: 'Базовая информация и разделы', badge: '', summary: '«Базовая информация» — одна-две строки, что это. Подробности — в разделах.', parts: [['', 'У записи есть «Базовая информация» (одна-две строки: что это) и разделы (подробности). «Базовая информация» уходит модели, как только запись упомянули. Каждый раздел уходит по своему правилу «когда уходит».']] },
-    { id: 'intro-2', cover: '🧠', title: 'Зачем всё это', badge: '', summary: 'Модель получает не весь мир сразу, а только нужное сцене.', parts: [['', 'Модель не получает весь мир сразу, а только то, что нужно сцене. Что именно уйдёт в данный момент и почему, показывает страница «Энциклопедия миров» в настройках (Настройки Закулисья → Модули)']] },
-  ];
-  const where = WHERE_TO_PUT.map(([want, to, how, cover], index) => ({ id: `where-${index}`, cover, title: want, badge: `→ ${to}`, summary: firstSentence(how), parts: [['Куда это идёт', to], ['Как оформить', how]] }));
-  const rules = RULES_GUIDE.map(([name, what, example, cover], index) => ({ id: `rule-${index}`, cover, title: name, badge: '', summary: firstSentence(what), parts: [['Что делает', what], ['Когда брать', example]] }));
-  const tips = TIPS.map(([head, text, cover], index) => ({ id: `tip-${index}`, cover, title: head, badge: '', summary: firstSentence(text), parts: [['', text]] }));
-  const types = [];
-  for (const [group, list] of Object.entries(entryGroups)) {
-    for (const type of list) {
-      const [when, notHere, example, sections, cover] = TYPE_GUIDE[type] ?? ['', '', '', '', '📄'];
-      types.push({ id: `type-${type}`, cover, title: typeLabels[type] ?? type, badge: groupLabels[group] ?? group, summary: firstSentence(when), parts: [['Когда выбирать', when], ['Не сюда', notHere], ['Пример', example], ['Обычные разделы', sections]] });
-    }
-  }
-  return [
-    { id: 'intro', title: 'Как это устроено', note: '', cards: intro },
-    { id: 'where', title: 'Что куда писать', note: 'Найдите, что хотите записать. Нажмите на карточку: там куда это идёт и как оформить.', cards: where },
-    { id: 'rules', title: 'Правило «когда уходит»', note: 'Правило стоит у каждого раздела. Если сомневаетесь, берите «Когда рядом связанное» или «Когда назван»: это безопасно. «Всегда» и «Когда упомянут» тратят лимит быстрее всего.', cards: rules },
-    { id: 'tips', title: 'Советы', note: '', cards: tips },
-    { id: 'types', title: 'Что значит каждый тип записи', note: 'Тип выбирается в карточке записи. От него зависит только то, в какой вкладке запись лежит и какие вопросы задаёт описание по картинке; правила и разделы вы настраиваете сами.', cards: types },
-  ];
-}

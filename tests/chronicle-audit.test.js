@@ -68,9 +68,9 @@ test('a stale scene hides nothing: its messages go to the model as they are', ()
   assert.deepEqual(summarizedMarks(chat, audited).map(mark => mark.messageIndex), [4, 5, 6, 7]);
 });
 
-test('the mode is kept per chat, auto by default', () => {
-  assert.equal(normalizeChronicle({ summaries: [] }).mode, 'auto');
-  assert.equal(normalizeChronicle(setChronicleMode(emptyChronicle(), 'manual')).mode, 'manual');
+test('the mode is kept per chat, by hand by default (since 2026-12-17)', () => {
+  assert.equal(normalizeChronicle({ summaries: [] }).mode, 'manual');
+  assert.equal(normalizeChronicle(setChronicleMode(emptyChronicle(), 'auto')).mode, 'auto');
   assert.throws(() => setChronicleMode(emptyChronicle(), 'сам'));
 });
 

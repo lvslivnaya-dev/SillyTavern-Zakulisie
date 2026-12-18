@@ -172,40 +172,6 @@ test('top bar button sits after the persona button and mirrors the open state', 
   assert.equal(document.getElementById('ku-topbar-button'), null);
 });
 
-test('factors sheet opens with the line end point, and saving sends it for that line only', async () => {
-  const saved = [];
-  let studio;
-  const snapshot = sampleState();
-  const line = snapshot.pairs[0];
-  line.goal = 'Ран признаёт её равной';
-  const errors = captureErrors(() => {
-    studio = createRelationshipStudio({
-      store: { getSnapshot: () => snapshot }, open: true, layout: { mode: 'window', tab: 'overview' },
-      onSetFactors: payload => { saved.push(payload); },
-      onPairTropes: () => [],
-      directionPresets: () => [{ id: 'romance', label: 'Романтика' }],
-    });
-    const shadow = studio.element.shadowRoot;
-    shadow.querySelector('.gear-toggle').click(); // the gear of the line holds the growth factors
-    [...shadow.querySelectorAll('button')].find(node => node.textContent === 'Факторы роста…').click();
-  });
-  try {
-    assert.deepEqual(errors, [], errors.join('\n'));
-    const shadow = studio.element.shadowRoot;
-    const goal = shadow.querySelector('.factors-sheet .goal-field');
-    assert.ok(goal, 'end point field is in the sheet');
-    assert.equal(goal.value, 'Ран признаёт её равной');
-    goal.value = 'Новая цель';
-    [...shadow.querySelectorAll('.factors-sheet button')].find(node => node.textContent === 'Сохранить').click();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.equal(saved.length, 1);
-    assert.equal(saved[0].goal, 'Новая цель');
-    assert.equal(saved[0].sourceId, line.from);
-    assert.equal(saved[0].targetId, line.to);
-  } finally {
-    studio?.destroy();
-  }
-});
 
 test('the eye of a line in «Обзор пар» hides it in the drawer (not in a widget): it asks for that line only and tells the state', async () => {
   const asked = [];
@@ -236,30 +202,6 @@ test('the eye of a line in «Обзор пар» hides it in the drawer (not in 
   }
 });
 
-test('headcanons: ticking three characters opens a group', () => {
-  const asked = [];
-  let studio;
-  const errors = captureErrors(() => {
-    studio = createRelationshipStudio({
-      store: { getSnapshot: sampleState }, open: true, layout: { mode: 'window', tab: 'headcanons' },
-      // The page also asks for each line's pair key ({ firstId, secondId }) while it renders.
-      onHeadcanonKey: ({ ids, firstId, secondId }) => { if (ids) asked.push(ids); return [...(ids ?? [firstId, secondId])].sort().join('|'); },
-    });
-    const shadow = studio.element.shadowRoot;
-    [...shadow.querySelectorAll('button')].find(node => node.textContent.startsWith('Хедканон'))?.click(); // the chat's own headcanons show under the chosen type
-    const boxes = [...shadow.querySelectorAll('.roster-item input')];
-    for (const box of boxes) { box.checked = true; box.dispatchEvent(new window.Event('change')); }
-    const open = [...shadow.querySelectorAll('button')].find(node => node.textContent === 'Открыть');
-    if (!open || boxes.length !== 3) throw new Error(`boxes=${boxes.length}; buttons: ${[...shadow.querySelectorAll('.content button')].map(node => node.textContent).join(' | ')}`);
-    open.click();
-  });
-  try {
-    assert.deepEqual(errors, [], errors.join('\n'));
-    assert.equal(asked[0].length, 3);
-  } finally {
-    studio?.destroy();
-  }
-});
 
 test('"what the model gets": one card per block in request order, each saying what and where from, content in words, exact text apart', async () => {
   const { describeBlocks } = await import('../src/integration/prompt-overview.js');
@@ -523,29 +465,6 @@ test('triangle setup: every line gets its own per-scale pace editor', () => {
   } finally { studio?.destroy(); }
 });
 
-test('line factors: the model\'s reading of the pair is shown, list factors keep their lines', () => {
-  const base = sampleState();
-  const pair = base.pairs[0];
-  pair.factors = [{ scaleId: 'trust', direction: 'up', text: 'Слово:\n• держит слово\n• прикрывает\n• молчит о тайне' }];
-  const snapshot = { ...base, ui: { ...base.ui, analyses: { [pair.id]: { subject: 'Ран ценит силу.', object: 'Судзу тихая.', dynamic: 'Он старше.' } } } };
-  let studio;
-  const errors = captureErrors(() => {
-    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, open: true, layout: { mode: 'window', tab: 'overview' }, callbacks: { onPairTropes: () => [], onDirectionPresets: () => [] } });
-    studio.open?.();
-  });
-  try {
-    assert.deepEqual(errors, [], errors.join('\n'));
-    const shadow = studio.element.shadowRoot;
-    shadow.querySelector('.gear-toggle').click();
-    const open = [...shadow.querySelectorAll('button')].find(item => /Факторы роста/.test(item.textContent));
-    assert.ok(open, 'a factors button in the gear of the line');
-    open.click();
-    const box = shadow.querySelector('.factor-analysis');
-    assert.ok(box && !box.hidden, 'analysis shown');
-    assert.match(box.textContent, /Чьи чувства: Ран ценит силу/);
-    assert.match(shadow.querySelector('.factor-row textarea').value, /\n• прикрывает\n/);
-  } finally { studio?.destroy(); }
-});
 
 const embeddedPersona = (extra = {}, { library, options = {} } = {}) => {
   const base = sampleState();
@@ -1443,50 +1362,6 @@ test('songs page: the library, the recognition check, adding a song, saving a fi
   } finally { studio?.destroy(); }
 });
 
-test('headcanons page, the library: records of the library with a type, cards and AU; saving and migration go to the callbacks', async () => {
-  const calls = [];
-  const base = sampleState();
-  const snapshot = {
-    ...base, personaAu: [],
-    locationLibrary: { folders: [{ id: 'f1', name: 'Все' }], locations: [], items: [], characters: [
-      { id: 'c1', folderId: 'f1', name: 'Ран', aliases: [], sections: [] }, { id: 'c2', folderId: 'f1', name: 'Судзу', aliases: [], persona: true, sections: [] }],
-    bonds: [{ id: 'b1', type: 'memory', text: 'Они помнят дождь', cardIds: ['c1', 'c2'], au: ['au1'] }, { id: 'b2', type: 'tension', text: 'Спор о деньгах', cardIds: ['c1'], au: [] }] },
-    personaCards: { enabled: true, au: [{ id: 'au1', name: 'Универ' }], cards: [] },
-    bondsNow: ['b2'], bondsChat: { headcanon: { ready: 2, skipped: 1 }, memory: { ready: 1, skipped: 0 }, tension: { ready: 0, skipped: 0 } },
-  };
-  let studio;
-  const errors = captureErrors(() => {
-    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, open: true, layout: { mode: 'window', tab: 'headcanons' }, callbacks: {
-      onBondSave: payload => { calls.push(['save', payload]); },
-      onBondsMigrate: () => { calls.push(['migrate']); return { moved: 2, skipped: 1 }; },
-    } });
-  });
-  try {
-    assert.deepEqual(errors, [], errors.join('\n'));
-    const shadow = studio.element.shadowRoot;
-    const text = shadow.textContent;
-    assert.match(text, /Они помнят дождь/);
-    assert.match(text, /Ран · Судзу \(персона\)/, 'the persona is told apart');
-    assert.match(text, /сейчас уходит модели/);
-    assert.ok([...shadow.querySelectorAll('button')].some(item => item.textContent.startsWith('Напряжение · ') && item.title.startsWith('В библиотеке: 1')), 'chips of the types: library + this chat, told apart in the title');
-    [...shadow.querySelectorAll('button')].find(item => item.textContent === 'Перенести в библиотеку').click();
-    assert.equal(calls[0][0], 'migrate');
-    assert.match(shadow.textContent, /хедканонов: 3/, 'what the chat holds, by type');
-  assert.doesNotMatch(shadow.textContent, /воспоминаний:/, 'memories are milestones among the events now');
-    [...shadow.querySelectorAll('button')].find(item => item.textContent === '+ Запись').click();
-    const field = shadow.querySelector('textarea[aria-label="Текст записи"]');
-    field.value = 'Ран провожает её домой';
-    field.dispatchEvent(new window.Event('input'));
-    [...shadow.querySelectorAll('.ku-bond-form button')].find(item => item.textContent.startsWith('Герои')).click(); // the heroes are ticked in a little window
-    const tick = shadow.querySelector('.ku-bond-form input[aria-label="Ран"]');
-    tick.checked = true;
-    tick.dispatchEvent(new window.Event('change'));
-    [...shadow.querySelectorAll('button')].find(item => item.textContent === 'Сохранить').click();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    const saved = calls.find(call => call[0] === 'save')[1];
-    assert.deepEqual([saved.fields.type, saved.fields.text, saved.fields.cardIds], ['headcanon', 'Ран провожает её домой', ['c1']]);
-  } finally { studio?.destroy(); }
-});
 
 test('a redraw keeps where every scrolled list was (the content, and a list inside it)', async () => {
   let studio;

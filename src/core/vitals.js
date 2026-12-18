@@ -6,7 +6,6 @@
  */
 
 export const MEAL_SIZES = Object.freeze(['light', 'full', 'heavy']);
-export const MEAL_LABEL = Object.freeze({ light: 'перекус', full: 'обычная еда', heavy: 'плотно, много' });
 /** One meal of this size feels like this many ordinary hours: a heavy one keeps you full longer. */
 const SIZE_FACTOR = Object.freeze({ light: 0.6, full: 1, heavy: 1.6 });
 /** Sleep shorter than this leaves a debt: it counts as if they were already awake that much longer. */
@@ -49,7 +48,6 @@ export function energyOf(clock, vitals) {
 
 /** Arousal fades by itself: one level in this many hours (level 3 is gone after about four and a half). */
 const AROUSAL_HOURS_PER_LEVEL = 1.5;
-export const AROUSAL_LABEL = Object.freeze({ 1: 'лёгкое возбуждение', 2: 'возбуждён(а)', 3: 'сильное возбуждение, на пределе' });
 
 /** { level: 1 | 2 | 3, hours } or null (unknown, or already faded away). It cools by itself with the story clock. */
 export function arousalOf(clock, vitals) {

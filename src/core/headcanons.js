@@ -114,6 +114,9 @@ export function addHeadcanons(state, key, texts, { source = 'manual', messageId 
       entry.items.push({
         id, text, enabled: true, source, createdAt: new Date().toISOString(),
         ...(known.length && known.some(who => !members.includes(who)) ? { knownBy: known } : {}),
+        // a fact that came out («Открылось»): who knows it is said outright, by default the people it is about
+        ...(given?.shelf === 'open' ? { shelf: 'open', knowers: [...new Set((Array.isArray(given.knowers) ? given.knowers : members).map(String))], ...(given.hidden ? { hidden: true } : {}) } : {}),
+        ...(given?.status === 'forming' || given?.status === 'broken' ? { status: given.status } : {}),
         ...(messageId != null ? { messageId: String(messageId) } : {}),
       });
       ids.push(id);
@@ -157,6 +160,14 @@ export function dropAutoHeadcanons(state, shouldDrop) {
   return { headcanons: all, dropped };
 }
 
+const HABIT_NOTE = { forming: ' (only starting to form)', broken: ' (usual until lately, now broken, and both notice it)' };
+
+/** A fact that came out: who knows it, and that nobody else does. It outranks the card. */
+function factLine(state, pair, item) {
+  const knowers = (item.knowers ?? []).filter(id => state.entities?.[id]).map(id => state.entities[id].name);
+  return `fact[${pair.label}] (${knowers.length ? `known only to ${knowers.join(', ')}` : 'nobody knows it yet'}${item.hidden ? ', deliberately hidden' : ''}): ${item.text}`;
+}
+
 /**
  * Pick headcanons for the prompt. `score(item, pair)` ranks them (semantic
  * similarity, or a mention-based fallback); items scoring <= 0 are skipped.
@@ -180,7 +191,9 @@ export function selectHeadcanons(state, { score, limit = 8, maxCharacters = 1200
     // Who knows it: the group itself, unless the fact says more people do.
     const knownBy = (candidate.item.knownBy ?? []).filter(id => state.entities?.[id]);
     const extra = knownBy.filter(id => !candidate.pair.ids.includes(id)).map(id => state.entities[id].name);
-    const line = `headcanon[${candidate.pair.label}${extra.length ? ` + known to ${extra.join(', ')}` : ''}]: ${candidate.item.text}`;
+    const line = candidate.item.shelf === 'open'
+      ? factLine(state, candidate.pair, candidate.item)
+      : `headcanon[${candidate.pair.label}${extra.length ? ` + known to ${extra.join(', ')}` : ''}]${HABIT_NOTE[candidate.item.status] ?? ''}: ${candidate.item.text}`;
     if (size + line.length + 1 > maxCharacters) continue;
     lines.push(line);
     size += line.length + 1;

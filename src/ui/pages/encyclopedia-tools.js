@@ -34,6 +34,7 @@ export function createEncyclopediaToolPages(ctx) {
   const mapView = createMapView({ ctx, enc, invoke, attempt, setStatus, openEntry: openCard, showWorld, typeLabel: type => TYPE_LABELS[type] ?? type, groupLabels: GROUP_LABELS });
   // «Карта» of the side menu of the encyclopedia is this same map
   ctx.mapOfWorld = (data, worldId) => { onEncyclopediaPage = true; return mapView.renderMap(data, worldId); };
+  ctx.showOnMap = (data, worldId, ids) => mapView.showEntry(data, worldId, ids);
   const graphView = createGraphView({ ctx, enc, attempt, openEntry: openCard, typeLabel: type => TYPE_LABELS[type] ?? type, groupLabels: GROUP_LABELS });
 
   const notice = (title, text, ...actions) => element('div', { className: 'card' }, [element('h3', { text: title }), element('p', { className: 'muted', text }), ...(actions.length ? [element('div', { className: 'ku-row', style: { gap: '8px' } }, actions)] : [])]);

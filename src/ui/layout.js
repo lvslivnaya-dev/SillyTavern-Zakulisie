@@ -17,7 +17,6 @@ export const NAV_GROUPS = Object.freeze([
     ['encyclopedia', 'Энциклопедия миров', 'book'],
     ['emap', 'Карта', 'pin'],
     ['egraph', 'Связи', 'people'],
-    ['places', 'Локации', 'pin'],
     ['cards', 'Библиотека персонажей', 'card'],
     ['wardrobe', 'Гардероб', 'shirt'],
     ['calendar', 'Календарь', 'calendar'],
@@ -29,7 +28,7 @@ export const NAV_GROUPS = Object.freeze([
   ]) }),
   Object.freeze({ id: 'relations', title: 'Отношения', items: Object.freeze([
     ['overview', 'Обзор пар', 'heart'],
-    ['headcanons', 'Записи', 'spark'],
+    ['headcanons', 'Между ними', 'spark'],
     ['triangles', 'Треугольники', 'triangle'],
   ]) }),
   Object.freeze({ id: 'system', title: 'Система', items: Object.freeze([
@@ -58,12 +57,11 @@ export const RELATION_TABS = Object.freeze(new Set(NAV_GROUPS.find(group => grou
 export const WINDOWS = Object.freeze([
   Object.freeze({ id: 'scene', title: 'Сцена', iconClass: 'fa-clapperboard', tabs: Object.freeze(['scene', 'characters', 'chronicle', 'events', 'secrets', 'setup']) }),
   Object.freeze({ id: 'relations', title: 'Отношения', subtitle: 'Что герои чувствуют друг к другу', iconClass: 'fa-heart', tabs: Object.freeze(['overview', 'headcanons', 'triangles']) }),
-  // no button: the characters live in the worlds of the encyclopedia now; this window opens from its «Архив» (folders, loading of notes)
+  // no button: the characters live in the worlds of the encyclopedia now; this window is only the editor of a card they open
   Object.freeze({ id: 'cards', title: 'Библиотека персонажей', subtitle: 'Кто они, как выглядят и что о них известно', iconClass: 'fa-address-card', hidden: true, tabs: Object.freeze(['cards']) }),
   Object.freeze({ id: 'encyclopedia', title: 'Энциклопедия миров', subtitle: 'Миры, места, существа, народы и правила', iconClass: 'fa-globe', tabs: Object.freeze(['encyclopedia']) }),
   Object.freeze({ id: 'emap', hidden: true, title: 'Карта', subtitle: 'Карты, улицы и булавки; дороги и способы передвижения', iconClass: 'fa-map', tabs: Object.freeze(['emap']) }),
   Object.freeze({ id: 'egraph', title: 'Связи', subtitle: 'Что с чем связано в мире', iconClass: 'fa-diagram-project', tabs: Object.freeze(['egraph']) }),
-  Object.freeze({ id: 'places', title: 'Локации', subtitle: 'Где происходит сцена', iconClass: 'fa-location-dot', hidden: true, tabs: Object.freeze(['places']) }),
   Object.freeze({ id: 'wardrobe', title: 'Гардероб', subtitle: 'Во что одеты герои и что у них с собой', iconClass: 'fa-shirt', tabs: Object.freeze(['wardrobe']) }),
   Object.freeze({ id: 'quests', title: 'Квесты', subtitle: 'Что герои ведут и что откладывают', iconClass: 'fa-flag', tabs: Object.freeze(['quests']) }),
   Object.freeze({ id: 'calendar', title: 'Календарь и погода', subtitle: 'Время, даты, праздники и погода истории', iconClass: 'fa-calendar-days', tabs: Object.freeze(['calendar']) }),

@@ -166,6 +166,11 @@ export function recordProposals(state, result) {
     if (!found || found.item.enabled === false || update.text === found.item.text) continue;
     proposals.push({ kind: 'headcanon-update', key: found.key, itemId: found.item.id, oldText: found.item.text, text: update.text ?? '', why: update.why ?? '' });
   }
+  for (const found of result.factKnown ?? []) {
+    const fact = headcanonOf.get(found.id);
+    if (!fact || fact.item.shelf !== 'open' || !state.entities?.[found.who] || (fact.item.knowers ?? []).includes(found.who)) continue;
+    proposals.push({ kind: 'fact-known', key: fact.key, itemId: fact.item.id, who: found.who });
+  }
   const tensionOf = new Map();
   for (const item of state.records?.tensions ?? []) tensionOf.set(item.id, { item, owner: { shared: true, itemId: item.id } });
   for (const relation of Object.values(state.relationships ?? {})) {
@@ -299,7 +304,7 @@ export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCha
   const headcanons = [];
   for (const item of result.headcanons ?? []) {
     const ids = [...new Set(item.participantIds.map(resolveId).filter(Boolean))];
-    if (ids.length < 2 || ids.length !== item.participantIds.length) continue;
+    if (!ids.length || ids.length !== item.participantIds.length) continue;
     const key = [...ids].sort().join('|');
     const knownBy = [...new Set((item.knownBy ?? []).map(resolveId).filter(Boolean))];
     if (allowedHeadcanons.has(key)) headcanons.push({ key, text: item.text, ...(knownBy.length ? { knownBy } : {}) });

@@ -26,21 +26,25 @@ const PLACEHOLDERS = { places: 'Новая локация', items: 'Новая �
 const IDS = { places: 'place', items: 'thing', characters: 'card' };
 const LABELS = { places: 'Локации', items: 'Вещи', characters: 'Карточки' };
 
-/** settings.locationLibrary, repaired once per session and cached. */
-export function createLocationLibraryStore({ settings, save, onChange }) {
+/**
+ * The people of the worlds (folders, cards of characters and personas, bonds), repaired once per session and cached.
+ * `backing` ({ read() → the saved library or null, write(library) }): where it lives. The encyclopedia's own file (worlds-store.js) in the
+ * tavern; without it, `settings().locationLibrary` (the old place; the tests use it).
+ */
+export function createLocationLibraryStore({ settings, save, onChange, backing = null }) {
   let cache = null;
   return {
     get() {
       if (!cache) {
-        try { cache = normalizeLibrary(settings().locationLibrary); }
+        try { cache = normalizeLibrary(backing ? backing.read() : settings().locationLibrary); }
         catch (error) { console.error('[Kulisy] Location library could not be read; starting empty.', error); cache = emptyLibrary(); }
       }
       return cache;
     },
     set(next) {
       cache = normalizeLibrary(next);
-      settings().locationLibrary = cache;
-      save();
+      if (backing) backing.write(cache);
+      else { settings().locationLibrary = cache; save(); }
       try { onChange?.(); } catch (error) { console.error('[Kulisy] Library change listener failed.', error); }
       return cache;
     },

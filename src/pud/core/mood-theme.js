@@ -32,7 +32,6 @@ export const DEFAULT_RULES = Object.freeze([
 /** Версия набора начальных правил: у кого правила уже сохранены, недостающие погодные дописываются один раз. */
 export const RULES_VERSION = 3;
 
-export const MOOD_THEME_DEFAULTS = Object.freeze({ enabled: false, strength: 100, rules: DEFAULT_RULES });
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const hourOrNull = value => (value === null || value === '' || value === undefined || !Number.isFinite(Number(value)) ? null : clamp(Math.round(Number(value)), 0, 23));

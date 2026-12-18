@@ -249,7 +249,7 @@ export function createWorldPages(ctx) {
     if (dropped.length) {
       main.append(element('div', { className: 'ku-fit ku-row dropped' }, [
         element('span', { className: 'ku-small', text: `Описания из гардероба не влезли в сцену: ${dropped.map(nameOf).join(', ')}. Модель знает только, во что одеты, без подробностей. ${ctx.needText?.(state.looksFit) ?? ''}` }),
-        button('Поднять объём сцены', 'btn small', () => ctx.openSettingsSection?.('scene', { focus: 'Объём сцены' })),
+        button('Увеличить объём', 'btn small', () => ctx.openSettingsSection?.('prompt', { focus: 'Общий объём' })),
       ]));
     }
 
@@ -608,14 +608,8 @@ export function createWorldPages(ctx) {
 
   function renderPlaces() {
     const view = element('div', { className: 'records-view' });
-    const tabs = element('div', { className: 'ku-tabs', role: 'tablist' });
-    for (const [key, label] of [['library', 'Библиотека'], ['chat', 'В этом чате']]) {
-      const tab = button(label, placesTab === key ? 'on' : '', () => { placesTab = key; render(); });
-      tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-selected', String(placesTab === key));
-      tabs.append(tab);
-    }
-    view.append(tabs, placesTab === 'chat' ? renderChatPlaces() : ctx.renderLibrary('places'));
+    // the places of the worlds live in the encyclopedia; here only what this chat holds
+    view.append(renderChatPlaces());
     return view;
   }
 
@@ -809,7 +803,7 @@ export function createWorldPages(ctx) {
         ...(issue.status === 'dropped' ? [element('p', { className: 'muted ku-small', text: ctx.needText?.(snapshot().looksFit) ?? '' })] : []),
         element('div', { className: 'record-actions' }, [
           issue.status === 'dropped'
-            ? button('Поднять объём сцены', 'btn primary', () => ctx.openSettingsSection?.('scene', { focus: 'Объём сцены' }))
+            ? button('Увеличить объём', 'btn primary', () => ctx.openSettingsSection?.('prompt', { focus: 'Общий объём' }))
             : button('Поднять лимит описаний', 'btn primary', () => ctx.openSettingsSection?.('scene', { focus: 'Описание одной вещи' })),
           button('Открыть гардероб', 'btn', () => ctx.openDossier?.(issue.entityId, 'wardrobe'), 'Посмотреть и сократить описания'),
         ]),
