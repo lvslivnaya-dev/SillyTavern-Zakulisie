@@ -165,7 +165,7 @@ import { createReminders, createWorldCallbacks } from './src/integration/world-a
 import { linkedCards } from './src/integration/location-links.js';
 import { linkedItems } from './src/integration/item-links.js';
 import { cardLinks, cardNameForms, cardsByEntity, closetsByEntity } from './src/integration/card-links.js';
-import { cardDigest, digestFor, mindsFor, planCards } from './src/integration/card-prompt.js';
+import { cardDigest, digestFor, introOf, mindsFor, planCards } from './src/integration/card-prompt.js';
 import { translateSections } from './src/integration/card-translate.js';
 import { generateCardSections } from './src/integration/card-generate.js';
 import { mentionedRecords } from './src/core/mentions.js';
@@ -1120,12 +1120,13 @@ async function initKulisy() {
     return directionState().cues.flatMap(cue => (cue.kind === 'call' || cue.kind === 'enter' ? [cue.entityId] : cue.kind === 'scene' || cue.kind === 'story' ? (cue.castIds ?? []) : []));
   }
   /** The user's fresh post and the reply before it, apart: a name in the post weighs more than one in the reply. A reply being swiped is not counted. */
-  function gateTexts(chat) {
+  function gateTexts(chat, extra = '') {
     const messages = (chat ?? []).filter(message => message && !message.is_system);
     const last = messages.findLastIndex(message => message.is_user);
-    if (last < 0) return { namedText: '', replyText: String(messages.at(-1)?.mes ?? '') };
+    // `extra`: her own words for the one-shot kick («введи Махито») name people for this reply too, though they are not a post
+    if (last < 0) return { namedText: String(extra ?? ''), replyText: String(messages.at(-1)?.mes ?? '') };
     const before = messages.slice(0, last).findLast(message => !message.is_user);
-    return { namedText: String(messages[last].mes ?? ''), replyText: String(before?.mes ?? '') };
+    return { namedText: [String(messages[last].mes ?? ''), String(extra ?? '')].filter(Boolean).join('\n'), replyText: String(before?.mes ?? '') };
   }
   // Why the preview shows what it shows: how many are on, how many fit the scene, how they were picked.
   let headcanonInfo = { enabled: 0, picked: 0, method: 'mentions', disabled: false };
@@ -1546,7 +1547,7 @@ async function initKulisy() {
     // Stage directions («пнуть»): only the cues in force for this reply.
     promptParts.direction = '';
     try {
-      promptParts.direction = settings.enabled ? [buildDirectionPrompt(state, directionState(), { presentIds: presentIds(state) }), wishPrompt(swipeWish), oneShotPrompt([...armedShots], { hero: heroPick && state.entities?.[heroPick]?.name, lengthMode: lengthPick, note: kickNote })].filter(Boolean).join('\n\n') : '';
+      promptParts.direction = settings.enabled ? [buildDirectionPrompt(state, directionState(), { presentIds: presentIds(state), introOf: id => introOf(cardsByEntity(state, locationLibrary.get()).get(id)) }), wishPrompt(swipeWish), oneShotPrompt([...armedShots], { hero: heroPick && state.entities?.[heroPick]?.name, heroEnters: Boolean(heroPick) && !presentIds(state).includes(heroPick), lengthMode: lengthPick, note: kickNote })].filter(Boolean).join('\n\n') : '';
       updateDirectionPrompt(ctx, promptParts.direction);
     } catch (error) { console.error('[Kulisy] Direction prompt failed.', error); }
     directionTokens = budget.spend(promptParts.direction);
@@ -1554,7 +1555,7 @@ async function initKulisy() {
     let namesBlock = '';
     try {
       if (settings.enabled && !state.ui?.namesOff) {
-        const { namedText, replyText } = gateTexts(ctx.chat);
+        const { namedText, replyText } = gateTexts(ctx.chat, kickNote);
         // The names are written in the cards (characters and the persona): those on stage, and any other named in the last posts.
         const here = new Set(presentIds(state));
         const byEntity = cardsByEntity(state, locationLibrary.get());
@@ -1704,14 +1705,14 @@ ${replyText}` });
       if (settings.enabled && settings.sendCards !== false) {
         const planned = planCards({
           state, library: locationLibrary.get(), config: settings.loreGate,
-          presentIds: [...presentIds(state), ...calledIds()],
+          presentIds: [...presentIds(state), ...calledIds(), ...(heroPick && state.entities?.[heroPick] ? [heroPick] : [])],
           mode: state.world?.clock?.mode ?? 'calm',
           turn: (ctx.chat ?? []).filter(message => message?.is_user && !message.is_system).length,
           tracker: cardTracker,
           extraNames: cardNameForms(state, locationLibrary.get(), normalizeNames(settings.nameLibrary), recognitionForms),
           races: cardRaces(),
           maxCharacters: budget.room(),
-          ...gateTexts(ctx.chat),
+          ...gateTexts(ctx.chat, kickNote),
         });
         cardsBlock = planned.block;
         cardsReport = planned.report;
@@ -1918,7 +1919,13 @@ ${replyText}` });
     // (the assistant and a post being written) can leave the chat's limit stuck at 120 tokens: empty replies.
     // The brevity is asked for in the prompt; only a connection profile (its own request) gets a token limit.
     if (gmSettings.profileId === 'main') return ctx.generateRaw({ prompt: request, trimNames: false });
-    if (gmSettings.profileId) return auxGenerate(ctx, { mode: 'profile', profileId: gmSettings.profileId, maxTokens }, request);
+    if (gmSettings.profileId) {
+      // a thinking model (Gemini and the like) spends the limit on its thoughts first: 1200 left nothing for the answer, and the reply came out as «…».
+      // The limit is the same as for her own model (askModel), never below 4000.
+      const room = Math.max(4000, Number(settings.askModel?.maxTokens) || 0, maxTokens);
+      const go = () => auxGenerate(ctx, { mode: 'profile', profileId: gmSettings.profileId, maxTokens: room }, request);
+      return quiet ? go() : withBusy('ассистент отвечает…', go);
+    }
     // her own model first (Закулисье → Система → «Сиеста: своя модель»); without one — like the other requests of Zakulisie
     const run = () => routedContext(ctx, settings, 'ask').generateRaw({ prompt: request, trimNames: false });
     return quiet ? run() : withBusy('ассистент отвечает…', run);

@@ -4,6 +4,8 @@
  * Хранится в settings.prompts: [{ id, name, text, isDefault }].
  */
 
+import { NARRATOR_PROMPT, NARRATOR_PROMPT_ID, NARRATOR_PROMPT_NAME } from './narrator-prompt.js';
+
 export const PROMPT_NAME_MAX = 80;
 export const PROMPT_TEXT_MAX = 60000;
 
@@ -32,6 +34,13 @@ export function normalizePrompts(raw) {
     });
   }
   return out;
+}
+
+/** Готовый промпт нарратора в списке: добавляется, если его там ещё нет; «по умолчанию» становится, только когда другого по умолчанию нет. */
+export function withNarratorPrompt(prompts) {
+  const list = normalizePrompts(prompts);
+  if (list.some(item => item.id === NARRATOR_PROMPT_ID)) return list;
+  return [...list, { id: NARRATOR_PROMPT_ID, name: NARRATOR_PROMPT_NAME, text: NARRATOR_PROMPT, isDefault: !list.some(item => item.isDefault) }];
 }
 
 export function addPrompt(prompts, { name = '', text = '' } = {}) {

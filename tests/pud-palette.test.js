@@ -8,8 +8,8 @@ import { DARK_CLASS, startPalette } from '../src/pud/ui/palette.js';
 
 const CSS = readFileSync(new URL('../style/pud.css', import.meta.url), 'utf8');
 
-test('палитры: пять штук, каждая задаёт все токены, которыми пользуется style.css', () => {
-  assert.deepEqual(PALETTES.map(p => p.id), ['pink', 'graphite', 'noir', 'latte', 'matcha']);
+test('палитры: пять своих и восемь из стилей, каждая задаёт все токены, которыми пользуется style.css', () => {
+  assert.deepEqual(PALETTES.map(p => p.id), ['pink', 'graphite', 'noir', 'latte', 'matcha', 'poster', 'deco', 'stitch', 'note', 'cloud', 'neon', 'film', 'frost']);
   assert.deepEqual(paletteVars('pink'), {}, 'розовая уже в style.css');
   const used = new Set([...CSS.matchAll(/var\((--pud-[\w-]+)/g)].map(match => match[1]));
   for (const local of ['--pud-toast', '--pud-depth', '--pud-f-mono']) used.delete(local);

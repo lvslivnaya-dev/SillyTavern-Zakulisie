@@ -86,7 +86,7 @@ export async function auxGenerate(context, aux, messages) {
     if (!aux.profileId) throw new Error('Выберите профиль подключения для вспомогательного API.');
     const result = await sendByProfile(service, aux.profileId, messages, maxTokens);
     const content = typeof result === 'string' ? result : result?.content;
-    if (typeof content !== 'string') throw new Error('Профиль подключения вернул пустой ответ.');
+    if (typeof content !== 'string' || !content.trim()) throw new Error('Профиль подключения вернул пустой ответ: возможно, все токены ушли на размышления модели. Поднимите лимит ответа или выберите модель без размышлений.');
     return content;
   }
   if (!aux.url || !aux.model) throw new Error('Укажите URL и модель вспомогательного API.');

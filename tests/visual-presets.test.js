@@ -8,14 +8,15 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const custom = (() => { const copy = makeCustomPalette(paletteById('noir'), []); copy.title = 'Моя ночь'; copy.accent = '#336699'; return copy; })();
 const now = () => ({
   background: 'night.jpg',
+  skin: { id: 'neon' },
   palette: { id: custom.id, custom, paws: { background: false, chat: true } },
   relations: { mode: 'bars', colors: { grow: '#112233' }, perScale: { trust: { grow: '#445566' } } },
   icons: { pud: { heart: PNG }, studio: {} },
   mood: { enabled: true, strength: 60 },
 });
 
-test('пресет — любые из пяти частей; пустое и сломанное в него не попадает', () => {
-  assert.deepEqual(PART_IDS, ['background', 'palette', 'relations', 'icons', 'mood']);
+test('пресет — любые из шести частей; пустое и сломанное в него не попадает', () => {
+  assert.deepEqual(PART_IDS, ['background', 'skin', 'palette', 'relations', 'icons', 'mood']);
   const only = capture({ background: '', palette: { id: 'matcha' }, icons: { pud: {}, studio: {} }, mood: null });
   assert.deepEqual(Object.keys(only), ['palette'], 'без фона, без иконок и без темы — их в пресете нет');
   assert.equal(cleanPart('palette', { id: 'нет-такой' }), null);
@@ -60,10 +61,11 @@ test('части пресета можно добавлять и убирать;
 test('описание пресета и сохранение в настройках: список переживает перезапуск, лишнее чистится', () => {
   const list = addPreset([], 'Ночь', now());
   const words = describe(list[0]);
-  assert.deepEqual(words.map(item => item.label), ['Фон', 'Палитра', 'Палитра отношений', 'Иконки', 'Тема по настроению']);
-  assert.equal(words[1].note, 'Моя ночь');
-  assert.equal(words[3].note, '1 шт.');
-  assert.equal(words[4].note, 'включена');
+  assert.deepEqual(words.map(item => item.label), ['Фон', 'Стиль', 'Палитра', 'Палитра отношений', 'Иконки', 'Тема по настроению']);
+  assert.equal(words[1].note, 'Неон');
+  assert.equal(words[2].note, 'Моя ночь');
+  assert.equal(words[4].note, '1 шт.');
+  assert.equal(words[5].note, 'включена');
   assert.deepEqual(defaultSettings().visualPresets, []);
   const migrated = migrateSettings(JSON.parse(JSON.stringify({ visualPresets: list })));
   assert.equal(normalizePresets(migrated.visualPresets).length, 1);

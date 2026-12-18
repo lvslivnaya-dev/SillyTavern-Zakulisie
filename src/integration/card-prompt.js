@@ -54,6 +54,23 @@ export function cardDigest(card, maxCharacters = 3000) {
   return lines.length ? `${head}\n${lines.join('\n')}` : '';
 }
 
+/**
+ * Who a character is in a few lines, for the moment they are called into the scene: the basic information and the ties (what they are to the others),
+ * from their card. '' when the card has neither.
+ */
+export function introOf(card, maxCharacters = 1200) {
+  if (!card) return '';
+  const squash = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+  const cut = (text, size) => (text.length > size ? `${text.slice(0, Math.max(0, size - 1)).trimEnd()}…` : text);
+  const parts = [];
+  for (const kind of ['basic', 'relationships']) {
+    const section = filledSections(card).find(item => item.kind === kind);
+    const text = section ? squash(sectionText(section)) : '';
+    if (text) parts.push(cut(text, Math.floor(maxCharacters / 2)));
+  }
+  return parts.join(' ');
+}
+
 /** The digests of the cards attached to these characters, sharing `total` characters evenly. */
 export function digestFor(state, library, ids, total = 9000) {
   const byEntity = cardsByEntity(state, library);

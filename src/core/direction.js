@@ -403,7 +403,7 @@ export function cueBadge(cue) {
   return { enter: '👟', react: '💬', custom: '✍', factor: '❤', secret: '🔒', hold: '🤐', focus: '🎯', call: '🚪', leave: '🚪', event: '⚡', scene: '🎬', story: '📖', note: '📝', recall: '📌', dice: '🎲', quest: '🧭' }[cue.kind] ?? '👟';
 }
 
-function cueLine(cue, nameOf, presentSet) {
+function cueLine(cue, nameOf, presentSet, introOf = () => '') {
   const name = cue.entityId ? nameOf(cue.entityId) : '';
   const target = cue.targetId && cue.targetId !== 'last' ? nameOf(cue.targetId) : '';
   switch (cue.kind) {
@@ -421,7 +421,10 @@ function cueLine(cue, nameOf, presentSet) {
       return `${name} keeps a secret: «${cue.text}». In this reply they come close to giving it away (a slip of the tongue, a look, a dodge, an odd reaction) but do NOT reveal it.`;
     case 'hold': return `${name} stays in the background: present, but has no lines and does nothing notable in this reply.`;
     case 'focus': return `This reply centres on ${name}; everyone else stays in the background.`;
-    case 'call': return `${name} comes into the scene in this reply (arrives, calls, catches up, is brought in — whatever fits where they were). Show how they come in.`;
+    case 'call': {
+      const intro = introOf(cue.entityId);
+      return `${name} comes into the scene in this reply (arrives, calls, catches up, is brought in — whatever fits where they were). Show how they come in.${intro ? ` Who ${name} is, from their sheet — play them exactly so, as who they are to the others, never as a stranger: ${intro}` : ''}`;
+    }
     case 'leave': return `${name} leaves the scene in this reply, for a reason that fits the moment. Show them go.`;
     case 'event': if (EVENT_GENRES[cue.genre]) {
       const genre = EVENT_GENRES[cue.genre];
@@ -461,13 +464,13 @@ function cueLine(cue, nameOf, presentSet) {
 }
 
 /** The narrator's block for the coming reply; '' when no cue is in force. */
-export function buildDirectionPrompt(state, direction, { presentIds = null } = {}) {
+export function buildDirectionPrompt(state, direction, { presentIds = null, introOf = () => '' } = {}) {
   const nameOf = id => state.entities?.[id]?.name ?? '';
   const presentSet = presentIds ? new Set(presentIds) : null;
   const lines = activeCues(direction)
     .filter(cue => !cue.entityId || nameOf(cue.entityId))
     .filter(cue => !cue.targetId || cue.targetId === 'last' || nameOf(cue.targetId))
-    .map(cue => cueLine(cue, nameOf, presentSet))
+    .map(cue => cueLine(cue, nameOf, presentSet, introOf))
     .filter(Boolean);
   if (!lines.length) return '';
   return `[KULISY — STAGE DIRECTIONS FOR THIS REPLY]\n${lines.map(line => `- ${line}`).join('\n')}\n\nRules:\n- These are the user's stage directions for this reply. Follow them.\n- Keep every character in character while doing so: their voice, feelings, relationships and what they know. A direction says what happens, never who they are.\n- Weave them into the scene naturally; never mention or quote the directions.\n- Never write {{user}}'s actions, words or thoughts because of them.\n[/KULISY]`;

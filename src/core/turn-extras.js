@@ -171,6 +171,8 @@ export const ONE_SHOTS = Object.freeze([
 ]);
 
 /** The character who must make the first move; {name} is filled in. */
+/** The hero is not in the scene yet: the same shot, but first he has to come in in a way the place allows. */
+export const HERO_ENTERS_SHOT = 'In this reply {name} comes into the scene on their own initiative: they arrive, call, or turn up in a way the place and the story allow (no teleporting, no standing there out of nowhere), and make the first move in character. The card of {name} below tells who they are; the other characters notice the arrival and react to it.';
 export const HERO_SHOT = 'In this reply {name} makes the first move on their own initiative: acts or speaks before anyone prompts them, in character, instead of only reacting to what happens.';
 
 /** How the response length of the preset is changed for one generation. */
@@ -181,11 +183,11 @@ export const LENGTH_MODES = Object.freeze([
 ]);
 
 /** What the narrator is told for the armed one-shots; '' when none. */
-export function oneShotPrompt(ids, { hero = '', lengthMode = '', note = '' } = {}) {
+export function oneShotPrompt(ids, { hero = '', heroEnters = false, lengthMode = '', note = '' } = {}) {
   const lines = [];
   for (const shot of ONE_SHOTS) if (ids.includes(shot.id)) lines.push(shot.text);
   if (ids.includes('kick') && String(note ?? '').trim()) lines.push(`The player explains what exactly went wrong, in their own words: «${clip(note, 500)}». Fix exactly that.`);
-  if (hero) lines.push(HERO_SHOT.replace('{name}', clip(hero, 80)));
+  if (hero) lines.push((heroEnters ? HERO_ENTERS_SHOT : HERO_SHOT).replace(/\{name\}/g, clip(hero, 80)));
   const length = LENGTH_MODES.find(mode => mode.id === lengthMode);
   if (length) lines.push(length.text);
   return lines.length ? `[FOR THIS REPLY ONLY — the user asked, and it is not kept for the next ones]\n${lines.join('\n')}` : '';

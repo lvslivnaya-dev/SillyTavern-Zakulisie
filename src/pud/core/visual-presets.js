@@ -11,9 +11,10 @@ import { normalizeIcons } from '../../shared/custom-icons.js';
 import { normalizeStickers } from './relgraph.js';
 import { normalizeMoodTheme } from './mood-theme.js';
 import { DEFAULT_PALETTE, PALETTES, sanitizeCustomPalettes } from './palettes.js';
+import { normalizeSkin, skinById } from './skins.js';
 
-export const PART_IDS = Object.freeze(['background', 'palette', 'relations', 'icons', 'mood']);
-export const PART_LABELS = Object.freeze({ background: 'Фон', palette: 'Палитра', relations: 'Палитра отношений', icons: 'Иконки', mood: 'Тема по настроению' });
+export const PART_IDS = Object.freeze(['background', 'skin', 'palette', 'relations', 'icons', 'mood']);
+export const PART_LABELS = Object.freeze({ background: 'Фон', skin: 'Стиль', palette: 'Палитра', relations: 'Палитра отношений', icons: 'Иконки', mood: 'Тема по настроению' });
 export const PRESET_LIMITS = Object.freeze({ presets: 30, name: 60, background: 200 });
 
 const clipName = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, PRESET_LIMITS.name);
@@ -25,6 +26,7 @@ export function cleanPart(id, raw) {
     const name = String(raw.name ?? '').trim().slice(0, PRESET_LIMITS.background);
     return name ? { name } : null;
   }
+  if (id === 'skin') return { id: normalizeSkin(raw.id) };
   if (id === 'palette') {
     const custom = sanitizeCustomPalettes(raw.custom ? [raw.custom] : [])[0] ?? null;
     const known = custom?.id ?? (PALETTES.some(item => item.id === raw.id) ? raw.id : '');
@@ -113,6 +115,7 @@ export function describe(preset) {
   return PART_IDS.filter(id => preset?.parts?.[id]).map(id => {
     const part = preset.parts[id];
     const note = id === 'background' ? part.name
+      : id === 'skin' ? (skinById(part.id)?.title ?? 'обычная Пудреница')
       : id === 'palette' ? (part.custom?.title ?? PALETTES.find(item => item.id === part.id)?.title ?? part.id)
         : id === 'relations' ? `${part.mode === 'bars' ? 'полоски' : 'стикеры'}${Object.keys(part.perScale).length ? `, своих значков: ${Object.keys(part.perScale).length}` : ''}`
           : id === 'icons' ? `${Object.keys(part.pud).length + Object.keys(part.studio).length + Object.keys(part.chat).length} шт.`

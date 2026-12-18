@@ -44,6 +44,8 @@ test('kick button: a strip above the chat, armed and disarmed by one button', as
 test('one-shots: the prompt names what is armed; the length limit is multiplied and the minimum dropped', async () => {
   const { oneShotPrompt, applyLengthFactor, ONE_SHOTS } = await import('../src/core/turn-extras.js');
   assert.equal(oneShotPrompt([]), '');
+  assert.match(oneShotPrompt([], { hero: 'Махито', heroEnters: true }), /comes into the scene/);
+  assert.doesNotMatch(oneShotPrompt([], { hero: 'Ран' }), /comes into the scene/);
   const text = oneShotPrompt(['advance', 'fresh'], { hero: 'Ран', lengthMode: 'free' });
   assert.match(text, /FOR THIS REPLY ONLY/);
   assert.match(text, /Ран makes the first move/);

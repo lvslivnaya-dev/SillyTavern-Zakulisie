@@ -343,3 +343,13 @@ test('a planned event comes due by the story clock: it becomes an event cue once
   // the clock is unknown: nothing comes due
   assert.deepEqual(startGeneration(direction, 'normal', { nowAbs: null }).firedPlans, []);
 });
+
+test('a call cue tells who the called one is, from the sheet, so the model does not play them as a stranger', () => {
+  const armed = armCue({ cues: [] }, { id: 'c9', kind: 'call', entityId: 'ran' }, ids);
+  const direction = startGeneration(armed, 'normal').direction;
+  const plain = buildDirectionPrompt(state, direction);
+  assert.match(plain, /Ран comes into the scene/);
+  assert.doesNotMatch(plain, /Who Ран is/);
+  const withSheet = buildDirectionPrompt(state, direction, { introOf: id => (id === 'ran' ? 'An ally of Bonten, calls Mikey by name.' : '') });
+  assert.match(withSheet, /Who Ран is, from their sheet.*never as a stranger: An ally of Bonten/);
+});

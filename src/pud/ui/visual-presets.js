@@ -10,6 +10,7 @@ import { applyBackground, currentBackground } from '../integration/background-ap
 const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const HINTS = {
   background: 'Какой фон стоит в таверне',
+  skin: 'Готовый стиль окон и чата (вкладка «Стили оформления»), вместе с его палитрой',
   palette: 'Цвета Закулисья и лапки (своя палитра кладётся в пресет целиком)',
   relations: 'Цвета стикеров отношений (вкладка «Палитра отношений»): режим, общие цвета и цвета отдельных значков',
   icons: 'Свои иконки, которые вы загрузили: панели, окна, шторка и чат (они делают пресет тяжелее)',
@@ -38,6 +39,7 @@ export function startVisualPresets(doc, { settings, save, shared = {}, backgroun
     const read = (id, work) => { try { return work(); } catch (error) { report(`визуальные пресеты: ${id}`, error); return null; } };
     return {
       background: await background.current(),
+      skin: read('стиль', () => visual.skin?.get?.() ?? null),
       palette: read('палитра', () => visual.palette?.get?.() ?? null),
       relations: read('палитра отношений', () => visual.relations?.get?.() ?? null),
       icons: read('иконки', () => visual.icons?.get?.() ?? null),
@@ -86,6 +88,7 @@ export function startVisualPresets(doc, { settings, save, shared = {}, backgroun
       try { await work(); done.push(PART_LABELS[id]); } catch (error) { report(`пресет «${preset.name}»: ${id}`, error); failed.push(`${PART_LABELS[id]} (${error?.message ?? error})`); }
     };
     const parts = preset.parts;
+    if (parts.skin) await run('skin', () => { if (!visual.skin) throw new Error('вкладка стилей не запущена'); visual.skin.set(parts.skin); });
     if (parts.palette) await run('palette', () => { if (!visual.palette) throw new Error('вкладка палитры не запущена'); visual.palette.set(parts.palette); });
     if (parts.relations) await run('relations', () => { if (!visual.relations) throw new Error('палитра отношений не запущена'); visual.relations.set(parts.relations); });
     if (parts.icons) await run('icons', () => { if (!visual.icons) throw new Error('вкладка иконок не запущена'); visual.icons.set(parts.icons); });

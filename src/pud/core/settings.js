@@ -11,6 +11,8 @@ export function defaultSettings() {
     enabled: true,
     // Палитра: pink | graphite | noir | latte | matcha | id своей палитры (src/core/palettes.js)
     palette: 'pink',
+    // Готовый стиль оформления (окна и чат): '' = обычная Пудреница, иначе id из core/skins.js
+    skin: '',
     // Свои палитры: копии встроенных с поправленными цветами, id начинается с «my-»
     customPalettes: [],
     // Лапки: бледный узор на фоне и значки-лапки в сообщениях чата
@@ -44,6 +46,8 @@ export function defaultSettings() {
     personaLooks: {},
     // Встроенные промпты нарратора: [{ id, name, text, isDefault }], см. core/prompts.js
     prompts: [],
+    // Готовый промпт нарратора кладётся в библиотеку один раз; удалённый обратно сам не возвращается
+    promptsSeeded: false,
     // Визуальные пресеты: [{ id, name, parts: { background?, palette?, icons?, mood? } }], см. core/visual-presets.js
     visualPresets: [],
     // Пункты меню «палочки» (ключи), спрятанные из списка расширений

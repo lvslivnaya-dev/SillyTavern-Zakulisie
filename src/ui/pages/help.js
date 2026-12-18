@@ -744,6 +744,8 @@ export function createHelpPage(ctx) {
 }
 
 export const HELP_STYLE = `
+.ke-help .ke-shell{grid-template-columns:minmax(170px,230px) minmax(0,1fr);margin-left:0}
+@media (max-width:760px){.ke-help .ke-shell{grid-template-columns:minmax(0,1fr)}}
 .ke-helptitle{margin:0;font:700 clamp(24px,3.4vw,34px)/1.1 var(--k-font)}
 .ke-help .ke-search{max-width:none;width:100%}
 .ke-searchbox{position:relative;flex:1 1 320px;max-width:560px}

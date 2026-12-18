@@ -504,16 +504,22 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
     page.append(add);
     const facts = items(data).filter(entry => entry.item.shelf === 'open');
     if (facts.length) page.append(searchBox(page));
-    for (const key of [...new Set(facts.map(entry => entry.key))]) {
-      const own = facts.filter(entry => entry.key === key);
-      // a pair or one hero gets the faces on the slant; a company of three and more has no picture
+    // «Канон» is about heroes: one card for each hero, with every fact that touches them. A fact about several people stands under each of them
+    // and says with whom (the pairs and companies live in «Между ними»).
+    const heroes = [...new Set(facts.flatMap(entry => members(data, entry.key)))];
+    for (const hero of heroes) {
+      const own = facts.filter(entry => members(data, entry.key).includes(hero));
       const card = box('', node('div', 'ku-cc'));
       const wrap = card.querySelector('.ku-cc');
       const main = node('div', 'ku-cc-main');
-      main.append(node('div', 'ku-lg-title', label(data, key)), ...own.map(entry => factRow(data, entry)));
-      if (members(data, key).length <= 2) wrap.append(faceStrip(data, key));
-      wrap.append(main);
-      card.dataset.find = [label(data, key), ...own.map(entry => entry.item.text)].join(' ').toLowerCase();
+      main.append(node('div', 'ku-lg-title', label(data, hero)));
+      for (const entry of own) {
+        const others = members(data, entry.key).filter(id => id !== hero);
+        if (others.length) main.append(node('div', 'ku-lg-note', 'вместе с: ' + others.map(id => label(data, id)).join(', ')));
+        main.append(factRow(data, entry));
+      }
+      wrap.append(faceStrip(data, hero), main);
+      card.dataset.find = [label(data, hero), ...own.map(entry => entry.item.text)].join(' ').toLowerCase();
       page.append(card);
     }
     filter(page);

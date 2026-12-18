@@ -4,7 +4,7 @@
  * Промпт «по умолчанию» подставляется в описание нового нарратора.
  */
 import { report } from '../core/guard.js';
-import { addPrompt, duplicatePrompt, normalizePrompts, promptTokens, removePrompt, setDefaultPrompt, updatePrompt } from '../core/prompts.js';
+import { addPrompt, duplicatePrompt, normalizePrompts, promptTokens, removePrompt, setDefaultPrompt, updatePrompt, withNarratorPrompt } from '../core/prompts.js';
 import { icon } from './icons.js';
 import { createWindow } from './window.js';
 
@@ -24,6 +24,8 @@ export function startPrompts(doc, { settings, save, hub }) {
   const undo = [() => tab.remove()];
   const list = () => (settings.prompts = normalizePrompts(settings.prompts));
   const commit = next => { settings.prompts = next; try { save(); } catch (error) { report('промпты: сохранение', error); } };
+  // the ready narrator prompt comes once, at the first start; one deleted later does not come back
+  if (!settings.promptsSeeded) { settings.promptsSeeded = true; commit(withNarratorPrompt(settings.prompts)); }
 
   const edit = createWindow(doc, { id: 'prompt-edit', title: 'Промпт', icon: 'doc', width: 640, height: 560, store: settings.windows, save });
   undo.push(() => edit.destroy());

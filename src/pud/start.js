@@ -19,6 +19,8 @@ import { startConnection } from './ui/connection.js';
 import { startChips } from './ui/chips.js';
 import { startProfileTabs } from './ui/profile-tabs.js';
 import { startPalette } from './ui/palette.js';
+import { startSkins } from './ui/skins.js';
+import { startModelPresets } from './ui/model-presets.js';
 import { startPrompts } from './ui/prompts.js';
 import { startHome } from './ui/home.js';
 import { startPersonas } from './ui/personas.js';
@@ -62,6 +64,14 @@ const MODULES = [
   {
     name: 'палитра',
     start: ({ context, settings, shared, bridge }) => startPalette(document, { settings, save: () => context.saveSettingsDebounced?.(), shared, generate: opts => (bridge?.routedContext?.('generation') ?? context).generateRaw(opts) }),
+  },
+  {
+    name: 'пресеты для модели',
+    start: ({ context, shared }) => startModelPresets(document, { context, save: () => context.saveSettingsDebounced?.(), hub: shared.hub }),
+  },
+  {
+    name: 'стили оформления',
+    start: ({ context, settings, shared }) => startSkins(document, { settings, save: () => context.saveSettingsDebounced?.(), shared }),
   },
   {
     name: 'кнопки пресета',

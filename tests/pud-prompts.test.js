@@ -43,7 +43,7 @@ test('вкладка «Промпты»: создать, написать тек
   const { startPrompts } = await import('../src/pud/ui/prompts.js');
   const win = new JSDOM('<!doctype html><body><div id="top-settings-holder"></div></body>', { pretendToBeVisual: true }).window;
   const { document } = win;
-  const settings = { windows: {}, prompts: [] };
+  const settings = { windows: {}, prompts: [], promptsSeeded: true };
   let saves = 0;
   const shared = {};
   const undoHub = startHub(document, { settings, save() {}, stopAll() {}, shared });
@@ -79,4 +79,20 @@ test('вкладка «Промпты»: создать, написать тек
   undo();
   assert.equal(document.querySelector('[data-tab="prompts"]'), null);
   undoHub();
+});
+
+test('готовый промпт нарратора: кладётся один раз, по умолчанию, и удалённый не возвращается', async () => {
+  const { withNarratorPrompt } = await import('../src/pud/core/prompts.js');
+  const { NARRATOR_PROMPT, NARRATOR_PROMPT_ID } = await import('../src/pud/core/narrator-prompt.js');
+  const fresh = withNarratorPrompt([]);
+  assert.equal(fresh.length, 1);
+  assert.equal(fresh[0].id, NARRATOR_PROMPT_ID);
+  assert.equal(fresh[0].isDefault, true);
+  assert.match(NARRATOR_PROMPT, /Narrator and Game Master/);
+  assert.equal(withNarratorPrompt(fresh).length, 1, 'второй раз не добавляется');
+  const mine = withNarratorPrompt([{ id: 'p1', name: 'Мой', text: 'x', isDefault: true }]);
+  assert.equal(mine.length, 2);
+  assert.equal(mine.filter(item => item.isDefault).length, 1);
+  assert.equal(mine.find(item => item.id === 'p1').isDefault, true, 'чужой «по умолчанию» остаётся');
+  assert.equal(defaultSettings().promptsSeeded, false);
 });
