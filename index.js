@@ -26,6 +26,7 @@ import { fixedByEntity, missingFixed,
   rollbackMessage,
   addHeadcanons,
   closestFact,
+  wordOverlap,
   dropAutoHeadcanons,
   headcanonKey,
   headcanonPairIds,
@@ -34,6 +35,7 @@ import { fixedByEntity, missingFixed,
   remapAutoHeadcanons,
   selectHeadcanons,
   updateHeadcanons,
+  withoutKnowersTail,
   selectRuntimePrompt,
   buildKnowledgePrompt,
   anchorFor,
@@ -43,6 +45,7 @@ import { fixedByEntity, missingFixed,
   EVENT_KINDS,
   comingEvents,
   lastingCards,
+  itemsToCards,
   QUEST_LIMITS,
   randomStart,
   eventsWithQuests,
@@ -87,7 +90,7 @@ import { fixedByEntity, missingFixed,
   updateNameFolder,
   buildNamesPrompt,
   addSong, addSongFolder, importSongs, muteSong, normalizeSongState, normalizeSongs, pinSong, planSongs, recentText, removeSongFolder, removeSongs, unmuteSong, unpinSong, updateSong, updateSongFolder,
-  INTIMACY_STAGES, aheadGroups, stageOf, heatLevel, buildQuestsPrompt, cleanShifts, closingLine, closingShifts, currentStep, groupQuests, progressOf, questCue, questId, questsOf, dueText, startText, daysLeft, QUEST_STATUSES,
+  INTIMACY_STAGES, aheadGroups, groupsAt, stageOf, heatLevel, buildQuestsPrompt, cleanShifts, closingLine, closingShifts, currentStep, groupQuests, progressOf, questCue, questId, questsOf, dueText, startText, daysLeft, QUEST_STATUSES,
   currentLocation,
   normalizeNames, normalizeAlias,
   cardNameEntry, updateLibraryCharacter, privateText, stripLatinAliases, normalizePersonaCards, addBond, updateBond, removeBond, selectBonds, buildBondsPrompt, buildPersonaPrompt, findPersonaCard, migratePersonaCards, addFolder, addLibraryCharacter,
@@ -110,11 +113,12 @@ import { fixedByEntity, missingFixed,
   buildChroniclePrompt,
   chronicleConfig,
   normalizeChronicle,
+  activeSummaries,
   sceneItems,
   eventsOn,
   worldCalendarStep,
 } from './src/core/index.js';
-import { addMediaItem, normalizeMedia, removeMediaItem, updateMediaItem, sceneMoods, suggestMedia } from './src/core/index.js';
+import { setSummaryOff, addMediaItem, normalizeMedia, removeMediaItem, updateMediaItem, sceneMoods, suggestMedia } from './src/core/index.js';
 import { createMediaDock } from './src/ui/media-dock.js';
 import { renderMediaPane } from './src/ui/media-pane.js';
 import { lookupMediaTitle } from './src/integration/media-title.js';
@@ -135,7 +139,7 @@ import { folderName } from './src/pud/core/extensions.js';
 import { createConsoleLog, formatConsoleReport, looksLikeProblem } from './src/core/console-log.js';
 import { startConsoleWatch } from './src/integration/console-watch.js';
 import { buildCleanerBackup, cleanerFilename, formatBytes, parseCleanerBackup, removeSettings, restoreSettings, scanSettings } from './src/core/settings-cleaner.js';
-import { clearRelationshipPrompt, updateGmPrompt, updateCalendarPrompt, updateCardsPrompt, updateEncyclopediaPrompt, updateDirectionPrompt, updateChroniclePrompt, updateKnowledgePrompt, updateNamesPrompt, updateBirthdaysPrompt, updatePersonaPrompt, updateBondsPrompt, updateQuestsPrompt, updateRelationshipPrompt, updateScenePrompt, updateContinuityPrompt, updateSongsPrompt, updatePhonePrompt } from './src/integration/prompt.js';
+import { clearRelationshipPrompt, updateGmPrompt, updateCalendarPrompt, updateCardsPrompt, updateEncyclopediaPrompt, updateDirectionPrompt, updatePastPrompt, updateChroniclePrompt, updateKnowledgePrompt, updateNamesPrompt, updateBirthdaysPrompt, updatePersonaPrompt, updateBondsPrompt, updateQuestsPrompt, updateRelationshipPrompt, updateScenePrompt, updateContinuityPrompt, updateSongsPrompt, updatePhonePrompt } from './src/integration/prompt.js';
 import { mountPhone } from './src/integration/phone.js';
 import { askSources, askWorld, namedCards, packRecords, postsRange, rankCards, searchWorld } from './src/core/ask-world.js';
 import { askHelper, HELP_TASKS } from './src/core/ask-helper.js';
@@ -145,7 +149,7 @@ import { GROUP_LABELS as ENTRY_GROUP_LABELS, TYPE_LABELS as ENTRY_TYPE_LABELS } 
 import { TYPE_GUIDE } from './src/ui/pages/encyclopedia-guide.js';
 import { ENTRY_GROUPS } from './src/core/worlds.js';
 import { templateSections as entryTemplateSections } from './src/core/worlds-templates.js';
-import { alreadyRead, awaitsNewSwipe, readOfAnotherText, stateBeforeRedone } from './src/core/swipes.js';
+import { alreadyRead, awaitsNewSwipe, forgetOldAttempts, readOfAnotherText, stateBeforeRedone } from './src/core/swipes.js';
 import { buildPhonePrompt, buildReplyRequest, hasPhone, personaTexted, findPerson as findPhonePerson, keyOf as phoneKey, readPhone, PHONE_READ, replyWithPhone, pendingPhone, dropPhoneReadings, PHONE_PASSES, witnessedPosts } from './src/core/phone.js';
 import { findPlaceFacts } from './src/integration/place-facts.js';
 import { fillNameForms } from './src/integration/name-forms.js';
@@ -159,6 +163,7 @@ import { liveData } from './src/core/worlds.js';
 import { updateEntry } from './src/core/worlds.js';
 import { secretSectionsOf } from './src/core/worlds-chat.js';
 import { lostBetween, mountShortageBanner } from './src/integration/shortage.js';
+import { mountTokenMeter } from './src/integration/token-meter.js';
 import { mountAutoHint } from './src/integration/auto-hint.js';
 import { mountOneShots } from './src/integration/kick-button.js';
 import { createReminders, createWorldCallbacks } from './src/integration/world-actions.js';
@@ -174,12 +179,12 @@ import { dormantItemIds } from './src/integration/item-tidy.js';
 import { createWardrobeCallbacks, createWardrobeStore } from './src/integration/wardrobe-actions.js';
 import { createHoraeCallbacks } from './src/integration/horae-import.js';
 import {
-  LIBRARY_IMAGE_FOLDER, browseImageFolder, copyImageTo, deleteWardrobeImage, folderStorageStatus, isTreeImage, listInbox, moveTreeImage, prepareInbox,
+  LIBRARY_IMAGE_FOLDER, browseImageFolder, copyImageTo, deleteWardrobeImage, folderStorageStatus, isTreeImage, listInbox, moveTreeImage, prepareInbox, removeOldShelfFolders,
   setImageFolder, storedImageForModel, fileToDataUrl, shrinkDataUrl, VISION_MAX_SIDE, treeDirOf, uploadToTree, uploadWardrobeImage, uploadFullImage, imageUrl,
 } from './src/integration/wardrobe-images.js';
 import { inboxDirectories, newThingFiles, newTreeFiles, placeFromPath, THINGS_DIR, treeDirFor } from './src/integration/wardrobe-inbox.js';
 import { libraryDirectories, newLibraryFiles } from './src/integration/library-inbox.js';
-import { countImages, moveImages } from './src/integration/image-move.js';
+import { countImages, moveImages, tidyOldShelves } from './src/integration/image-move.js';
 import { TEST_IMAGE, TEST_PROMPT, askAboutImage, listVisionChoices, visionSettings } from './src/integration/vision.js';
 import { WHERE_MARKER, hideSummarized, summarizedMarks } from './src/integration/chronicle-run.js';
 import { sceneEventOperations, sceneTransaction } from './src/integration/scene-events.js';
@@ -208,8 +213,17 @@ import { firstEvents, foldLedger, ledgerConfig, ledgerCue, ledgerNote, ledgerPro
 import { registerLedgerPanes } from './src/integration/overlay-ledger.js';
 import { registerChroniclePane } from './src/integration/overlay-chronicle.js';
 import { createBetween } from './src/integration/overlay-between.js';
+import { WANT_RULE, setWant, wantLines } from './src/core/wants.js';
+import { startCheck } from './src/core/start-check.js';
+import { rhythmDue, sameSceneRun } from './src/core/rhythm.js';
+import { pauseLong, recapOf } from './src/core/recap.js';
+import { checkDrift } from './src/integration/drift-check.js';
+import { BOND_KINDS, STANDING_RULE, addStatus, renameWithMemory, standingLines, updateStatus } from './src/core/standing.js';
+import { TASTE_AWARE, TASTE_KINDS, TASTE_RULE, addTaste, applyTasteSet, listTastes, putTasteSet, tasteIds, tasteKey, tasteLines, tasteTemplate, updateTastes } from './src/core/tastes.js';
 import { betweenLines, groupKey, newHook, newPast, updateCard as updateBetween, moveTop, updateWorldNotes, worldLines, mergeChanges, postsText, reviewDue, reviewEvery } from './src/core/between.js';
 import { applyReview, reviewChapter } from './src/integration/between-ai.js';
+import { applyStale, askStale, staleCandidates } from './src/integration/stale-check.js';
+import { applyArcSplit, askArcSplit } from './src/integration/arc-split.js';
 import { attachPictureRoot, configurePictureFit, refreshPictures } from './src/shared/picture-fit.js';
 import { registerWardrobeRooms } from './src/integration/overlay-wardrobe.js';
 import { registerJourneyPane } from './src/integration/overlay-journey.js';
@@ -227,6 +241,7 @@ import { checkRooms, proposeRooms, writeRooms } from './src/integration/plan-wri
 import { KEY_TARGETS_MAX, collectChatTexts, openKeyWordsDialog, proposeKeyWords, rankWords } from './src/integration/key-words.js';
 import { closeModelTurn } from './src/integration/model-turn.js';
 import { knowersHere, mentionScorer, mentionedEntities, recentSceneText, semanticScorer } from './src/integration/headcanon-retrieval.js';
+import { canonSheets } from './src/integration/canon-sheets.js';
 
 /** After the headcanon lines: only those named in the brackets know a fact; whoever was not part of it must not talk as if they were. */
 const HEADCANON_RULE = 'headcanon rule: a headcanon is known only to the people named in its brackets. Whoever else is in the scene was not part of it: they do not know where it came from and do not refer to it as if they had been there.';
@@ -683,16 +698,36 @@ async function initKulisy() {
   let kickNote = '';
   /** The interceptor raises it when a main generation starts; the first request that follows takes the changed length limit. */
   let lengthPending = false;
-  const shotsActive = () => armedShots.size > 0 || Boolean(heroPick) || Boolean(lengthPick);
+  const shotsActive = () => [...armedShots].some(id => id !== 'push') || Boolean(heroPick) || Boolean(lengthPick);
   const afterShotChange = () => { refreshPrompt(); showAutoHint(); };
+  /** «Забыть прошлые попытки»: what old swipes left in the story and in the other swipes' notes goes; the frame and the rest stay. */
+  async function forgetAttemptsNow() {
+    try {
+      if (isGenerationActive()) { globalThis.toastr?.info?.('Сейчас идёт генерация — попробуй, когда ответ придёт.', 'Закулисье'); return; }
+      const ctx = SillyTavern.getContext();
+      const out = forgetOldAttempts(state, ctx.chat ?? [], { noteKey: MESSAGE_EXTRA_KEY });
+      if (!out.attempts && !out.notes) {
+        const last = [...(ctx.chat ?? [])].reverse().find(message => !message?.is_user && !message?.is_system);
+        const swipes = Array.isArray(last?.swipes) ? last.swipes.length : 0;
+        globalThis.toastr?.info?.(swipes > 1
+          ? `У последнего ответа свайпов: ${swipes}. Закулисье ни одного не запомнило: в запрос они не попадают, чистить нечего.`
+          : 'Следов от прошлых попыток нет.', 'Закулисье');
+        return;
+      }
+      if (out.attempts) await commit(out.state, true);
+      if (out.notes) await ctx.saveChat?.();
+      globalThis.toastr?.success?.(`Забыто: прошлых попыток ${out.attempts}, заметок в чужих свайпах ${out.notes}. Кадр и остальное на месте.`, 'Закулисье');
+    } catch (error) { console.error('[Zakulisie] Old attempts were not cleared.', error); globalThis.toastr?.error?.('Не вышло очистить: ' + error.message, 'Закулисье'); }
+  }
   const oneShotButtons = mountOneShots({
+    onForget: forgetAttemptsNow,
     onToggle: id => { if (armedShots.has(id)) armedShots.delete(id); else armedShots.add(id); afterShotChange(); },
     onHero: id => { heroPick = id; afterShotChange(); },
     onLength: id => { lengthPick = id; afterShotChange(); },
     onNote: text => { kickNote = String(text ?? '').slice(0, 500); afterShotChange(); },
     heroOptions: () => presentIds(state).filter(id => state.entities?.[id]?.name && id !== state.ui?.personaId).map(id => [id, state.entities[id].name]),
   });
-  function releaseKick() { lengthPending = false; if (!shotsActive()) return; armedShots.clear(); heroPick = ''; lengthPick = ''; kickNote = ''; afterShotChange(); }
+  function releaseKick() { lengthPending = false; if (!shotsActive()) return; for (const id of [...armedShots]) if (id !== 'push') armedShots.delete(id); heroPick = ''; lengthPick = ''; kickNote = ''; afterShotChange(); }
 
   const autoHint = mountAutoHint({
     onEnable: () => { Promise.resolve(changeSettings({ settings: { autoTrack: true } })).catch(error => logEvent('warn', 'Проверка ответов не включилась', error)); },
@@ -848,6 +883,14 @@ async function initKulisy() {
   });
   function countTokens(text) { return tokenCounter.count(text); }
 
+  // The pill at the bottom right: what Zakulisie adds and how big the last whole request was.
+  const tokenMeter = mountTokenMeter({
+    mine: () => (settings.enabled ? [chronicleTokens, sceneTokens, calendarTokens, knowledgeTokens, cardsTokens, encyclopediaTokens, personaTokens, bondsTokens, namesTokens, questsTokens, gmTokens, phoneTokens, songsTokens, promptTokens, directionTokens].reduce((sum, value) => sum + (Number(value) || 0), 0) : 0),
+    budget: () => settings.promptBudget,
+    count: async text => { const ask = SillyTavern.getContext().getTokenCountAsync; return ask ? ask(text) : countTokens(text); },
+    onOpen: () => { try { studio?.openSettings('prompt'); } catch (error) { console.error('[Zakulisie] Could not open the page of the request.', error); } },
+  });
+
   /** Who can be met in the phone: the cards attached to the chat, the characters of its world, the heroes of the chat, the persona. */
   function phonePeople() {
     const people = new Map();
@@ -932,6 +975,9 @@ async function initKulisy() {
     const sceneIds = [...presentIds(targetState), ...mentionedEntities(targetState, recentSceneText(SillyTavern.getContext().chat, 2, 3000))];
     const extras = (settings.sendHeadcanons !== false && sceneHeadcanons.length ? `\n${sceneHeadcanons.join('\n')}\n${HEADCANON_RULE}` : '')
       + betweenLines(targetState, new Set([...sceneIds, persona].filter(Boolean)), { maxCharacters: 8000 }).map(line => `\n${line}`).join('')
+      + (lines => (lines.length ? `${lines.map(line => `\n${line}`).join('')}\n${WANT_RULE}` : ''))(wantLines(targetState, new Set([...sceneIds, persona].filter(Boolean)), { maxCharacters: 900 }))
+      + (settings.sendTastes === false ? '' : (lines => (lines.length ? `${lines.map(line => `\n${line}`).join('')}\n${TASTE_RULE}` : ''))(tasteLines(targetState, new Set([...sceneIds, persona].filter(Boolean)), { maxCharacters: 1400 })))
+      + (lines => (lines.length ? `${lines.map(line => `\n${line}`).join('')}\n${STANDING_RULE}` : ''))(standingLines(targetState, new Set([...sceneIds, persona].filter(Boolean)), { maxCharacters: 1200, today: targetState.world?.clock?.day ?? 0 }))
       + worldLines(targetState, { maxCharacters: 8000 }).map(line => `\n${line}`).join('');
     return selectRuntimePrompt({ ...targetState, ui: { ...targetState.ui, personaId: persona } }, {
       sceneIds,
@@ -997,6 +1043,7 @@ async function initKulisy() {
       return {
         ...describeCycle(state.ui?.cycle, today), ...cycleDates(today), name: entity.name,
         people: Object.values(state.entities).filter(item => item.id !== entity.id && !isDead(state, item.id)).map(item => item.name).sort((left, right) => left.localeCompare(right, 'ru')),
+        here: presentIds(state).filter(id => id !== entity.id && state.entities[id]?.name && !isDead(state, id)).map(id => state.entities[id].name),
       };
     } catch (error) { console.error('[Kulisy] Cycle view failed.', error); return null; }
   }
@@ -1158,6 +1205,34 @@ async function initKulisy() {
     }
   }
 
+  /** «В прошлый раз»: shown once after a pause (settings.recapHours), until she closes it. */
+  let recapNow = null;
+  const touchSeen = () => {
+    try { const id = SillyTavern.getContext().getCurrentChatId?.(); if (id) localStorage.setItem(`zakulisie-seen:${id}`, String(Date.now())); } catch { /* storage may be off */ }
+  };
+  function computeRecap() {
+    recapNow = null;
+    try {
+      const ctx = SillyTavern.getContext();
+      const id = ctx.getCurrentChatId?.();
+      if (settings.enabled && id && (ctx.chat?.length ?? 0) >= 4) {
+        const stored = Number(localStorage.getItem(`zakulisie-seen:${id}`));
+        const lastAt = stored > 0 ? stored : Date.parse(ctx.chat.at(-1)?.send_date ?? '');
+        if (pauseLong(lastAt, Date.now(), settings.recapHours)) {
+          const stamp = storyStamp(state);
+          const parts = recapOf({
+            state, lastReply: [...ctx.chat].reverse().find(message => !message.is_user && !message.is_system)?.mes ?? '',
+            chronicleText: activeSummaries(normalizeChronicle(state.ui?.chronicle)).at(-1)?.text ?? '',
+            when: stamp?.when ?? '', place: stamp?.place ?? '',
+            present: presentIds(state).filter(who => who !== state.ui?.personaId).map(who => state.entities[who]?.name).filter(Boolean),
+          });
+          if (parts.length) recapNow = parts;
+        }
+      }
+    } catch (error) { logEvent('warn', 'Пересказ «В прошлый раз» не собрался', error); }
+    touchSeen();
+  }
+
   async function prepareHeadcanons(chat = SillyTavern.getContext().chat) {
     await prepareHeadcanonsOnly(chat);
     await prepareSemantics(chat);
@@ -1178,7 +1253,7 @@ async function initKulisy() {
       sceneHeadcanons = selectHeadcanons(state, {
         score,
         limit: Math.max(1, Math.min(30, Number(settings.headcanonLimit) || 8)),
-        maxCharacters: 1500,
+        maxCharacters: 6000,
         pinnedFor: (pair, item) => knowersHere(state, item, pair, inScene).here > 0,
       });
       headcanonInfo = { enabled, picked: sceneHeadcanons.length, method, disabled: false, ...(note ? { note } : {}) };
@@ -1198,7 +1273,7 @@ async function initKulisy() {
    */
   async function headcanonScorer(sceneText) {
     const config = settings.embeddings ?? {};
-    if (config.mode !== 'local' && config.mode !== 'api') return { score: mentionScorer(state, sceneText), method: 'mentions' };
+    if (config.mode !== 'local' && config.mode !== 'api') return { score: mentionScorer(state, sceneText, presentIds(state)), method: 'mentions' };
     const items = listHeadcanonPairs(state).flatMap(pair => pair.items.filter(item => item.enabled !== false));
     const work = (async () => {
       const [sceneVector] = await embedTexts(config, [sceneText.slice(-1500) || ' '], 'query');
@@ -1209,12 +1284,12 @@ async function initKulisy() {
     work.catch(error => logEvent('warn', 'Смысловой поиск хедканонов не сработал', error));
     try {
       const similarity = await Promise.race([work, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), EMBEDDING_WAIT_MS))]);
-      return { score: semanticScorer(state, sceneText, similarity, Number(config.threshold) || 0), method: 'semantic' };
+      return { score: semanticScorer(state, sceneText, similarity, Number(config.threshold) || 0, presentIds(state)), method: 'semantic' };
     } catch (error) {
       const note = error?.message === 'timeout'
         ? 'Модель эмбеддингов ещё загружается — на эту генерацию отбор по упоминаниям.'
         : `Смысловой поиск недоступен (${error?.message ?? error}) — отбор по упоминаниям.`;
-      return { score: mentionScorer(state, sceneText), method: 'mentions', note };
+      return { score: mentionScorer(state, sceneText, presentIds(state)), method: 'mentions', note };
     }
   }
 
@@ -1387,6 +1462,7 @@ async function initKulisy() {
   /** The prompt is put together again; a slow one is written to the log («Медленно: сборка промпта»). */
   function refreshPrompt() {
     const result = timed('сборка промпта', refreshForRequest);
+    tokenMeter.draw();
     try { announceAlerts(); } catch (error) { console.warn('[Zakulisie] The weather warning was not shown.', error); }
     return result;
   }
@@ -1690,6 +1766,7 @@ ${replyText}` });
       relationshipsFull = '';
       promptParts.relationships = '';
       updateRelationshipPrompt(ctx, '', false);
+      updatePastPrompt(ctx, '');
     } else {
       const persona = state.ui?.personaId && state.entities[state.ui.personaId] ? state.ui.personaId : '';
       volumes.relationships = budget.room();
@@ -1697,7 +1774,11 @@ ${replyText}` });
       try { relationshipsFull = buildInjectionText(state, persona, spare); } catch { relationshipsFull = text; }
       promptTokens = budget.spend(text ? `[RELATIONSHIP ENGINE]\n${text}\n[/RELATIONSHIP ENGINE]` : '');
       promptParts.relationships = text;
-      updateRelationshipPrompt(ctx, text, Boolean(text));
+      // The shared past of the pairs goes last (depth 0), the rest of the block stays where it was.
+      const sheets = canonSheets(text.split('\n'));
+      const rest = sheets.block ? sheets.rest.join('\n') : text;
+      updateRelationshipPrompt(ctx, rest, Boolean(rest.trim()));
+      updatePastPrompt(ctx, sheets.block);
     }
     // Sheets of the library character cards attached to the characters in play (the lorebook prompter's rules decide which sections).
     let cardsBlock = '';
@@ -1708,6 +1789,7 @@ ${replyText}` });
           state, library: locationLibrary.get(), config: settings.loreGate,
           presentIds: [...presentIds(state), ...calledIds(), ...(heroPick && state.entities?.[heroPick] ? [heroPick] : [])],
           mode: state.world?.clock?.mode ?? 'calm',
+          calmIds: (() => { try { return Object.entries(diceNow.roles ?? {}).filter(([, role]) => role === 'out').map(([id]) => id); } catch { return []; } })(),
           turn: (ctx.chat ?? []).filter(message => message?.is_user && !message.is_system).length,
           tracker: cardTracker,
           extraNames: cardNameForms(state, locationLibrary.get(), normalizeNames(settings.nameLibrary), recognitionForms),
@@ -2356,10 +2438,11 @@ ${replyText}` });
       notify();
     },
     /** «Сегодня в истории — 8 апреля»: the date of the current story day; the rest follows. */
-    onCalendarSetToday: async ({ date, time }) => {
+    onCalendarSetToday: async ({ date, time, keepDay = false }) => {
       // The time goes first: a wrong one stops before anything is written.
       if (time) await worldCallbacks.onSetClock({ time });
       let iso = '';
+      let moveTo = 0;
       // An unknown story day becomes day 1: the date has to belong to some day.
       const day = state.world?.clock?.day || 0;
       const base = day ? state : applyOperation(state, createOperation('clock.set', { day: 1 }, {
@@ -2367,10 +2450,16 @@ ${replyText}` });
       }));
       return commitCalendar(calendar => {
         iso = parseTypedDate(date, clockOf(calendar));
+        // A later date moves the story forward: the day number grows by the difference (the cycle, the weather and the pregnancy count by days).
+        const current = day ? dateOfDay(calendar, day) : '';
+        const gap = current ? clockOf(calendar).daysBetween(current, iso) : null;
+        // keepDay: the date is only named («сегодня такое-то число»), no time passes: the day number stays, the calendar is moved under it
+        if (!keepDay && gap > 0 && Number.isInteger(gap)) { moveTo = day + gap; return; }
         const anchor = anchorFor(iso, day || 1, clockOf(calendar));
         if (!anchor) throw new Error('Не понял дату. Можно так: 15.3.4136 или выбрать в календарике 📅');
         calendar.anchor = anchor;
       }, base).then(async () => {
+        if (moveTo) await worldCallbacks.onSetClock({ day: moveTo });
         // «Сейчас» shows the same date with its weekday.
         const label = clockOf(calendarOf()).humanDate(iso);
         if (label) await worldCallbacks.onSetClock({ label });
@@ -2478,8 +2567,30 @@ ${replyText}` });
   }
 
   // The roll of the intimacy dice for this chat: what burns in the drawer, what is locked, whether it went out as a direction.
-  let diceNow = { picks: [], locked: [], released: [], sent: false, recorded: false };
-  const resetDice = () => { diceNow = { picks: [], locked: [], released: [], sent: false, recorded: false }; };
+  let diceNow = { picks: [], locked: [], released: [], sent: false, recorded: false, roles: {} };
+  const resetDice = () => { diceNow = { picks: [], locked: [], released: [], sent: false, recorded: false, roles: {} }; };
+  /** Who only watches and who stays out of the scene (the roles she set on the dice card); only those on stage. */
+  const diceRoleNames = () => {
+    const here = diceNpcs();
+    const named = role => here.filter(npc => diceNow.roles[npc.id] === role).map(npc => npc.name);
+    return { watchers: named('watch'), absent: named('out') };
+  };
+  /** Tastes of those who take part (not watching, not out): what steers the roll toward what they like and away from their «no». */
+  const diceTastes = () => {
+    const out = new Set(Object.entries(diceNow.roles).filter(([, role]) => role === 'watch' || role === 'out').map(([id]) => id));
+    const here = new Set([...presentIds(state), state.ui?.personaId].filter(id => id && state.entities[id] && !out.has(id)));
+    const result = { like: [], dislike: [], limit: [] };
+    for (const subject of listTastes(state)) {
+      if (!subject.ids.every(id => here.has(id))) continue;
+      for (const item of subject.items) {
+        if (item.enabled === false) continue;
+        if (item.kind === 'like' && item.aware !== 'unknown') result.like.push(item.text);
+        else if (item.kind === 'dislike') result.dislike.push(item.text);
+        else if (item.kind === 'limit') result.limit.push(item.text);
+      }
+    }
+    return result;
+  };
   /** A pick from a later stage than the scene is at waits («ahead») unless the user let it through. */
   const isAhead = pick => {
     const stage = state.world?.intimacy?.stage;
@@ -2534,8 +2645,10 @@ ${replyText}` });
     const stage = stageOf(found?.stage);
     return { id: stage?.id ?? '', label: stage?.label ?? '', hint: stage?.hint ?? '', ru: stage?.ru ?? '', lock: Boolean(found?.lock), why: found?.why ?? '', note: found?.note ?? '', stages: INTIMACY_STAGES.map(({ id, label, icon, hint }) => ({ id, label, icon, hint })) };
   };
-  const diceView = () => (state.world?.clock?.mode === 'intim' || state.world?.intimacy
-    ? { rollMode: normalizeDice(settings.intimacyDice).rollMode, stage: stageView(), groups: viewGroups(settings.intimacyDice, diceNpcs()), picks: diceNow.picks.map(pick => ({ group: pick.group, id: pick.id, text: pick.text, ahead: isAhead(pick) })), locked: diceNow.locked, sent: diceNow.sent }
+  // The stage the dice show: the running one; with none, the act itself in an intimate scene, the spark otherwise (the dice is always at hand).
+  const diceStage = () => state.world?.intimacy?.stage || (state.world?.clock?.mode === 'intim' ? 'act' : 'spark');
+  const diceView = () => (true
+    ? { shown: groupsAt(diceStage()), rollMode: normalizeDice(settings.intimacyDice).rollMode, stage: stageView(), groups: viewGroups(settings.intimacyDice, diceNpcs()), picks: diceNow.picks.map(pick => ({ group: pick.group, id: pick.id, text: pick.text, ahead: isAhead(pick), ...(pick.who ? { who: pick.who } : {}) })), locked: diceNow.locked, sent: diceNow.sent, autoEach: normalizeDice(settings.intimacyDice).autoEach, people: diceNpcs().map(npc => ({ id: npc.id, name: npc.name, role: diceNow.picks.some(pick => pick.id === `npc:${npc.id}`) ? 'lead' : (diceNow.roles[npc.id] ?? '') })) }
     : null);
 
   /** The roll goes out as a stage direction for the next reply (a new one replaces the old). */
@@ -2545,9 +2658,10 @@ ${replyText}` });
       // Safety net: the persona never leads, whatever came in.
       const personaId = state.ui?.personaId ?? '';
       const safe = diceNow.picks.filter(pick => pick.id !== `npc:${personaId}`);
-      if (!safe.length) throw new Error('Нечего отправлять: сначала бросьте кубик.');
+      const roled = diceRoleNames();
+      if (!safe.length && !roled.watchers.length && !roled.absent.length) throw new Error('Нечего отправлять: сначала бросьте кубик.');
       const stageId = state.world?.intimacy?.stage ?? '';
-      await saveDirection(armCue(directionState(), { kind: 'dice', ...diceCue(safe.map(pick => ({ ...pick, ahead: isAhead(pick) })), { stage: stageId }), id: uniqueId('cue') }, Object.keys(state.entities)));
+      await saveDirection(armCue(directionState(), { kind: 'dice', ...diceCue(safe.map(pick => ({ ...pick, ahead: isAhead(pick) })), { stage: stageId, ...diceRoleNames() }), id: uniqueId('cue') }, Object.keys(state.entities)));
       settings.intimacyDice = recordDice(settings.intimacyDice, safe, { replaceLast: diceNow.recorded });
       context.saveSettingsDebounced();
       diceNow.sent = true;
@@ -2563,15 +2677,30 @@ ${replyText}` });
   async function diceChanged() {
     // What burns goes out at once: no separate «send» step to forget.
     if (!settings.enabled) { refreshChatOverlay(); return; }
-    if (diceNow.picks.length) await diceSend(); else await diceClear();
+    // Who only watches goes out even with nothing rolled: the roles are not lost when the last pick is switched off.
+    const roled = diceRoleNames();
+    if (diceNow.picks.length || roled.watchers.length || roled.absent.length) await diceSend(); else await diceClear();
   }
   async function diceRoll(only) {
-    const keep = diceNow.picks.filter(pick => diceNow.locked.includes(pick.group) || (only && pick.group !== only));
-    diceNow.picks = rollDice(settings.intimacyDice, { npcs: diceNpcs(), keep, only, stage: state.world?.intimacy?.stage ?? '' });
+    // what was picked for one character only stays through a roll of the common ones
+    const keep = diceNow.picks.filter(pick => pick.who || diceNow.locked.includes(pick.group) || (only && pick.group !== only));
+    diceNow.picks = rollDice(settings.intimacyDice, { npcs: diceNpcs(), keep, only, stage: diceStage(), tastes: diceTastes() });
     await diceChanged();
   }
   /** After the stage moved: a roll that is already out goes out again, so what waited ahead comes alive. */
   async function diceResend() {
+    // Every stage has its own buttons: what was picked at the stage before does not go on into this one.
+    const here = groupsAt(diceStage());
+    const left = diceNow.picks.filter(pick => here.includes(pick.group));
+    if (left.length !== diceNow.picks.length) {
+      diceNow.picks = left;
+      diceNow.locked = diceNow.locked.filter(group => here.includes(group));
+      if (!left.length && diceNow.sent) {
+        const cue = directionState().cues.find(item => item.kind === 'dice');
+        if (cue) await saveDirection(removeCue(directionState(), cue.id)).catch(error => console.error('[Kulisy] Dice cue not removed.', error));
+        diceNow.sent = false;
+      }
+    }
     if (diceNow.sent && diceNow.picks.length) await diceSend({ quiet: true });
     else refreshChatOverlay();
   }
@@ -2581,9 +2710,41 @@ ${replyText}` });
     if (!diceNow.released.includes(key)) diceNow.released = [...diceNow.released, key];
     await diceChanged();
   }
-  async function diceToggle(group, option) {
-    diceNow.picks = togglePick(settings.intimacyDice, diceNow.picks, group, option, diceNpcs());
+  async function diceToggle(group, option, who = '') {
+    diceNow.picks = togglePick(settings.intimacyDice, diceNow.picks, group, option, diceNpcs(), who);
     await diceChanged();
+  }
+  /** A person on the card: «участвует» → «ведёт» → «смотрит» → «не участвует» → back. Those who lead are the picks of «Кто ведёт»; the other roles are kept apart. */
+  async function diceRole(id) {
+    try {
+      if (!diceNpcs().some(npc => npc.id === id)) return;
+      const leading = diceNow.picks.some(pick => pick.id === `npc:${id}`);
+      const role = leading ? 'lead' : (diceNow.roles[id] ?? '');
+      const next = { '': 'lead', lead: 'watch', watch: 'out', out: '' }[role];
+      const roles = { ...diceNow.roles };
+      delete roles[id];
+      if (next === 'watch' || next === 'out') roles[id] = next;
+      diceNow.roles = roles;
+      if (leading !== (next === 'lead')) diceNow.picks = togglePick(settings.intimacyDice, diceNow.picks, 'initiative', `npc:${id}`, diceNpcs());
+      // A scene that is intimate (or has a stage) takes the roles at once; before it, they wait and go out with the first roll.
+      if (diceNow.picks.length || state.world?.clock?.mode === 'intim' || state.world?.intimacy?.stage) await diceChanged(); else refreshChatOverlay();
+    } catch (error) { console.error('[Kulisy] The role on the dice card was not changed.', error); }
+  }
+  /** «Авто»: after every reply of an intimate scene the dice roll again (the place stays, what is locked stays). */
+  function diceAuto(on) {
+    settings.intimacyDice = updateDice(settings.intimacyDice, { autoEach: on === undefined ? !normalizeDice(settings.intimacyDice).autoEach : Boolean(on) });
+    context.saveSettingsDebounced();
+    refreshChatOverlay();
+    notify();
+  }
+  async function diceEachReply() {
+    try {
+      if (!settings.enabled || !normalizeDice(settings.intimacyDice).autoEach || state.world?.clock?.mode !== 'intim') return;
+      const keep = diceNow.picks.filter(pick => diceNow.locked.includes(pick.group) || pick.group === 'setting');
+      const picks = rollDice(settings.intimacyDice, { npcs: diceNpcs(), keep, stage: state.world?.intimacy?.stage ?? '', tastes: diceTastes() });
+      diceNow.picks = picks;
+      await diceChanged();
+    } catch (error) { console.error('[Kulisy] The dice did not roll after the reply.', error); }
   }
   async function diceLock(group) {
     diceNow.locked = diceNow.locked.includes(group) ? diceNow.locked.filter(id => id !== group) : [...diceNow.locked, group];
@@ -2615,9 +2776,11 @@ ${replyText}` });
     // The scene type went back to «Быт»: the roll is dropped, but the ladder stays: only «Сцена закончена» takes it away.
     if (was === 'intim' && now !== 'intim') { resetDice(); return; }
     if (now !== 'intim' || was === 'intim' || !settings.enabled || !normalizeDice(settings.intimacyDice).autoRoll) return;
+    const roles = diceNow.roles; // who was set to watch beforehand stays so when the scene turns intimate
     resetDice();
-    diceNow.picks = rollDice(settings.intimacyDice, { npcs: diceNpcs(), stage: state.world?.intimacy?.stage ?? '' });
-    if (!diceNow.picks.length) return;
+    diceNow.roles = roles;
+    diceNow.picks = rollDice(settings.intimacyDice, { npcs: diceNpcs(), stage: state.world?.intimacy?.stage ?? '', tastes: diceTastes() });
+    if (!diceNow.picks.length && !Object.keys(roles).length) return;
     if (await diceSend({ quiet: true })) globalThis.toastr?.info?.(`🎲 ${diceCue(diceNow.picks).text}`, 'Кубик близости');
     refreshChatOverlay();
   }
@@ -3338,8 +3501,14 @@ ${replyText}` });
     if (personaApi.current() === avatar) return;
     const key = `${ctx.chatId}|${card.id}`;
     if (asking === key || decided.get(key) === 'old') return;
-    const earlier = personaAvatarsInChat(ctx.chat).filter(item => item !== avatar && known[item]);
-    if (earlier.length && decided.get(key) !== 'new') {
+    // The tavern is still putting the chat in place when the chat changes: look at the chat once more a moment later, so a question is never about the chat that was just left.
+    await new Promise(resolve => setTimeout(resolve, 400));
+    const now = SillyTavern.getContext();
+    if (now.chatId !== ctx.chatId || now.groupId || personaApi.current() === avatar) return;
+    const earlier = personaAvatarsInChat(now.chat).filter(item => item !== avatar && known[item]);
+    // A chat that is only begun (a post or two of her own) is not worth a question: the persona of the world simply takes it.
+    const written = (now.chat ?? []).filter(message => message?.is_user && !message.is_system).length;
+    if (earlier.length && written >= 3 && decided.get(key) !== 'new') {
       asking = key;
       const old = earlier.at(-1);
       const take = await ctx.Popup.show.confirm('Другая персона', `Этот чат вёлся за «${escapeHtml(String(known[old]))}», а в мире включена «${escapeHtml(card.name)}». Продолжить за «${escapeHtml(card.name)}»? «Нет» вернёт прежнюю.`);
@@ -3508,6 +3677,20 @@ ${replyText}` });
       settings.personaCards = { ...stored, cards: [] };
       context.saveSettingsDebounced();
     } catch (error) { logEvent('warn', 'Карточки персон не перенесены в библиотеку', error); }
+  }
+
+  /** The things of the old library «Вещи» become wardrobe cards (section «Предметы»): once, a new thing of the library later too; the old records stay. */
+  function moveItemsToWardrobe() {
+    try {
+      const library = locationLibrary.get();
+      if (!(library?.items ?? []).length) return;
+      const moved = itemsToCards(wardrobeStore.get(), library, settings.itemsInWardrobe ?? []);
+      if (!moved.moved.length) return;
+      wardrobeStore.set(moved.wardrobe);
+      settings.itemsInWardrobe = [...(settings.itemsInWardrobe ?? []), ...moved.moved];
+      context.saveSettingsDebounced();
+      logEvent('info', `Вещи из библиотеки стали карточками гардероба: ${moved.moved.length}`);
+    } catch (error) { logEvent('warn', 'Вещи библиотеки не перенесены в гардероб', error); }
   }
 
   /** Once: the English nicknames and the signs in the nicknames of the cards go (the button «Почистить клички» does the same on demand). */
@@ -3838,6 +4021,74 @@ ${replyText}` });
     return hints;
   }
 
+  /** The analyzer's new tastes as proposals: a twin of one already listed (same kind, close words) is dropped. */
+  function tasteHints(targetState, proposals) {
+    const hints = [];
+    for (const { key, text, kind, aware } of proposals ?? []) {
+      const kept = [...(targetState.ui?.tastes?.[key]?.items ?? []), ...hints.filter(hint => hint.key === key)];
+      if (kept.some(item => item.kind === kind && wordOverlap(item.text, text) >= 0.6)) continue;
+      hints.push({ id: uniqueId('hint'), kind: 'taste', key, text, tasteKind: kind, aware });
+    }
+    return hints;
+  }
+
+  /** A new name and a new status between two heroes, as proposals; what is already written is dropped. */
+  function standingHints(targetState, applied) {
+    const hints = [];
+    for (const { id, name, why } of applied?.renames ?? []) {
+      const entity = targetState.entities?.[id];
+      if (!entity || entity.name.trim().toLocaleLowerCase('ru-RU') === name.trim().toLocaleLowerCase('ru-RU')) continue;
+      hints.push({ id: uniqueId('hint'), kind: 'rename', entityId: id, name, ...(why ? { why } : {}) });
+    }
+    for (const { a, b, kind } of applied?.statuses ?? []) {
+      if (!targetState.entities?.[a] || !targetState.entities?.[b] || !BOND_KINDS[kind]) continue;
+      try { addStatus(targetState, { a, b, kind }); } catch { continue; }
+      hints.push({ id: uniqueId('hint'), kind: 'status', a, b, statusKind: kind });
+    }
+    return hints;
+  }
+
+  /** New goals of the heroes and goals that are done, as proposals. The persona's own goals are the player's: never proposed. */
+  function wantHints(targetState, applied) {
+    const hints = [];
+    const persona = targetState.ui?.personaId;
+    for (const { id, text } of applied?.wants ?? []) {
+      if (id === persona || !targetState.entities?.[id]) continue;
+      const old = targetState.ui?.wants?.[id]?.text ?? '';
+      if (old.trim().toLocaleLowerCase('ru-RU') === text.trim().toLocaleLowerCase('ru-RU')) continue;
+      hints.push({ id: uniqueId('hint'), kind: 'want', entityId: id, text, ...(old ? { old } : {}) });
+    }
+    for (const { id, why } of applied?.wantDone ?? []) {
+      const old = targetState.ui?.wants?.[id]?.text;
+      if (id === persona || !old) continue;
+      hints.push({ id: uniqueId('hint'), kind: 'want-done', entityId: id, old, ...(why ? { why } : {}) });
+    }
+    return hints;
+  }
+
+  /** Long-session proposals for the plaque of this reply: the story stood still (rhythm) and a hero drifted from their card. */
+  async function longSessionHints(next, messageIndex, ctx) {
+    const hints = [];
+    const chat = (ctx.chat ?? []).slice(0, messageIndex + 1);
+    try {
+      const stamp = storyStamp(next);
+      const run = sameSceneRun(chat, stamp, WHERE_MARKER);
+      if (rhythmDue(run, settings.rhythmEvery)) hints.push({ id: uniqueId('hint'), kind: 'rhythm', count: run, place: stamp?.place ?? '' });
+    } catch (error) { logEvent('warn', 'Ритм сцены не посчитан', error); }
+    try {
+      const every = Math.floor(Number(settings.driftEvery) || 0);
+      const replies = chat.filter(message => message && !message.is_user && !message.is_system).length;
+      if (every > 0 && replies > 0 && replies % every === 0) {
+        const heroes = presentIds(next).filter(id => id !== next.ui?.personaId);
+        const library = locationLibrary.get();
+        const cards = [...cardsByEntity(next, library).values(), ...(chatBoundWorld() ? cardsOfWorld(library, chatBoundWorld(), false) : [])];
+        const found = heroes.length ? await checkDrift(routedContext(ctx, settings, 'discovery'), next, cards, chat, heroes) : [];
+        for (const item of found) hints.push({ id: uniqueId('hint'), kind: 'drift', entityId: item.id, note: item.note, fix: item.fix });
+      }
+    } catch (error) { logEvent('warn', 'Сверка с карточкой не сработала', error); }
+    return hints;
+  }
+
   /** The proposals about headcanons and tensions (marker.records), worded for the plaque; only those that still fit. */
   function recordPlaques(marker, messageIndex) {
     const names = key => headcanonPairIds(key).map(id => state.entities[id]?.name ?? id).join(' и ');
@@ -3847,7 +4098,28 @@ ${replyText}` });
       if (hint.kind === 'headcanon') {
         if (headcanonPairIds(hint.key).some(id => !state.entities[id])) continue;
         if ((state.ui?.headcanons?.[hint.key]?.items ?? []).some(item => item.text.trim().toLocaleLowerCase('ru-RU') === hint.text.trim().toLocaleLowerCase('ru-RU'))) continue;
-        hints.push({ messageIndex, id: hint.id, icon: 'fa-lightbulb', title: `${headTitle(hint.key)}: ${names(hint.key)}.`, detail: `«${hint.text}»${hint.like ? ` Похоже на уже записанное: «${hint.like}».` : ''}`, confirm: 'Добавить', confirmTitle: 'Записать в «Между ними» (свайп этого ответа уберёт)' });
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-lightbulb', title: `${headTitle(hint.key)}: ${names(hint.key)}.`, detail: `«${withoutKnowersTail(hint.text)}» Знают: ${[...new Set([...headcanonPairIds(hint.key), ...(hint.knownBy ?? [])])].filter(id => state.entities[id]).map(id => state.entities[id].name).join(', ')}.${hint.like ? ` Похоже на уже записанное: «${hint.like}».` : ''}`, confirm: 'Добавить', confirmTitle: 'Записать в «Между ними» (свайп этого ответа уберёт)' });
+      } else if (hint.kind === 'want') {
+        if (!state.entities[hint.entityId] || state.ui?.wants?.[hint.entityId]?.text === hint.text) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-bullseye', title: `Чего хочет ${state.entities[hint.entityId].name}?`, detail: `«${hint.text}»${hint.old ? ` Сейчас записано: «${hint.old}».` : ''}`, confirm: hint.old ? 'Заменить' : 'Записать', confirmTitle: 'Записать цель героя («Цели» в «Каноне»); модель получит её, пока он на сцене' });
+      } else if (hint.kind === 'rename') {
+        if (!state.entities[hint.entityId] || state.entities[hint.entityId].name === hint.name) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-signature', title: `Новое имя: ${state.entities[hint.entityId].name}?`, detail: `Теперь «${hint.name}»${hint.why ? ` (${hint.why})` : ''}.`, confirm: 'Сменить имя', confirmTitle: 'Старое имя запомнится, модель будет звать по-новому' });
+      } else if (hint.kind === 'status') {
+        if (!state.entities[hint.a] || !state.entities[hint.b] || !BOND_KINDS[hint.statusKind]) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-ring', title: 'Новый статус?', detail: `${state.entities[hint.a].name} ${BOND_KINDS[hint.statusKind].ru} ${state.entities[hint.b].name}.`, confirm: 'Записать', confirmTitle: 'Во вкладку «Статусы» в «Каноне»' });
+      } else if (hint.kind === 'want-done') {
+        if (!state.entities[hint.entityId] || !state.ui?.wants?.[hint.entityId]) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-flag-checkered', title: `Цель ${state.entities[hint.entityId].name} достигнута?`, detail: `«${hint.old}»${hint.why ? ` ${hint.why}` : ''}`, confirm: 'Убрать цель', confirmTitle: 'Убрать цель героя; новую можно записать в «Каноне»' });
+      } else if (hint.kind === 'drift') {
+        if (!state.entities[hint.entityId]) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-user-secret', title: `${state.entities[hint.entityId].name} уходит от карточки?`, detail: hint.note, confirm: 'Напомнить рассказчику', confirmTitle: 'В следующем ответе рассказчику уйдёт напоминание, каким герой должен быть' });
+      } else if (hint.kind === 'rhythm') {
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-hourglass-half', title: `Ритм: ${hint.count} ответов подряд${hint.place ? ` в «${hint.place}»` : ''} без перемен.`, detail: 'Можно сдвинуть историю: пусть в следующем ответе что-нибудь случится.', confirm: 'Что-нибудь случится', confirmTitle: 'Событие на усмотрение рассказчика, как в «Новом кадре»' });
+      } else if (hint.kind === 'taste') {
+        if (tasteIds(hint.key).some(id => !state.entities[id])) continue;
+        if ((state.ui?.tastes?.[hint.key]?.items ?? []).some(item => item.kind === hint.tasteKind && item.text.trim().toLocaleLowerCase('ru-RU') === hint.text.trim().toLocaleLowerCase('ru-RU'))) continue;
+        hints.push({ messageIndex, id: hint.id, icon: 'fa-heart', title: `Вкус: ${names(hint.key)}.`, detail: `${TASTE_KINDS[hint.tasteKind] ?? ''}: «${hint.text}» (${TASTE_AWARE[hint.aware] ?? ''}).`, confirm: 'Добавить', confirmTitle: 'Записать во вкладку «Вкусы» в «Каноне»' });
       } else if (hint.kind === 'headcanon-update') {
         const item = (state.ui?.headcanons?.[hint.key]?.items ?? []).find(entry => entry.id === hint.itemId);
         if (!item || item.enabled === false || item.text !== hint.oldText) continue;
@@ -3907,11 +4179,42 @@ ${replyText}` });
     if (hint.kind === 'headcanon') {
       // automatic and tied to the reply: a swipe or a re-check of it takes the fact away, like before
       const members = headcanonPairIds(hint.key);
+      hint = { ...hint, text: withoutKnowersTail(hint.text) };
       const fact = members.length < 2 ? { text: hint.text, shelf: 'open', knowers: [...new Set([...members, ...(hint.knownBy ?? [])])] } : { text: hint.text, knownBy: hint.knownBy };
       const added = addHeadcanons(state, hint.key, [fact], { source: 'auto', messageId: messageIndex });
       marker.headcanonIds = [...(marker.headcanonIds ?? []), ...added.ids];
       await forgetQuestHint(messageIndex, hint.id);
       await commitHeadcanons(added.headcanons);
+    } else if (hint.kind === 'rename') {
+      await forgetQuestHint(messageIndex, hint.id);
+      await callbacks.onStanding({ action: 'rename', entityId: hint.entityId, name: hint.name, why: hint.why });
+    } else if (hint.kind === 'status') {
+      await forgetQuestHint(messageIndex, hint.id);
+      await callbacks.onStanding({ action: 'add', a: hint.a, b: hint.b, kind: hint.statusKind });
+    } else if (hint.kind === 'want' || hint.kind === 'want-done') {
+      await forgetQuestHint(messageIndex, hint.id);
+      const next = structuredClone(state);
+      next.ui ??= {};
+      next.ui.wants = setWant(state, hint.entityId, hint.kind === 'want' ? hint.text : '');
+      await commit(next, true);
+      refreshPrompt();
+    } else if (hint.kind === 'drift') {
+      await forgetQuestHint(messageIndex, hint.id);
+      reminders.add(`character reminder for ${state.entities[hint.entityId]?.name ?? ''}: ${hint.fix}`);
+      refreshPrompt();
+    } else if (hint.kind === 'rhythm') {
+      await forgetQuestHint(messageIndex, hint.id);
+      await saveDirection(armCue(directionState(), { kind: 'event', id: uniqueId('cue') }, Object.keys(state.entities)));
+    } else if (hint.kind === 'taste') {
+      const added = addTaste(state, hint.key, { text: hint.text, kind: hint.tasteKind, aware: hint.aware });
+      await forgetQuestHint(messageIndex, hint.id);
+      if (added.added) {
+        const next = structuredClone(state);
+        next.ui ??= {};
+        next.ui.tastes = added.tastes;
+        await commit(next, true);
+        refreshPrompt();
+      }
     } else if (hint.kind === 'headcanon-update') {
       const headcanons = updateHeadcanons(state, hint.key, entry => {
         const item = entry.items.find(candidate => candidate.id === hint.itemId);
@@ -4958,6 +5261,19 @@ ${replyText}` });
         else if (!plugin.ready) { next.reason = 'no-folder'; library.reason = 'no-folder'; }
         else {
           if (!inboxPrepared) { await prepareInbox(SillyTavern.getContext(), inboxDirectories()); inboxPrepared = true; }
+          try {
+            const tidied = await tidyOldShelves({
+              getWardrobe: () => wardrobeStore.get(),
+              setWardrobe: value => wardrobeStore.set(value),
+              list: () => listInbox(),
+              move: (path, dir) => moveTreeImage(SillyTavern.getContext(), path, dir),
+              log: (level, text, error) => logEvent(level, text, error),
+            });
+            if (tidied.moved || tidied.failed) logEvent('info', `Старые папки гардероба: переложено ${tidied.moved}, не вышло ${tidied.failed}`);
+            await removeOldShelfFolders(SillyTavern.getContext());
+          } catch (error) {
+            logEvent('warn', 'Старые папки гардероба не разобраны', error);
+          }
           const listed = await listInbox();
           const clothes = newTreeFiles(listed, wardrobeStore.get().cards);
           const things = newThingFiles(listed, locationLibrary.get().items);
@@ -5045,6 +5361,7 @@ ${replyText}` });
     chronicle: chronicleState,
     save: saveChronicle,
     chat: () => SillyTavern.getContext().chat,
+    busy: () => isGenerationActive(),
     saveChat: () => SillyTavern.getContext().saveChat(),
     context: () => routedContext(SillyTavern.getContext(), settings, 'analysis'),
     persona: () => state.entities[state.ui?.personaId]?.name ?? '',
@@ -5737,7 +6054,7 @@ ${replyText}` });
         const item = entry.items.find(candidate => candidate.id === id);
         if (!item) throw new Error('Хедканон не найден.');
         if (text != null) {
-          const value = String(text).replace(/\s+/g, ' ').trim().slice(0, 400);
+          const value = String(text).replace(/\s+/g, ' ').trim().slice(0, 20000);
           if (!value) throw new Error('Текст хедканона пуст.');
           item.text = value;
         }
@@ -5758,6 +6075,85 @@ ${replyText}` });
           if (extra.length) item.knownBy = [...members, ...extra]; else delete item.knownBy;
         }
       }));
+    },
+    /** «Цели»: чего герой хочет сейчас; пустой текст убирает. */
+    onWant: async ({ id, text }) => {
+      if (!state.entities[id]) throw new Error('Персонаж не найден.');
+      const next = structuredClone(state);
+      next.ui ??= {};
+      next.ui.wants = setWant(state, id, text);
+      await commit(next, true);
+      refreshPrompt();
+    },
+    /** «В прошлый раз» прочитан: до следующей паузы не показывается. */
+    onRecapDismiss: async () => { recapNow = null; extraPaneHooks.plaque?.(); },
+    /** «Вкусы»: что нравится, не нравится и недопустимо — человеку, паре или компании. action: add | remove | toggle | set. */
+    /** Names and statuses of the story: action rename | add | set | toggle | remove. */
+    onStanding: async ({ action, entityId, name, why, a, b, bName, kind, id }) => {
+      const day = state.world?.clock?.day ?? 0;
+      const next = structuredClone(state);
+      next.ui ??= {};
+      if (action === 'rename') {
+        const entity = state.entities[entityId];
+        const result = renameWithMemory(state, entityId, name, { day, why });
+        next.ui.standing = result.standing;
+        const metadata = { transactionId: `manual:name:${Date.now().toString(36)}`, reason: `Смена имени: ${entity.name} → ${result.name}`, timestamp: new Date().toISOString() };
+        const done = applyOperations(next, [createOperation('entity.upsert', { ...entity, name: result.name, aliases: result.aliases }, metadata)]);
+        await commit(done, true);
+      } else {
+        if (action === 'add') next.ui.standing = addStatus(state, { a, b, bName, kind, day }).standing;
+        else next.ui.standing = updateStatus(state, id, (bond, standing) => {
+          if (action === 'remove') standing.bonds = standing.bonds.filter(item => item.id !== id);
+          else if (action === 'toggle') bond.enabled = bond.enabled === false;
+          else if (action === 'set' && kind) bond.kind = kind;
+        });
+        await commit(next, true);
+      }
+      refreshPrompt();
+      notify();
+    },
+    onTaste: async ({ action, ids, key: given, id, text, kind, aware, name }) => {
+      if (action === 'removeSet') {
+        settings.tasteSets = (settings.tasteSets ?? []).filter(set => set.id !== id);
+        SillyTavern.getContext().saveSettingsDebounced();
+        notify();
+        return;
+      }
+      const key = given || tasteKey(ids);
+      if (tasteIds(key).some(who => !state.entities[who])) throw new Error('Персонаж не найден.');
+      let tastes;
+      if (action === 'saveSet') {
+        const template = tasteTemplate(name, state.ui?.tastes?.[key]?.items);
+        if (!template) throw new Error('Нужно имя шаблона и хотя бы один вкус.');
+        settings.tasteSets = putTasteSet(settings.tasteSets, template);
+        SillyTavern.getContext().saveSettingsDebounced();
+        notify();
+        return;
+      }
+      if (action === 'applySet') {
+        const template = (settings.tasteSets ?? []).find(set => set.id === id);
+        if (!template) throw new Error('Шаблон не найден.');
+        const result = applyTasteSet(state, key, template);
+        if (!result.added) throw new Error('Всё из шаблона уже записано.');
+        tastes = result.tastes;
+      } else if (action === 'add') {
+        const result = addTaste(state, key, { text, kind, aware });
+        if (!result.added) throw new Error('Пусто или такое уже записано.');
+        tastes = result.tastes;
+      } else {
+        tastes = updateTastes(state, key, entry => {
+          const item = entry.items.find(one => one.id === id);
+          if (!item) return;
+          if (action === 'remove') entry.items = entry.items.filter(one => one.id !== id);
+          else if (action === 'toggle') item.enabled = item.enabled === false;
+          else if (action === 'set') { if (kind) item.kind = kind; if (aware) item.aware = aware; }
+        });
+      }
+      const next = structuredClone(state);
+      next.ui ??= {};
+      next.ui.tastes = tastes;
+      await commit(next, true);
+      refreshPrompt();
     },
     onAddFact: async ({ ids, text, shelf }) => {
       const key = groupKey(ids);
@@ -5849,6 +6245,72 @@ ${replyText}` });
       await commit(next, true);
       await prepareHeadcanons();
       refreshPrompt();
+      notify();
+    },
+    /** «Что устарело?»: the long-lived notes against the story; the answer waits for her choice. */
+    onStaleCheck: async () => {
+      const candidates = staleCandidates(state);
+      if (!candidates.length) throw new Error('Пока нечего проверять: нет зацепок, «не решено», фактов, привычек и перемен в мире.');
+      const context = SillyTavern.getContext();
+      const chatId = context.getCurrentChatId?.();
+      const story = {
+        chronicle: buildChroniclePrompt(chronicleState(), { maxCharacters: 24000 }),
+        posts: postsText(context.chat, 12),
+      };
+      const items = await askStale(context, candidates, story);
+      if (context.getCurrentChatId?.() !== chatId) return;
+      if (!items.length) {
+        globalThis.toastr?.success?.(`Проверил ${candidates.length}: всё ещё актуально.`, 'Закулисье');
+        return;
+      }
+      const next = structuredClone(state);
+      next.ui ??= {};
+      next.ui.staleReview = { items, checked: candidates.length };
+      await commit(next, true);
+      notify();
+    },
+    onStaleApply: async ({ choices = {} }) => {
+      const items = state.ui?.staleReview?.items ?? [];
+      const next = applyStale(state, items, choices);
+      delete next.ui.staleReview;
+      await commit(next, true);
+      await prepareHeadcanons();
+      refreshPrompt();
+      notify();
+    },
+    /** «✂ В записи» on an arc: the arc and its chapters are read into short records; nothing is written until she applies. → { records, people } */
+    onArcSplitRead: async ({ id }) => {
+      const chronicle = chronicleState();
+      const arc = chronicle.summaries.find(item => item.id === id);
+      if (!arc) throw new Error('Такой записи нет');
+      // an arc is read with the chapters it is made of; a chapter is read as it stands
+      const chapters = chronicle.summaries.filter(item => (arc.childIds ?? []).includes(item.id)).map(item => ({ title: item.title ?? '', text: item.text }));
+      const context = SillyTavern.getContext();
+      const chatId = context.getCurrentChatId?.();
+      const records = await askArcSplit(context, state, arc, chapters);
+      if (context.getCurrentChatId?.() !== chatId) return { records: [], people: [] };
+      const people = Object.values(state.entities ?? {}).map(entity => ({ id: entity.id, name: entity.name, persona: entity.id === state.ui?.personaId }));
+      return { records, people };
+    },
+    onArcSplitApply: async ({ records = [], id = '' }) => {
+      const result = applyArcSplit(state, records);
+      const next = structuredClone(state);
+      next.ui ??= {};
+      // what was cut into records is not sent twice: the chapter switches itself off (it can be switched on again)
+      if (id && result.written && next.ui.chronicle?.summaries?.some(item => item.id === id)) next.ui.chronicle = setSummaryOff(next.ui.chronicle, id, true);
+      next.ui.headcanons = result.headcanons;
+      next.ui.between = result.between;
+      next.ui.worldNotes = result.worldNotes;
+      await commit(next, true);
+      await prepareHeadcanons();
+      refreshPrompt();
+      notify();
+      return { written: result.written, skipped: result.skipped };
+    },
+    onStaleDismiss: async () => {
+      const next = structuredClone(state);
+      delete next.ui?.staleReview;
+      await commit(next, true);
       notify();
     },
     onBetweenDismiss: async () => {
@@ -6483,6 +6945,10 @@ ${replyText}` });
     // New headcanons, changed ones and resolved tensions are only proposed: the plaque under the reply asks, she decides.
     const recordHints = [
       ...(await headcanonHints(next, applied.headcanons ?? [])),
+      ...tasteHints(next, applied.tastes),
+      ...standingHints(next, applied),
+      ...wantHints(next, applied),
+      ...(await longSessionHints(next, messageIndex, ctx)),
       ...(applied.records ?? []).map(hint => ({ id: uniqueId('hint'), ...hint })),
     ];
     if (!operations.length && !recordHints.length && !leaks.length && !deaths.length && !reveals.length && !secretHints.length && !slips.length && !questHints.length && !sceneMoves && !positions.length && !offstage.length && !thoughts.length && !ledger
@@ -6628,6 +7094,8 @@ ${replyText}` });
     // headcanons and closed tensions are only proposed, as under a reply; she answers on the plaque of this post
     applied.records = [
       ...(await headcanonHints(applied.state, applied.headcanons ?? [])),
+      ...tasteHints(applied.state, applied.tastes),
+      ...standingHints(applied.state, applied),
       ...(applied.records ?? []).map(hint => ({ id: uniqueId('hint'), ...hint })),
     ];
     if (gone()) return;
@@ -6659,14 +7127,22 @@ ${replyText}` });
         if (isAutoHeadcanons(targetState, key)) keys.push(key);
       }
     }
-    // Groups of three or more: when every member is in the reply.
+    // Groups of three or more: when every member is in the reply. A company is known by its «Между ними» card as well as by facts already kept,
+    // otherwise a new company would never get its first «Заведено».
     const here = new Set(present);
-    for (const key of Object.keys(targetState.ui?.headcanons ?? {})) {
+    const groupKeys = new Set([...Object.keys(targetState.ui?.headcanons ?? {}), ...Object.keys(targetState.ui?.between ?? {})]);
+    // The whole company of this reply (3–8 people) is a group of its own, even with no card yet. One key per exact set of people:
+    // the same company never gets two cards, and a company without one of its members is another company.
+    if (present.length >= 3 && present.length <= 8) groupKeys.add(headcanonKey(present));
+    for (const key of groupKeys) {
       const ids = headcanonPairIds(key);
       if (ids.length > 2 && ids.every(id => here.has(id)) && isAutoHeadcanons(targetState, key)) keys.push(key);
     }
     // one person alone: a fact that came out about them («Открылось»)
-    return [...keys.slice(0, 12), ...present.filter(id => isAutoHeadcanons(targetState, id)).slice(0, 8)];
+    const unique = [...new Set(keys)];
+    // the whole company goes first: ten pairs of five people would crowd it out of the limit
+    unique.sort((left, right) => headcanonPairIds(right).length - headcanonPairIds(left).length);
+    return [...unique.slice(0, 12), ...present.filter(id => isAutoHeadcanons(targetState, id)).slice(0, 8)];
   }
 
   function withoutAutoHeadcanons(targetState, messageId) {
@@ -6842,6 +7318,7 @@ ${replyText}` });
   const events = context.eventTypes ?? context.event_types;
   listen(events.CHAT_CHANGED, () => {
     chatEpoch += 1;
+    tokenMeter.reset();
     state = storage.load();
     resetDice();
     phoneWindow?.reset();
@@ -6869,7 +7346,10 @@ ${replyText}` });
     const epoch = chatEpoch;
     prepareHeadcanons().then(() => { if (epoch === chatEpoch) refreshPrompt(); });
     fillGenders();
+    computeRecap();
+    setTimeout(() => extraPaneHooks.plaque?.(), 300);
   });
+  for (const type of [events.CHARACTER_MESSAGE_RENDERED, events.MESSAGE_SENT]) { if (type) listen(type, touchSeen); }
   // in the chat of a world the persona is the one switched on in the encyclopedia, whoever else put another on
   listen(events.PERSONA_CHANGED, () => { syncPersonaFromTavern().then(() => encyclopedia.load()).then(wearWorldPersonaSafely).catch(error => logEvent('warn', 'Персона мира не вернулась', error)); });
   // «📏 Длина» for one generation: only the main request that follows the interceptor is changed, never the analyses of the extension
@@ -6895,6 +7375,9 @@ ${replyText}` });
     if (settings.enabled && closeModelTurn(request)) consoleLog.add('event', 'Ответ без твоего поста: конец запроса отдан Gemini как реплика игрока');
   });
   // a post that has just been written gets its phone window when the writing is over
+  // Only the reply itself counts: the tavern raises the same event for every raw request, the background ones of Zakulisie included (the check of the reply, the chronicle), and they are much smaller.
+  listen(events.CHAT_COMPLETION_PROMPT_READY, data => { if (!data?.dryRun && isGenerationActive()) tokenMeter.sent(data?.chat); });
+  listen(events.GENERATE_AFTER_DATA, (data, dryRun) => { if (!dryRun && isGenerationActive() && typeof data?.prompt === 'string') tokenMeter.sent(data.prompt); });
   listen(events.GENERATION_ENDED, () => { redoingLast = false; refreshPrompt(); setTimeout(() => phoneWindow?.refresh(), 100); });
   listen(events.GENERATION_STOPPED, () => { if (redoingLast) { redoingLast = false; refreshPrompt(); } setTimeout(() => phoneWindow?.refresh(), 100); });
   // pressed «стоп»: the story is not carried on by itself
@@ -6906,7 +7389,43 @@ ${replyText}` });
     if (field?.value && !field.value.trim()) field.value = '';
   });
   listen(events.GENERATION_STOPPED, () => consoleLog.add('event', 'Генерацию остановили: кнопкой «стоп», сменой чата или обрывом связи'));
+  // The model sent nothing (the provider cut the answer): one more swipe at once. SillyTavern's own Auto-Swipe skips empty texts on purpose, so this is separate.
+  // «Авто» on the dice card: a fresh roll after every finished reply of an intimate scene
+  listen(events.CHARACTER_MESSAGE_RENDERED, (messageIndex, type) => {
+    try {
+      if (type !== 'normal') return;
+      const message = SillyTavern.getContext().chat?.[messageIndex];
+      if (!message || message.is_user || message.is_system || !String(message.mes ?? '').trim()) return;
+      diceEachReply();
+    } catch (error) { console.error('[Kulisy] The dice did not roll after the reply.', error); }
+  });
+  const retriedEmpty = new Set();
+  listen(events.CHARACTER_MESSAGE_RENDERED, (messageIndex, type) => {
+    if (!['normal', 'regenerate', 'swipe'].includes(type)) return;
+    (async () => {
+      try {
+        const live = SillyTavern.getContext();
+        const chat = live.chat;
+        const message = chat?.[messageIndex];
+        if (!message || message.is_user || message.is_system || String(message.mes ?? '').trim() || messageIndex !== chat.length - 1) return;
+        const key = `${live.getCurrentChatId?.() ?? ''}:${messageIndex}`;
+        if (retriedEmpty.has(key)) { globalThis.toastr?.warning?.('Модель второй раз прислала пустой ответ. Попробуйте ещё раз или смените формулировку.', 'Пустой ответ'); return; }
+        retriedEmpty.add(key);
+        if (retriedEmpty.size > 50) retriedEmpty.delete(retriedEmpty.values().next().value);
+        await new Promise(resolve => setTimeout(resolve, 600));
+        await waitForGenerationEnd(60000);
+        if (SillyTavern.getContext().chat?.[messageIndex] !== message || String(message.mes ?? '').trim()) return;
+        logEvent('warn', 'Модель прислала пустой ответ — делаю свайп ещё раз');
+        globalThis.toastr?.info?.('Модель прислала пустой ответ, пробую ещё раз.', 'Закулисье');
+        await SillyTavern.getContext().swipe.right(null, { source: 'auto_swipe', repeated: true, message });
+      } catch (error) {
+        logEvent('warn', 'Повтор после пустого ответа не вышел', error);
+      }
+    })();
+  });
   listen(events.MESSAGE_RECEIVED, (messageIndex, type) => {
+    // a swipe that was written: the chronicle is compared with the new text once the generation is over
+    setTimeout(() => chronicleRunner.audit().catch(error => console.error('[Kulisy] Chronicle audit failed.', error)), 1500);
     // «Продолжить»: no ellipsis and no repeat at the joint of the old text and the new
     if (type === 'continue' && continueSeam) {
       try {
@@ -7116,7 +7635,7 @@ ${replyText}` });
         factors: relation.factors.map(factor => {
           const text = String(factor.text ?? '').trim();
           const first = text.split('\n')[0].replace(/:$/, '').trim();
-          return { label: short(first, 48), text: text.replace(/\s*\n\s*/g, ' ').slice(0, 400) };
+          return { label: short(first, 48), text: text.replace(/\s*\n\s*/g, ' ').slice(0, 20000) };
         }).filter(factor => factor.text),
       }))
       .filter(line => line.factors.length);
@@ -7510,6 +8029,7 @@ ${replyText}` });
           .sort((left, right) => left.name.localeCompare(right.name, 'ru')),
       },
       clock: { time: state.world?.clock?.time ?? '', day: state.world?.clock?.day ?? 0, label: state.world?.clock?.label ?? '' },
+      startCheck: (() => { try { return settings.enabled && settings.startNudge !== false && settings.trackWorld !== false ? startCheck(state, { messages: (SillyTavern.getContext().chat ?? []).filter(message => !message?.is_system).length, off: state.ui?.nudgeOff ?? {} }) : []; } catch { return []; } })(),
       dice: diceView(),
       songs: songsView(),
       calendar: enabled ? calendarGlance() : null,
@@ -7552,6 +8072,8 @@ ${replyText}` });
       questHints: enabled ? openQuestHints() : [],
       lastSent,
       build: KULISY_BUILD,
+      tokenLine: settings.enabled ? tokenMeter.line() : '',
+      tokenTitle: settings.enabled ? tokenMeter.title() : '',
       reveals: enabled ? openReveals() : [],
       secretHints: enabled ? openSecretHints() : [],
       secrets: enabled ? (state.knowledge?.events ?? []).filter(event => event.secret && !event.disabled).length : 0,
@@ -7599,6 +8121,7 @@ ${replyText}` });
 
   /** Open a page of the Studio: its own window when windows are separate, else the one panel. */
   function openStudioTab(tab) {
+    if (tab === 'prompt') { studio?.openSettings('prompt'); return; }
     if (tab === 'help' && controller?.personaBridge?.helpWindow) { controller.personaBridge.helpWindow.open(); return; }
     return tab && floatMode() && tab !== 'personas' ? pressWindowButton(windowOf(tab).id, tab, { toggle: false }) : tab ? studio.show(tab) : studio.open();
   }
@@ -7642,14 +8165,16 @@ ${replyText}` });
     },
     onHeat: payload => Promise.resolve(worldCallbacks.onSetHeat(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onCalendarSave: event => calendarCallbacks.onCalendarSaveEvent({ event }),
-    onCalendarToday: ({ date }) => Promise.resolve(calendarCallbacks.onCalendarSetToday({ date })).then(() => { refreshPrompt(); refreshChatOverlay(); }),
+    onCalendarToday: ({ date }) => Promise.resolve(calendarCallbacks.onCalendarSetToday({ date, keepDay: true })).then(() => { refreshPrompt(); refreshChatOverlay(); }),
     onCalendarRemove: ({ id }) => calendarCallbacks.onCalendarRemoveEvent({ id }),
     onQuestStep: payload => Promise.resolve(worldCallbacks.onQuestStep(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onSong: payload => Promise.resolve(songsCallbacks.onSongChat(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onQuestPush: payload => questCallbacks.onQuestPush(payload),
     onDiceRoll: ({ only }) => diceRoll(only || ''),
-    onDiceToggle: ({ group, option }) => diceToggle(group, option),
+    onDiceToggle: ({ group, option, who }) => diceToggle(group, option, who || ''),
     onDiceLock: ({ group }) => diceLock(group),
+    onDiceRole: ({ id }) => diceRole(id),
+    onDiceAuto: () => diceAuto(),
     onDiceAdd: ({ group, text }) => diceAdd(group, text),
     onDiceSend: () => diceSend(),
     onDiceClear: () => diceClear(),
@@ -7839,6 +8364,16 @@ ${replyText}` });
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onIdea: (action, { messageIndex }) => onIdeaAction(action, messageIndex)
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
+    /** The arrow at the start of a chat has been seen or waved away: not shown again in this chat. */
+    onNudgeOff: ({ id }) => {
+      try {
+        if (!['wardrobe', 'time'].includes(id) || state.ui?.nudgeOff?.[id]) return;
+        const next = structuredClone(state);
+        next.ui ??= {};
+        next.ui.nudgeOff = { ...(next.ui.nudgeOff ?? {}), [id]: true };
+        commit(next, true).catch(error => console.warn('[Zakulisie] The nudge was not saved.', error));
+      } catch (error) { console.warn('[Zakulisie] The nudge was not saved.', error); }
+    },
     onKickNow: ({ silent = false } = {}) => {
       if (isGenerationActive()) { globalThis.toastr?.info?.('Сейчас идёт генерация — пинок уйдёт со следующей.', 'Закулисье'); return; }
       if (silent) { generateWithoutPost(); return; }
@@ -7912,7 +8447,8 @@ ${replyText}` });
   const stopChroniclePane = registerChroniclePane({
     panes: extraPanes,
     rerender: drawerRerender,
-    get: () => callbacks.onChronicleGet({}),
+    // what the chronicle costs on the last post: what went to the model, and what the whole of it would take
+    get: () => ({ ...callbacks.onChronicleGet({}), tokens: { sent: chronicleTokens, full: chronicleFull ? countTokens(chronicleFull) : 0 } }),
     call: (op, payload) => callbacks[op](payload),
     chatKey: () => SillyTavern.getContext().getCurrentChatId?.() ?? '',
     nextText: nextSceneText,
@@ -7930,11 +8466,14 @@ ${replyText}` });
       return {
         enabled: Boolean(settings.enabled),
         state,
+        tasteSets: settings.tasteSets ?? [],
         personaId: state.ui?.personaId || '',
         portraits: (() => { try { return portraitsOf(state); } catch { return {}; } })(),
         present: new Set(presentIds(state)),
         places: (() => { try { return extraPaneHooks.placeNames?.() ?? []; } catch { return []; } })(),
         review: state.ui?.betweenReview ?? null,
+        stale: state.ui?.staleReview ?? null,
+        recap: recapNow,
         every: reviewEvery(settings.betweenEvery),
         cards,
         bonds: (library.bonds ?? []).filter(bond => !bond.off && bond.cardIds.every(id => names.has(id))).map(bond => ({ id: bond.id, text: bond.text, names: bond.cardIds.map(id => names.get(id)).join(', ') })),
@@ -8003,6 +8542,13 @@ ${replyText}` });
         .map(entity => ({ id: entity.id, name: entity.name, here: here.has(entity.id) }))
         .sort((left, right) => Number(right.here) - Number(left.here) || left.name.localeCompare(right.name, 'ru'));
     },
+    // A double tap on a piece in the drawer opens the card of that piece in the big wardrobe window.
+    openPiece: cardId => {
+      try {
+        wardrobeFocus.pieceId = cardId;
+        openStudioTab('wardrobe');
+      } catch (error) { console.error('[Kulisy] The card of the piece did not open.', error); }
+    },
     // «Шкаф» in the drawer opens the big wardrobe window on this character's closet.
     openCloset: entityId => {
       try {
@@ -8021,6 +8567,22 @@ ${replyText}` });
       return { hasCard: Boolean(card), cardIds: [...new Set([...(card?.closet?.cardIds ?? []), ...looks.flatMap(look => look.cardIds)])], lookIds };
     },
     fixedOf: id => fixedNow()[id] ?? [],
+    // The lock of the closet, straight from the drawer: the piece stays on (on) or may be taken off again.
+    lock: async ({ entityId, cardId, on }) => {
+      const library = locationLibrary.get();
+      const owner = cardOfEntity().get(entityId);
+      const card = owner ? (library.characters ?? []).find(item => item.id === owner) : null;
+      if (!card) throw new Error('У героя нет карточки в библиотеке: замок хранится в её шкафу.');
+      const closet = card.closet ?? {};
+      const list = (items, id, add) => { const rest = (items ?? []).filter(item => item !== id); return add ? [...rest, id] : rest; };
+      const changes = { closet: {
+        cardIds: on ? list(closet.cardIds, cardId, true) : [...(closet.cardIds ?? [])],
+        lookIds: [...(closet.lookIds ?? [])],
+        ownIds: [...(closet.ownIds ?? [])],
+        fixedIds: list(closet.fixedIds, cardId, on),
+      } };
+      await libraryCallbacks.onLibraryUpdateCharacter({ cardId: owner, changes });
+    },
     wear: payload => wardrobeCallbacks.onWear(payload),
     takeOff: payload => wardrobeCallbacks.onTakeOff(payload),
     notify: (text, isError = false) => (isError ? globalThis.toastr?.error?.(text, 'Закулисье') : globalThis.toastr?.success?.(text, 'Закулисье')),
@@ -8138,6 +8700,7 @@ ${replyText}` });
   studio.element.addEventListener('kulisy-studio:close', syncTopBar);
   movePersonaCardsToLibrary();
   movePersonaPrivateToCards();
+  moveItemsToWardrobe();
   tidyAliasesOnce();
   refreshPrompt();
   notify();
@@ -8148,6 +8711,7 @@ ${replyText}` });
     getState: () => structuredClone(state),
     destroy() {
       listeners.splice(0).forEach(remove => remove());
+      tokenMeter.remove();
       window.removeEventListener('pagehide', flushEncyclopedia);
       flushEncyclopedia();
       stopConsoleWatch();

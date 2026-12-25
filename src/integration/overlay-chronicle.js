@@ -7,6 +7,7 @@
 
 import { createChronicleBook } from './chronicle-book.js';
 import { createChronicleWindow } from './chronicle-window.js';
+import { createArcSplitWindow } from './arc-split-window.js';
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -24,8 +25,7 @@ function button(label, className, onClick, title = '') {
 }
 
 const LEVELS = ['Сцена', 'Глава', 'Арка'];
-/** So many chapters in the drawer: a reminder to gather an arc. */
-const ARC_REMINDER = 15;
+const VIEW_KEY = 'ku-chronicle-view';
 /** How long a new summary keeps its mark. */
 const FRESH_MS = 120_000;
 
@@ -38,10 +38,13 @@ const FRESH_MS = 120_000;
  */
 export function registerChroniclePane({ panes, rerender, get, call, chatKey, nextText, openSettings, notify, hooks = {} }) {
   const book = createChronicleBook({ get, call, notify, changed: () => rerender() });
-  const chapterWindow = createChronicleWindow({ call, notify, changed: () => { range.from = ''; range.to = ''; picked.clear(); rerender(); book.refresh(); }, openBook: () => book.open() });
+  const chapterWindow = createChronicleWindow({ call, notify, changed: () => { range.from = ''; range.to = ''; picked.clear(); rerender(); book.refresh(); }, openBook: () => book.open(), openSplit: item => arcSplitWindow.open(item) });
   hooks.openWindow = options => chapterWindow.open(options);
+  const arcSplitWindow = createArcSplitWindow({ call, notify, changed: () => rerender() });
   hooks.openBook = () => book.open();
   const picked = new Set();
+  let view = 'list';
+  try { if (globalThis.localStorage?.getItem(VIEW_KEY) === 'cards') view = 'cards'; } catch { /* the usual list */ }
   const unfolded = new Set();
   const armed = new Set();
   let edit = null; // { id, text }
@@ -62,7 +65,7 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
 
   function markFresh(summaries) {
     const key = String(chatKey?.() ?? '');
-    if (seen === null || key !== seenKey) { seen = new Set(summaries.map(item => item.id)); seenKey = key; fresh.clear(); picked.clear(); unfolded.clear(); edit = null; return; }
+    if (seen === null || key !== seenKey) { seen = new Set(summaries.map(item => item.id)); seenKey = key; fresh.clear(); picked.clear(); unfolded.clear(); edit = null; range.from = ''; range.to = ''; return; }
     const now = Date.now();
     for (const item of summaries) if (!seen.has(item.id)) { seen.add(item.id); fresh.set(item.id, now); }
     for (const [id, at] of fresh) if (now - at > FRESH_MS) fresh.delete(id);
@@ -92,6 +95,7 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
     }
     if (fresh.has(item.id)) head.append(node('span', 'ku-lg-badge ku-ch-new', 'новое'));
     if (item.pinned) head.append(node('span', 'ku-lg-badge', '📌 закреплена'));
+    if (item.off) head.append(node('span', 'ku-lg-badge ku-ch-stale', 'выключена: модели не идёт'));
     if (item.when || item.place) head.append(node('span', 'ku-lg-badge', [item.when, item.place].filter(Boolean).join(' · ')));
     if (item.stale) head.append(node('span', 'ku-lg-badge ku-ch-stale', 'устарела — модели идут сами сообщения'));
     if (item.gaps?.length) head.append(node('span', 'ku-lg-badge ku-ch-stale', `не упомянуты: ${item.gaps.join(', ')}`));
@@ -122,6 +126,7 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
         row.append(button('Пересобрать', 'ku-lg-main', () => run('onChronicleRebuild', { id: item.id }, item.childIds ? 'Пересобрано' : 'Сцена пересобрана'), item.childIds ? 'Написать заново по частям, как они сейчас (одна из них изменилась)' : 'Написать сводку заново по сообщениям, как они сейчас'));
       }
       row.append(
+        button(item.off ? '🔕' : '🔔', '', () => run('onChronicleOff', { id: item.id, off: !item.off }), item.off ? 'Включить: запись снова пойдёт модели' : 'Выключить: запись не пойдёт модели'),
         button(item.pinned ? '📌' : '📍', '', () => run('onChroniclePin', { id: item.id, pinned: !item.pinned }), item.pinned ? 'Открепить: можно сжимать' : 'Закрепить: не сжимать'),
         button('✎', '', () => { edit = { id: item.id, text: item.text }; rerender(); }, 'Изменить текст'),
         button('⤢', '', () => run('onChronicleUnfold', { id: item.id }), item.childIds ? 'Развернуть на части' : 'Развернуть в сообщения: они снова пойдут модели целиком'),
@@ -204,15 +209,6 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
     const isArc = Boolean(item.childIds);
     const card = node('div', `ku-lg-card ku-ch-card${fresh.has(item.id) ? ' fresh' : ''}`);
     const head = node('div', 'ku-lg-head');
-    if (!isArc) {
-      const box = node('input');
-      box.type = 'checkbox';
-      box.checked = picked.has(item.id);
-      box.title = 'Выбрать главу для арки';
-      box.setAttribute('aria-label', 'Выбрать главу для арки');
-      box.addEventListener('change', () => { if (box.checked) picked.add(item.id); else picked.delete(item.id); rerender(); });
-      head.append(box);
-    }
     head.append(node('span', 'ku-lg-who', isArc ? 'Арка' : 'Глава'));
     const where = ranges?.[item.id];
     head.append(node('span', 'ku-lg-badge', isArc ? `из ${item.childIds.length} глав` : (where ? (where.from === where.to ? `#${where.from}` : `#${where.from}–#${where.to}`) : `${item.messageCount ?? '?'} сообщ.`)));
@@ -224,6 +220,7 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
     card.append(node('div', 'ku-lg-text', item.text));
     const row = node('div', 'ku-lg-acts');
     row.append(button('✎', '', () => hooks.openWindow?.({ kind: isArc ? 'arc' : 'chapter', id: item.id, from: where?.from, to: where?.to, title: item.title ?? '', text: item.text }), 'Править: название и текст'));
+    row.append(button('✂ В записи', '', () => arcSplitWindow.open({ id: item.id, title: item.title ?? '', label: isArc ? 'Арка' : 'Глава' }), 'Разобрать на короткие записи «Между ними» и «Канона»: вы увидите, что куда пойдёт, и сможете поправить'));
     const sure = armed.has(item.id);
     row.append(button(sure ? 'Точно удалить?' : '🗑', 'ku-lg-del', () => {
       if (!sure) { armed.clear(); armed.add(item.id); rerender(); return; }
@@ -233,11 +230,36 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
     return card;
   }
 
+  /** A chapter or an arc as a card: only the name; a press opens the record in the window. */
+  function tile(item) {
+    const isArc = Boolean(item.childIds);
+    const where = ranges?.[item.id];
+    const numbers = where ? (where.from === where.to ? `#${where.from}` : `#${where.from}–#${where.to}`) : '';
+    const name = item.title || (isArc ? 'Арка без названия' : `Глава ${numbers || 'без названия'}`);
+    const card = button('', `ku-ch-tile${fresh.has(item.id) ? ' fresh' : ''}${item.stale ? ' stale' : ''}`, () => hooks.openWindow?.({ kind: isArc ? 'arc' : 'chapter', id: item.id, from: where?.from, to: where?.to, title: item.title ?? '', text: item.text }), 'Открыть и прочитать');
+    card.append(node('span', 'ku-ch-tile-name', name), node('span', 'ku-lg-badge', isArc ? `арка · ${item.childIds.length} глав` : (numbers || `${item.messageCount ?? '?'} сообщ.`)));
+    if (item.stale) card.append(node('span', 'ku-lg-badge ku-ch-stale', 'устарела'));
+    if (item.off) card.append(node('span', 'ku-lg-badge ku-ch-stale', 'выключена'));
+    const sure = armed.has(item.id);
+    const acts = node('div', 'ku-ch-tile-acts');
+    acts.append(
+      button(item.off ? '🔕' : '🔔', '', () => run('onChronicleOff', { id: item.id, off: !item.off }), item.off ? 'Включить: запись снова пойдёт модели' : 'Выключить: запись не пойдёт модели'),
+      button(sure ? 'Точно удалить?' : '🗑', 'ku-lg-del', () => {
+        if (!sure) { armed.clear(); armed.add(item.id); rerender(); return; }
+        run('onChronicleRemove', { id: item.id }, removed => (removed ? 'Сводка удалена' : 'Не удалено'));
+      }, isArc ? 'Удалить вместе с частями' : 'Удалить сводку'),
+    );
+    const box = node('div', `ku-ch-tilebox${item.off ? ' off' : ''}`);
+    box.append(card, acts);
+    return box;
+  }
+
   /** The manual mode: «с #», «по #», «Глава», «Арка», the book; below, the chapters and arcs the model remembers. */
   function renderManual(page, info, summaries, byId) {
     const { span } = info;
     page.append(board(span));
     if (!range.from) range.from = String(nextFrom(summaries, span));
+    // the end is offered by the size of a scene from the settings (not the end of the chat); she may write any number
     if (!range.to && span) range.to = String(span.to);
     const pick = node('div', 'ku-lg-acts ku-ch-range');
     pick.append(numberField('с #', 'from', ''), numberField('по #', 'to', ''));
@@ -250,29 +272,29 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
       const from = Number(range.from);
       const to = Number(range.to);
       if (!range.from || !range.to || !Number.isInteger(from) || !Number.isInteger(to) || to < from) { notify?.('Укажите, с какого и по какое сообщение: «с #» не больше «по #».', true); return; }
-      hooks.openWindow?.({ kind: 'chapter', from, to, read: true });
-    }, 'Модель прочитает эти сообщения и напишет текст главы; откроется окно, где его можно поправить');
-    const arc = button(`Арка${picked.size ? ` (${picked.size})` : ''}`, 'ku-lg-main', () => {
-      const ids = free.filter(item => picked.has(item.id)).map(item => item.id);
-      hooks.openWindow?.({ kind: 'arc', ids, read: true });
-    }, 'Выберите галочками две и больше главы: модель прочитает их и сожмёт события в арку. Сами главы остаются в книге');
-    arc.disabled = picked.size < 2;
+      hooks.openWindow?.({ kind: 'chapter', from, to });
+    }, 'Откроется окно главы: выберите объём и нажмите «Написать», текст можно поправить');
     const book = button('📖', '', () => hooks.openBook?.(), 'Книга: все главы и арки, поиск и теги');
-    acts.append(chapter, arc, book);
+    acts.append(chapter, book);
     page.append(acts);
-    if (free.length) {
-      const all = free.every(item => picked.has(item.id));
-      page.append(button(all ? 'Снять все' : 'Выбрать все главы', '', () => { if (all) picked.clear(); else for (const item of free) picked.add(item.id); rerender(); }, 'Отметить все главы шторки для арки'));
+    const titleRow = node('div', 'ku-ch-headrow');
+    titleRow.append(node('div', 'ku-lg-title', `Хроника · ${top.length}`));
+    const views = node('div', 'ku-lg-acts ku-ch-views');
+    views.setAttribute('role', 'group');
+    views.setAttribute('aria-label', 'Вид хроники');
+    for (const [id, label, hint] of [['list', 'Список', 'Каждая запись с текстом'], ['cards', 'Карточки', 'Только названия: нажмите на карточку, чтобы открыть запись']]) {
+      const chip = button(label, id === view ? 'ku-lg-main' : '', () => { view = id; try { globalThis.localStorage?.setItem(VIEW_KEY, id); } catch { /* the choice lives until the page is reloaded */ } rerender(); }, hint);
+      chip.setAttribute('aria-pressed', String(id === view));
+      views.append(chip);
     }
-    if (free.length >= ARC_REMINDER) {
-      const note = node('div', 'ku-lg-card ku-ch-board warn');
-      note.setAttribute('role', 'status');
-      note.append(node('div', 'ku-lg-text', `В шторке ${free.length} глав: пора собрать арку. Отметьте главы галочками и нажмите «Арка», тогда модели пойдёт одна арка вместо них.`));
-      page.append(note);
-    }
-    page.append(node('div', 'ku-lg-title', `Хроника · ${top.length}`));
+    titleRow.append(views);
+    page.append(titleRow);
     if (!top.length) page.append(node('div', 'ku-lg-note', 'Глав пока нет: выберите сообщения и нажмите «Глава».'));
-    for (const item of [...top].reverse()) page.append(manualCard(item, byId));
+    if (view === 'cards') {
+      const grid = node('div', 'ku-ch-tiles');
+      for (const item of [...top].reverse()) grid.append(tile(item));
+      page.append(grid);
+    } else for (const item of [...top].reverse()) page.append(manualCard(item, byId));
   }
 
   function restartBlock(page) {
@@ -313,6 +335,14 @@ export function registerChroniclePane({ panes, rerender, get, call, chatKey, nex
     switchRow.addEventListener('click', () => { const next = !config.enabled; run('onChronicleSettings', { changes: { enabled: next } }, next ? 'Хроника включена' : 'Хроника выключена'); });
     headRow.append(switchRow, button('⚙', 'ku-ch-gear', () => openSettings?.(), 'Настройки хроники: как часто писать сводки и сколько сообщений оставлять целиком'));
     page.append(headRow);
+    // the price of the chronicle, on top: no need to scroll past the chapters to see it
+    if (config.enabled && info.tokens) {
+      const { sent = 0, full = 0 } = info.tokens;
+      const line = node('div', 'ku-lg-note ku-ch-tokens', sent ? `Хроника в запросе: ≈ ${sent.toLocaleString('ru-RU')} токенов` : 'Хроника в запросе: пока ничего не уходит');
+      line.setAttribute('role', 'status');
+      if (full > sent) line.textContent += ` · вся целиком ≈ ${full.toLocaleString('ru-RU')}, не влезает в объём`;
+      page.append(line);
+    }
     if (config.enabled) page.append(modeRow(mode));
 
     if (mode === 'manual') {

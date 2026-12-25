@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CHRONICLE_MARKER, CHRONICLE_TEXT_LIMIT, addScene, auditChronicle, buildChroniclePrompt, emptyChronicle, freshView, mergeSummaries,
+  CHRONICLE_MARKER, addScene, auditChronicle, buildChroniclePrompt, emptyChronicle, freshView, mergeSummaries,
   normalizeChronicle, setChronicleMode,
 } from '../src/core/chronicle.js';
 import { fingerprintTexts, hideSummarized, sceneMessages, summarizedMarks } from '../src/integration/chronicle-run.js';
@@ -78,7 +78,8 @@ test('a long summary is not cut at 3000 characters any more', () => {
   const text = 'а'.repeat(9000);
   const chronicle = addScene(emptyChronicle(), { id: 'scene:x', text, messageCount: 1 });
   assert.equal(chronicle.summaries[0].text.length, 9000);
-  assert.ok(CHRONICLE_TEXT_LIMIT >= 9000);
+  const huge = addScene(emptyChronicle(), { id: 'scene:y', text: 'б'.repeat(30000), messageCount: 1 });
+  assert.equal(huge.summaries[0].text.length, 30000, 'nothing of a summary is cut');
 });
 
 test('manual mode: numbers → the list → the summary → «Принять»; nothing is hidden before, events come from the list', async () => {
@@ -119,4 +120,26 @@ test('manual mode: numbers → the list → the summary → «Принять»; 
   assert.equal(scenes[0].sceneId, id);
   assert.equal(chronicle.summaries[0].items.length, 2);
   await assert.rejects(runner.callbacks.onChronicleDraftLines({ from: 4, to: 6 }), /#4 уже записано/);
+});
+
+test('a scene text she saved by hand takes the chat as it is: the next check does not call it out of date again', async () => {
+  const { createChronicleRunner } = await import('../src/integration/chronicle-actions.js');
+  const { chat, chronicle: first } = story([[0, 3]]);
+  let chronicle = first;
+  chat[2].mes = 'свайпнутый вариант';
+  chat.splice(1, 1); // one message less than the scene remembers
+  chat.forEach((message, index) => { if (index < 3) message.extra[CHRONICLE_MARKER] = 'scene:0'; });
+  chronicle = auditChronicle(chronicle, id => sceneMessages(chat, id).map(index => String(chat[index].mes)), fingerprintTexts).chronicle;
+  assert.equal(chronicle.summaries[0].stale, true);
+  const runner = createChronicleRunner({
+    settings: () => ({ chronicle: { enabled: true } }), saveSettings() {}, chronicle: () => chronicle, save: async next => { chronicle = next; },
+    chat: () => chat, saveChat: async () => {}, context: () => ({}), persona: () => '', cast: () => [],
+    isGenerating: () => false, waitForGeneration: async () => {}, chatKey: () => 'chat', confirm: async () => true,
+    refresh() {}, notify() {}, log() {}, onScene: async () => {},
+  });
+  await runner.callbacks.onChronicleMeta({ id: 'scene:0', text: 'Новая сводка по новому тексту' });
+  assert.equal(chronicle.summaries[0].stale, undefined);
+  assert.equal(chronicle.summaries[0].messageCount, 3);
+  const again = audit(chronicle, chat);
+  assert.deepEqual(again.stale, []);
 });

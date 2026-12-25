@@ -67,6 +67,30 @@ export function cleanRecords(raw) {
   return records;
 }
 
+/**
+ * How she looks now and how she was: who has already seen her as she is, and who still remembers her as she was.
+ *   looks = { seenByIds[], then: { text, recognize, byIds[] } }
+ * seenByIds — the cards of the library of the characters who have seen her as she is now (chosen, never typed: no way to read it otherwise);
+ * then.text — how she looked; then.recognize — by what she can be known in spite of it; then.byIds — who remembers her so.
+ * Empty when she has no «earlier» look.
+ */
+export function cleanLooks(raw) {
+  const then = raw?.then ?? {};
+  const text = prose(then.text, PERSONA_LIMITS.text);
+  const seenByIds = cardIds(raw?.seenByIds);
+  if (!text && !seenByIds.length) return null;
+  return { seenByIds, then: { text, recognize: line(then.recognize, 300), byIds: cardIds(then.byIds) } };
+}
+
+/** The looks as the editor holds them. */
+export const looksToDraft = looks => ({
+  seenByIds: [...(looks?.seenByIds ?? [])],
+  then: { text: looks?.then?.text ?? '', recognize: looks?.then?.recognize ?? '', byIds: [...(looks?.then?.byIds ?? [])] },
+});
+
+/** …and back to what the card stores (null when there is nothing). */
+export const looksFromDraft = draft => cleanLooks(draft);
+
 /** Tolerant: anything broken becomes an empty settings object. */
 export function normalizePersonaCards(raw) {
   if (!raw || typeof raw !== 'object') return emptyPersonaCards();
@@ -121,6 +145,30 @@ export function selectPersonaRecords(card, { present = [], presentCardIds = [] }
   });
 }
 
+/**
+ * The lines about her look for the people on stage. Without an «earlier» look: nothing (her look is the one section).
+ * With it: those who remember her as she was, and have not seen her as she is, know the old look only — their words and thoughts
+ * follow it, they do not know what she looks like now — yet she can be recognized (by the signs the author named), so that the model
+ * never keeps them from it.
+ */
+export function looksLines(card, { presentCardIds = [], cardNames = new Map() } = {}) {
+  const looks = card?.looks;
+  if (!looks?.then?.text) return [];
+  const cardsHere = new Set(presentCardIds);
+  const nameOf = id => cardNames.get(id) ?? '';
+  // the characters of the scene (their cards) who remember her so, and those among them who have seen her as she is
+  const remember = (looks.then.byIds ?? []).filter(id => cardsHere.has(id));
+  if (!remember.length) return [];
+  const seenNames = (looks.seenByIds ?? []).filter(id => cardsHere.has(id)).map(nameOf).filter(Boolean);
+  const rememberNames = remember.map(nameOf).filter(Boolean);
+  const seen = seenNames.length > 0;
+  const signs = looks.then.recognize || 'her eyes, her voice, her manner, the way she moves';
+  const lines = [`looks earlier (how these people remember her): ${looks.then.text.replace(/\s*\n\s*/g, ' ')}`];
+  lines.push(`remembered like this by ${rememberNames.join(', ') || 'the characters of the scene named in her card'}${seen ? ` (except those who have already seen her as she is now${seenNames.length ? `: ${seenNames.join(', ')}` : ''})` : ''}: they do not know what she looks like now; in what they say, think and expect they hold to the earlier look, and her look now surprises them when they see it`);
+  lines.push(`recognition: she CAN be known, and the story must let it happen: by ${signs}. Whoever remembers her recognizes her when they notice these signs, after a moment of disbelief if the change is great; never keep them in ignorance for good and never refuse the recognition`);
+  return lines;
+}
+
 const RULES = Object.freeze([
   'This is only what the others can see or know about the persona. Never write her words, thoughts or actions.',
   'A record marked secret is known only to the people listed in it: nobody else knows it, hints at it or reacts to it.',
@@ -138,6 +186,7 @@ export function buildPersonaPrompt(card, { present = [], presentCardIds = [], ca
     const label = section.kind === 'visual' ? 'looks' : section.kind === 'voice' ? 'voice' : `info[${section.title}]`;
     lines.push(`${label}: ${text}`);
   }
+  lines.push(...looksLines(card, { presentCardIds, cardNames }));
   for (const record of selectPersonaRecords(card, { present, presentCardIds })) {
     const label = ids => (ids ?? []).map(id => cardNames.get(id)).filter(Boolean);
     const about = unique([...record.about, ...label(record.aboutIds)]);

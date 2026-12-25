@@ -33,8 +33,6 @@ export const CHRONICLE_MARKER = 'kulisyChronicle';
 export const CHRONICLE_KEEP = 'keep';
 export const CHRONICLE_LEVELS = Object.freeze(['scene', 'chapter', 'arc']);
 export const MAX_LEVEL = 2;
-/** One summary at most: a long scene told in full (a «рассказ» of 15 000 characters needs room for every thread). */
-export const CHRONICLE_TEXT_LIMIT = 12000;
 export const CHRONICLE_MODES = Object.freeze(['auto', 'manual']);
 
 /** sceneEvery: messages per scene; chapterOf: scenes per chapter; arcOf: chapters per arc. */
@@ -77,7 +75,7 @@ function clone(value) {
 }
 
 function cleanText(value) {
-  return String(value ?? '').replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, CHRONICLE_TEXT_LIMIT);
+  return String(value ?? '').replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /** Repair whatever was stored: unknown parents and children are dropped, order is kept. */
@@ -100,6 +98,7 @@ export function normalizeChronicle(input) {
       ...(Number.isFinite(Number(raw.messageCount)) ? { messageCount: Number(raw.messageCount) } : {}),
       ...(raw.fingerprint ? { fingerprint: String(raw.fingerprint) } : {}),
       ...(raw.pinned ? { pinned: true } : {}),
+      ...(raw.off ? { off: true } : {}),
       ...(raw.edited ? { edited: true } : {}),
       ...(raw.stale ? { stale: true } : {}),
       ...(raw.when ? { when: String(raw.when).slice(0, 120) } : {}),
@@ -370,6 +369,15 @@ export function editSummaryMeta(chronicle, id, changes = {}) {
   return next;
 }
 
+/** A chapter or scene switched off is not sent to the model (it stays in the chronicle, to be switched on again). */
+export function setSummaryOff(chronicle, id, off = true) {
+  const next = clone(chronicle);
+  const item = find(next, id);
+  if (!item) throw new RangeError('Такой сводки нет');
+  if (off) item.off = true; else delete item.off;
+  return next;
+}
+
 export function pinSummary(chronicle, id, pinned = true) {
   const next = clone(chronicle);
   const item = find(next, id);
@@ -536,7 +544,7 @@ export function freshView(chronicle) {
     if (!stale) break;
     view = unfoldSummary(view, stale.id);
   }
-  view.summaries = view.summaries.filter(item => !(item.stale && !item.childIds && !item.parentId));
+  view.summaries = view.summaries.filter(item => !(item.stale && !item.childIds && !item.parentId) && !item.off);
   return view;
 }
 

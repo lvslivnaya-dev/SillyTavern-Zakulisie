@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { applyOperation, createDefaultState, createOperation, exportState, importState, validateState } from '../src/core/index.js';
-import { INTIMACY_STAGES, STAGE_IDS, aheadGroups, cleanStage, groupsForRoll, nextStage, stageLine, stageStepProposal } from '../src/core/intimacy-stage.js';
+import { INTIMACY_STAGES, STAGE_IDS, aheadGroups, cleanStage, groupsAt, groupsForRoll, nextStage, stageLine, stageStepProposal } from '../src/core/intimacy-stage.js';
 import { DICE_GROUPS, diceCue, normalizeDice, optionsOf, rollDice, togglePick, updateDice } from '../src/core/intimacy-dice.js';
 import { buildScenePrompt } from '../src/integration/world-prompt.js';
 import { buildWorldBlock, parseWorld, stageProposals } from '../src/integration/world-analysis.js';
@@ -82,12 +82,24 @@ test('the narrator gets the stage and its rule while the stage runs, whatever th
   assert.doesNotMatch(buildScenePrompt(op(state, 'clock.set', { flashback: true })), /intimacy stage: 3/, 'not in a flashback');
 });
 
-test('«Начало» stays in the data but no roll takes it', () => {
-  assert.ok(DICE_GROUPS.some(group => group.id === 'start' && group.options.length >= 8 && group.options.every(option => option.text && option.en)));
+test('«Искра» is the buttons of the first stage: a roll takes it at that stage only', () => {
+  assert.ok(DICE_GROUPS.some(group => group.id === 'start' && group.options.length === 7 && group.options.every(option => option.text && option.en)));
   assert.equal(normalizeDice({}).rollMode, 'separate');
-  const full = rollDice({}, { npcs, random: low });
-  assert.equal(full.some(pick => pick.group === 'start'), false);
-  assert.equal(rollDice({ rollMode: 'stage' }, { npcs, stage: 'spark', random: low }).some(pick => pick.group === 'start'), false);
+  assert.equal(rollDice({}, { npcs, random: low }).some(pick => pick.group === 'start'), false, 'no stage: the act itself, as before the stages had buttons of their own');
+  assert.deepEqual(rollDice({}, { npcs, stage: 'spark', random: low }).map(pick => pick.group), ['initiative', 'start']);
+});
+
+test('every stage has its own buttons, and the act keeps the old ones', () => {
+  const at = stage => groupsAt(stage);
+  assert.deepEqual(at('spark'), ['initiative', 'start'], 'who leads is marked at every stage');
+  assert.deepEqual(at('touch'), ['initiative', 'touches']);
+  assert.deepEqual(at('kiss'), ['initiative', 'kisses', 'kiss-where']);
+  assert.deepEqual(at('undress'), ['initiative', 'clothes', 'foreplay', 'foreplay-with']);
+  assert.deepEqual(at('act'), ['initiative', 'act', 'pace', 'setting', 'mood', 'conditions', 'twist']);
+  assert.deepEqual(at(''), at('act'), 'no stage: the act');
+  for (const id of STAGE_IDS) for (const group of at(id)) assert.ok(DICE_GROUPS.some(item => item.id === group), `${id}: ${group} is a real group`);
+  const sizes = id => DICE_GROUPS.find(group => group.id === id).options.length;
+  assert.deepEqual(['touches', 'kisses', 'kiss-where', 'clothes', 'foreplay', 'foreplay-with'].map(sizes), [5, 4, 8, 5, 7, 4]);
 });
 
 test('in the mode «по стадии» one button takes the groups that fit the stage', () => {
@@ -95,13 +107,13 @@ test('in the mode «по стадии» one button takes the groups that fit the
   assert.equal(normalizeDice(settings).rollMode, 'stage');
   assert.equal(updateDice(settings, { rollMode: 'whatever' }).rollMode, 'separate');
   const groupsAt = stage => rollDice(settings, { npcs, stage, random: low }).map(pick => pick.group);
-  assert.deepEqual(groupsAt('spark'), ['initiative', 'mood']);
-  assert.deepEqual(groupsAt(''), ['initiative', 'mood'], 'no stage counts as the spark');
-  assert.deepEqual(groupsAt('kiss'), ['initiative', 'setting', 'mood', 'pace'].sort((left, right) => DICE_GROUPS.findIndex(g => g.id === left) - DICE_GROUPS.findIndex(g => g.id === right)));
+  assert.deepEqual(groupsAt('spark'), ['initiative', 'start']);
+  assert.deepEqual(groupsAt(''), ['initiative', 'start'], 'no stage counts as the spark in this mode');
+  assert.deepEqual(groupsAt('kiss'), ['initiative', 'kisses', 'kiss-where']);
   assert.ok(groupsAt('act').includes('act') && !groupsAt('act').includes('start'));
-  assert.deepEqual(groupsAt('after'), ['mood', 'twist']);
-  assert.deepEqual(groupsForRoll('separate', 'kiss', ['start', 'act', 'mood']), ['mood'], 'a running stage filters a full roll in the default mode too');
-  assert.deepEqual(groupsForRoll('separate', '', ['start', 'act', 'mood']), ['act', 'mood'], 'no stage: everything but «Начало»');
+  assert.deepEqual(groupsAt('after'), ['initiative', 'mood', 'twist']);
+  assert.deepEqual(groupsForRoll('separate', 'kiss', ['start', 'kisses', 'mood']), ['kisses'], 'a running stage filters a full roll in the default mode too');
+  assert.deepEqual(groupsForRoll('separate', '', ['start', 'act', 'mood']), ['act', 'mood'], 'no stage: the groups of the act');
   // A group asked for by hand rolls whatever the stage.
   assert.deepEqual(rollDice(settings, { npcs, only: 'act', stage: 'spark', random: low }).map(pick => pick.group), ['act']);
 });
@@ -119,8 +131,8 @@ test('the stage has the user\'s own note, and it goes to the narrator with the s
 });
 
 test('what lies ahead of the stage is held back in the direction, and comes alive when the stage reaches it', () => {
-  assert.deepEqual(aheadGroups('touch'), ['setting', 'act', 'conditions', 'twist']);
-  assert.deepEqual(aheadGroups('kiss'), ['act', 'conditions', 'twist']);
+  assert.deepEqual(aheadGroups('undress'), ['act', 'pace', 'setting', 'mood', 'conditions', 'twist']);
+  assert.deepEqual(aheadGroups('kiss'), ['clothes', 'foreplay', 'foreplay-with', 'act', 'pace', 'setting', 'mood', 'conditions', 'twist']);
   assert.deepEqual(aheadGroups('act'), []);
   assert.deepEqual(aheadGroups(''), []);
   const pick = (group, groupEn, text, en, ahead) => ({ group, groupEn, text, en, ahead });
@@ -132,7 +144,9 @@ test('what lies ahead of the stage is held back in the direction, and comes aliv
   assert.match(cue.detail, /HELD BACK until the scene reaches that stage \(lead up to it at most, do not write it yet\): kind of sex: oral sex/);
   const open = diceCue(picks.map(item => ({ ...item, ahead: false })), { stage: 'undress' });
   assert.doesNotMatch(open.detail, /HELD BACK/);
-  assert.deepEqual(diceCue(picks.slice(0, 1)), { text: 'с ревностью', detail: 'mood: jealous' }, 'no stage, nothing held: as before');
+  const plain = diceCue(picks.slice(0, 1));
+  assert.equal(plain.text, 'с ревностью');
+  assert.ok(plain.detail.startsWith('mood: jealous') && plain.detail.includes('does not wait for a spoken yes'), 'no stage, nothing held: the mood plus the line that the character does not stall');
 });
 
 test('the user own long option is not cut, and goes to the narrator as her own request that must show', () => {
@@ -260,4 +274,26 @@ test('the dice in «Сцена» on the side panel: the ladder is a column, a he
     overlay.render({ ...intim(true), sceneMode: 'calm', dice: null });
     assert.equal(bar.querySelector('.ku-dir-dice'), null);
   } finally { overlay.unmount(); }
+});
+
+test('buttons can be set for one character only: a tab of the card', () => {
+  const people = [{ id: 'a', name: 'Майки' }, { id: 'b', name: 'Ран' }];
+  let picks = togglePick({}, [], 'touches', 'embrace', people);
+  picks = togglePick({}, picks, 'kiss-where', 'neck', people, 'a');
+  picks = togglePick({}, picks, 'kiss-where', 'thigh', people, 'a');
+  picks = togglePick({}, picks, 'kiss-where', 'face', people, 'b');
+  assert.deepEqual(picks.map(pick => [pick.group, pick.id, pick.who ?? '']), [['touches', 'embrace', ''], ['kiss-where', 'neck', 'a'], ['kiss-where', 'thigh', 'a'], ['kiss-where', 'face', 'b']], 'a multi group: several for one, others for another');
+  assert.equal(togglePick({}, picks, 'kiss-where', 'neck', people, 'ghost').length, 4, 'a stranger changes nothing');
+  assert.equal(togglePick({}, picks, 'kiss-where', 'neck', people, 'a').length, 3, 'pressed again under the same name, it goes');
+  assert.equal(togglePick({}, picks, 'initiative', 'npc:a', people, 'a').length, 4, '«Кто ведёт» has no tab of a character');
+  const cue = diceCue(picks);
+  assert.match(cue.text, /Майки: поцелуй в шею/);
+  assert.match(cue.text, /Ран: поцелуй лица/);
+  assert.match(cue.detail, /touches: an embrace/);
+  assert.match(cue.detail, /Майки only, where the kisses go: a kiss on the neck \+ a kiss on the inner thigh/);
+  assert.match(cue.detail, /Ран only, where the kisses go: a kiss on the face/);
+  // a roll of the common ones does not touch what is set for one character
+  const rolled = rollDice({}, { npcs: people, keep: picks.filter(pick => pick.who), stage: 'kiss', random: low });
+  assert.equal(rolled.filter(pick => pick.who).length, 3);
+  assert.ok(rolled.some(pick => pick.group === 'kisses' && !pick.who), 'the common group still rolls');
 });

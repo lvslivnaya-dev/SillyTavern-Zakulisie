@@ -12,7 +12,7 @@ export const RECORD_KINDS = Object.freeze({
   memory: { title: 'Новая веха отношений', button: 'Веха', min: 2, who: 'Между кем (хотя бы двое)' },
   tension: { title: 'Новое напряжение', button: 'Напряжение', min: 1, who: 'Между кем напряжение' },
 });
-export const RECORD_TEXT_LIMIT = 400;
+export const RECORD_TEXT_LIMIT = 20000; // no real limit: only a safety net
 
 /** Who of the roster is named in the text (by the stem of the name, for the Russian endings). */
 export function namedIn(text, roster) {
@@ -51,7 +51,6 @@ export async function openRecordDialog(ctx, { kind, text = '', roster = [], pres
   }));
   const area = node('textarea', 'text_pole ku-sd-text');
   area.rows = 4;
-  area.maxLength = RECORD_TEXT_LIMIT;
   area.value = String(text).replace(/\s+/g, ' ').trim().slice(0, RECORD_TEXT_LIMIT);
   area.setAttribute('aria-label', 'Текст записи');
   const pills = node('div', 'ku-sd-pills');

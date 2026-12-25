@@ -4,7 +4,7 @@
  */
 import { uniqueId } from '../core/ids.js';
 import { cardOf, groupKey, newHook, newPast, updateCard, updateWorldNotes } from '../core/between.js';
-import { addHeadcanons, updateHeadcanons } from '../core/headcanons.js';
+import { addHeadcanons, updateHeadcanons, withoutKnowersTail } from '../core/headcanons.js';
 import { parseModelObject } from './analyzer.js';
 
 const SYSTEM = `You keep the relationship cards of a roleplay. You get the latest posts of the story and the cards. Report only what these posts really show and the cards do not say yet; never invent. All texts in Russian, short and concrete. Never decide anything for the user persona: hooks are done by other characters or happen to them.
@@ -17,7 +17,7 @@ Return ONLY JSON: {"changes":[...]} with at most 10 items of these kinds:
 {"kind":"fact-add","about":["a"],"knowers":["a","b"],"text":"a new fact that came out about a person or a company"}
 {"kind":"fact-known","factId":"ID","who":"b"}
 {"kind":"course","ids":["a","b"],"text":"the pair clearly went another way than the course: the new direction"}
-{"kind":"world-add","about":"name of the place, ship, group or thing","type":"place|rule|rep|other","text":"a lasting change to a place or vehicle, a new rule, or a change of reputation that the posts show"}
+{"kind":"world-add","about":"name of the place, ship, group or thing: the name as the posts or CURRENT PLACE give it; when the posts do not name the place, use CURRENT PLACE; never make up or guess a name","type":"place|rule|rep|other","text":"a lasting change to a place or vehicle, a new rule, or a change of reputation that the posts show"}
 An empty list is a normal answer.`;
 
 export function buildReviewPrompt(state, chapter, keys) {
@@ -32,7 +32,8 @@ export function buildReviewPrompt(state, chapter, keys) {
   });
   const facts = items.filter(entry => entry.item.shelf === 'open').slice(-40).map(({ key, item }) => `[${item.id}] about ${key.split('|').map(name).join(', ')}; knows: ${(item.knowers ?? []).map(name).join(', ') || 'nobody'}; ${item.text}`);
   const world = (state.ui?.worldNotes ?? []).slice(-30).map(note => `${note.about || '—'}: ${note.text}`);
-  return `PEOPLE (ID = name):\n${roster}\n\nLATEST POSTS:\n${String(chapter).slice(0, 12000)}\n\n${cards.join('\n\n').slice(0, 9000)}\n\nKNOWN FACTS:\n${facts.join('\n').slice(0, 4000) || '—'}\n\nCHANGES OF THE WORLD ALREADY WRITTEN (never repeat them):\n${world.join('\n').slice(0, 2500) || '—'}`;
+  const place = String(state.knowledge?.scene?.location ?? '').trim();
+  return `PEOPLE (ID = name):\n${roster}\n\nCURRENT PLACE: ${place || 'not set'}\n\nLATEST POSTS:\n${String(chapter).slice(0, 12000)}\n\n${cards.join('\n\n').slice(0, 9000)}\n\nKNOWN FACTS:\n${facts.join('\n').slice(0, 4000) || '—'}\n\nCHANGES OF THE WORLD ALREADY WRITTEN (never repeat them):\n${world.join('\n').slice(0, 2500) || '—'}`;
 }
 
 /** The cards worth asking about: pairs and groups with at least two of the chapter's cast, the busiest first. `cast` — who the latest posts are about. */
@@ -58,7 +59,7 @@ export function parseReview(raw, state) {
   const result = [];
   for (const given of (Array.isArray(data.changes) ? data.changes : []).slice(0, 10)) {
     const kind = String(given?.kind ?? '');
-    const text = String(given?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
+    const text = withoutKnowersTail(String(given?.text ?? '').replace(/\s+/g, ' ')).slice(0, 400);
     const ids = people(given?.ids);
     const push = (tag, label, extra) => result.push({ id: uniqueId('change'), kind, tag, label, on: true, ...extra });
     if (kind === 'fact-add') {

@@ -307,7 +307,7 @@ test('«Время» holds the clock: type the time, change the day by a double 
     time.dispatchEvent(new window.Event('input', { bubbles: true }));
     [...bar.querySelectorAll('.ku-dir-time button')].find(item => item.textContent === 'Сохранить').click();
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(saved.at(-1), { time: '07:05', day: '3', label: 'вторник' });
+    assert.deepEqual(saved.at(-1), { time: '07:05' }, 'only what was changed is written: the day and the label stay as they are');
     // a double click on «день 3» turns it into a field, Enter saves, Esc takes it back
     const day = bar.querySelector('[data-ku-dbl="day"]');
     assert.equal(day.textContent, 'день 3');
@@ -318,7 +318,7 @@ test('«Время» holds the clock: type the time, change the day by a double 
     field.dispatchEvent(new window.Event('input', { bubbles: true }));
     field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.equal(saved.at(-1).day, '5');
+    assert.deepEqual(saved.at(-1), { day: '5' });
     bar.querySelector('[data-ku-dbl="day"]').dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
     field = bar.querySelector('[data-ku-field="clock-day"]');
     field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -1191,5 +1191,54 @@ test('the weather card of the drawer has a climate list; choosing one is sent wi
     select.dispatchEvent(new window.Event('change', { bubbles: true }));
     await Promise.resolve();
     assert.deepEqual(sent.at(-1), { climateId: 'tokyo' });
+  } finally { overlay.unmount(); }
+});
+
+test('«Близость» in the dock: the ladder, the people with roles, a line per group that unfolds, the roll and «авто»', async () => {
+  const calls = [];
+  const groups = [
+    { id: 'initiative', label: 'Кто ведёт', icon: '👑', multi: true, options: [{ id: 'npc:ran', text: 'ведёт Ран' }] },
+    { id: 'act', label: 'Тип секса', icon: '🔥', multi: true, options: [{ id: 'vaginal', text: 'вагинальный' }, { id: 'manual', text: 'руками' }] },
+    { id: 'pace', label: 'Темп', icon: '🕰', multi: false, options: [{ id: 'tender', text: 'нежно' }] },
+  ];
+  const stages = [{ id: 'spark', label: 'Искра', icon: '✨', hint: 'взгляды' }, { id: 'touch', label: 'Касания', icon: '🤝', hint: 'касания' }];
+  const dice = { groups, picks: [{ group: 'act', id: 'manual', text: 'руками' }], locked: [], sent: false, autoEach: false, stage: { id: 'touch', label: 'Касания', hint: 'касания', lock: false, stages },
+    people: [{ id: 'ran', name: 'Ран', role: '' }, { id: 'mikey', name: 'Майки', role: 'watch' }] };
+  const overlay = mountChatOverlay({
+    onTogglePresent: () => {}, onLeak: () => {},
+    onDiceRoll: payload => { calls.push(['roll', payload]); },
+    onDiceToggle: payload => { calls.push(['pick', payload]); },
+    onDiceLock: payload => { calls.push(['lock', payload]); },
+    onDiceRole: payload => { calls.push(['role', payload]); },
+    onDiceAuto: () => { calls.push(['auto']); },
+    onStage: payload => { calls.push(['stage', payload]); },
+  });
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  try {
+    overlay.render(view({ sceneMode: 'calm', dice: null, director: { open: true } }));
+    assert.ok(![...document.querySelectorAll('#ku-dock .ku-dk-head .ku-tile-name')].some(item => item.textContent === 'Близость'), 'no drawer in a calm scene');
+    overlay.render(view({ sceneMode: 'intim', dice, director: { open: true } }));
+    const head = [...document.querySelectorAll('#ku-dock .ku-dk-head')].find(item => item.textContent.includes('Близость'));
+    assert.ok(head, 'the drawer is in the dock');
+    head.click();
+    assert.equal(document.querySelectorAll('#ku-dock .ku-db-st[data-ku-action="dir-stage"]').length, 2);
+    document.querySelector('#ku-dock .ku-db-st[data-ku-action="dir-stage"]').click(); await settle();
+    assert.deepEqual(calls.at(-1), ['stage', { stage: 'spark' }]);
+    assert.deepEqual([...document.querySelectorAll('#ku-dock .ku-db-who .ku-db-nm')].map(item => item.textContent), ['Ран', 'Майки']);
+    document.querySelector('#ku-dock .ku-db-who').click(); await settle();
+    assert.deepEqual(calls.at(-1), ['role', { id: 'ran' }]);
+    // «Кто ведёт» is the roles, not a line; the other groups are lines with the picked values
+    const lines = [...document.querySelectorAll('#ku-dock .ku-db-line')];
+    assert.equal(lines.length, 2);
+    assert.match(lines[0].textContent, /Тип секса.*руками/);
+    assert.equal(document.querySelectorAll('#ku-dock .ku-db-opt').length, 0, 'folded: no options');
+    lines[0].querySelector('.ku-db-val').click();
+    assert.deepEqual([...document.querySelectorAll('#ku-dock .ku-db-opt')].map(item => item.textContent), ['вагинальный', 'руками']);
+    document.querySelector('#ku-dock .ku-db-opt').click(); await settle();
+    assert.deepEqual(calls.at(-1), ['pick', { group: 'act', option: 'vaginal' }]);
+    document.querySelector('#ku-dock .ku-db-roll').click(); await settle();
+    assert.deepEqual(calls.at(-1), ['roll', { only: '' }]);
+    document.querySelector('#ku-dock .ku-db-auto').click(); await settle();
+    assert.deepEqual(calls.at(-1), ['auto']);
   } finally { overlay.unmount(); }
 });

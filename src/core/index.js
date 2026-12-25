@@ -11,8 +11,12 @@ export { createSnapshot, restoreSnapshot } from './snapshots.js';
 export { exportState, importState, migrateState } from './persistence.js';
 export { selectRuntimePrompt } from './prompt.js';
 export {
-  addHeadcanons, closestFact, dropAutoHeadcanons, headcanonKey, headcanonPairIds, isAutoHeadcanons, listHeadcanonPairs, remapAutoHeadcanons, selectHeadcanons, updateHeadcanons, wordOverlap,
+  addHeadcanons, closestFact, dropAutoHeadcanons, headcanonKey, headcanonPairIds, isAutoHeadcanons, listHeadcanonPairs, remapAutoHeadcanons, selectHeadcanons, updateHeadcanons, wordOverlap, withoutKnowersTail,
 } from './headcanons.js';
+export { WANT_RULE, mergeWants, setWant, wantLines } from './wants.js';
+export { rhythmDue, sameSceneRun } from './rhythm.js';
+export { pauseLong, recapOf } from './recap.js';
+export { MAX_TASTES_PER_KEY, TASTE_AWARE, TASTE_KINDS, TASTE_RULE, addTaste, listTastes, mergeTastes, tasteIds, tasteKey, tasteLines, updateTastes } from './tastes.js';
 export {
   ACQUAINTANCE_STATUSES, KNOWLEDGE_LIMITS, KNOWLEDGE_OPERATION_TYPES, KNOWLEDGE_SOURCES,
   acquaintanceOf, archivedEventIds, deathOf, dossier, emptyKnowledge, howKnows, isDead, pairKey, presentIds, validateKnowledge, whoKnows,
@@ -33,7 +37,7 @@ export {
 } from './character-cards.js';
 export {
   CHRONICLE_KEEP, CHRONICLE_LEVELS, CHRONICLE_MARKER, CHRONICLE_PRESETS, activeSummaries, addScene, buildChroniclePrompt, chronicleConfig,
-  chronicleStats, editSummary, emptyChronicle, levelLabel, markStale, mergeCandidates, mergeSummaries, normalizeChronicle, pinSummary,
+  chronicleStats, editSummary, emptyChronicle, levelLabel, markStale, mergeCandidates, mergeSummaries, normalizeChronicle, pinSummary, setSummaryOff,
   looksRefused, rebuildMerged, rebuildScene, refusedSummaries, removeScene, removeSummary, scenesOf, spanOf, staleAncestors, summaryLabel, unfoldSummary,
   CHRONICLE_MODES, auditChronicle, editSummaryMeta, freshView, sceneItems, setChronicleMode, tagList,
 } from './chronicle.js';
@@ -46,7 +50,7 @@ export { SETUP_STEPS, setupProgress, setupReminderDue, setupSteps } from './setu
 export { KNOWLEDGE_PROMPT_DEFAULTS, KNOWLEDGE_RULES, buildKnowledgePrompt, selectKnowledgeLines } from './knowledge-prompt.js';
 export {
   WARDROBE_CATEGORIES, cleanTags, hasTag, wardrobeTags, WARDROBE_GENDERS, WARDROBE_LIMITS, WARDROBE_SHELVES, WARDROBE_VERSION, addCard, addLook, addToWorn, cardLabel, cardsOf, cleanImagePath,
-  composeOutfit, fixedByEntity, missingFixed, outfitLabel, lastingCards, PLACED_CATEGORIES, emptyWardrobe, normalizeWardrobe, removeCard, removeLook, searchCards, updateCard, updateLook, wornCards, wornLabel,
+  composeOutfit, fixedByEntity, missingFixed, outfitLabel, lastingCards, PLACED_CATEGORIES, ITEM_CATEGORIES, itemsToCards, emptyWardrobe, normalizeWardrobe, removeCard, removeLook, searchCards, updateCard, updateLook, wornCards, wornLabel,
 } from './wardrobe.js';
 export {
   PERSONA_LIMITS, PERSONA_TAG, buildPersonaPrompt, cleanRecords, emptyPersonaCards, findPersonaCard, migratePersonaCards, normalizePersonaCards, selectPersonaRecords, splitPeople,
@@ -67,7 +71,7 @@ export {
   BUILTIN_CLIMATES, BUILTIN_SCENARIOS, MONTH_NAMES, WEATHER_KINDS, WEATHER_KIND_IDS, WEATHER_LIMITS,
   addScenario, cleanWeather, findClimate, forecastDay, normalizeClimate, normalizeClimates, normalizePlan, removeScenario, scenarioFrom, weatherBadge, weatherFor, weatherLine, weekForecast,
 } from './weather.js';
-export { INTIMACY_STAGES, STAGE_IDS, STAGE_RULE, aheadGroups, cleanStage, groupsForRoll, nextStage, stageIndex, stageLine, stageOf, stageStepProposal } from './intimacy-stage.js';
+export { INTIMACY_STAGES, STAGE_IDS, STAGE_RULE, aheadGroups, cleanStage, groupsAt, groupsForRoll, nextStage, stageIndex, stageLine, stageOf, stageStepProposal } from './intimacy-stage.js';
 export { HEAT_LEVELS, HEAT_MAX_DROP, HEAT_RULE, cleanHeat, heatFromReply, heatLevel, heatLine, nextHeat } from './heat.js';
 export { EARTH_CLOCK, READY_SYSTEMS, SYSTEM_LIMITS, makeClock, normalizeSystem, normalizeSystems, systemClimate, yearLength } from './calendar-system.js';
 export {

@@ -20,7 +20,7 @@ test('the weeks of a pregnancy bring their own signs and what others can see', (
   assert.ok(signsToday(known, 135).includes('nausea'), 'week 7');
   // week 33: a heavy belly, and the birth is expected soon
   assert.ok(signsToday(known, 100 + 7 * 31).includes('swollen'));
-  assert.match(cyclePrompt(known, 100 + 7 * 31, 'Уно'), /pregnant, week 33; Уно knows it; a large belly[\s\S]*birth is expected in about 49 day/);
+  assert.match(cyclePrompt(known, 100 + 7 * 31, 'Уно'), /pregnant, week 33; Уно knows it; nobody else does yet[^;]*; a large belly[\s\S]*birth is expected in about 49 day/);
   assert.equal(describeCycle(known, 100 + 7 * 31).dueIn, 49);
 });
 
@@ -64,4 +64,47 @@ test('a child grows with the days of the story, and an adopted one can be added 
 test('the first period marked by hand ends the weeks after a birth', () => {
   const born = applyCycle(applyCycle(expecting(), { op: 'test' }, { today: 112 }).cycle, { op: 'birth', name: 'Мия' }, { today: 366 }).cycle;
   assert.equal(applyCycle(born, { op: 'start-period' }, { today: 380 }).cycle.postpartum, null);
+});
+
+test('the course of a pregnancy: the week by the day, the line that holds now, what others can notice', async () => {
+  const { pregnancyCourse, pregnancySeen, weekOfDays } = await import('../src/core/cycle-life.js');
+  assert.equal(weekOfDays(28), 6);
+  const list = pregnancyCourse(30);
+  assert.equal(list.filter(item => item.now).length, 1);
+  assert.equal(list.find(item => item.now).from, 28);
+  assert.ok(list.find(item => item.from === 42).done === false);
+  assert.equal(pregnancySeen(3), '');
+  assert.match(pregnancySeen(130), /belly/);
+});
+
+test('describeCycle gives the course only for a known pregnancy; the narrator gets what others notice', async () => {
+  const { describeCycle, cyclePrompt, applyCycle } = await import('../src/core/cycle.js');
+  const raw = { on: true, send: true, length: 28, period: 5, start: 1, pregnancy: { actId: 'a', day: 2, due: 20, shown: true } };
+  const view = describeCycle(raw, 32);
+  assert.equal(view.course.days, 30);
+  assert.ok(view.course.list.some(item => item.now));
+  assert.match(cyclePrompt(raw, 32, 'Анна'), /what others can notice now: .*queasy/);
+  const hidden = describeCycle({ ...raw, pregnancy: { ...raw.pregnancy, shown: false } }, 10);
+  assert.equal(hidden.course, null);
+  assert.ok(applyCycle);
+});
+
+test('who knows about a pregnancy is kept, toggled and handed to the narrator', () => {
+  const start = expecting();
+  const known = applyCycle(start, { op: 'test' }, { today: 120 }).cycle;
+  assert.match(cyclePrompt(known, 120, 'Изана'), /Изана knows it; nobody else does yet/);
+  let cycle = applyCycle(known, { op: 'knows', value: 'Ран' }, { today: 120 }).cycle;
+  cycle = applyCycle(cycle, { op: 'knows', value: 'Рин' }, { today: 120 }).cycle;
+  assert.deepEqual(describeCycle(cycle, 120).course.knownBy, ['Ран', 'Рин']);
+  assert.match(cyclePrompt(cycle, 120, 'Изана'), /so do Ран, Рин; nobody else knows/);
+  cycle = applyCycle(cycle, { op: 'knows', value: 'Ран' }, { today: 120 }).cycle;
+  assert.deepEqual(describeCycle(cycle, 120).course.knownBy, ['Рин']);
+  // with no pregnancy there is nothing to mark
+  assert.equal(applyCycle({}, { op: 'knows', value: 'Ран' }, { today: 120 }).cycle.pregnancy, null);
+});
+
+test('everyone on the scene can be marked as knowing at once', () => {
+  const known = applyCycle(expecting(), { op: 'test' }, { today: 120 }).cycle;
+  const marked = applyCycle(applyCycle(known, { op: 'knows', value: 'Ран' }, { today: 120 }).cycle, { op: 'knows-many', value: 'Ран\nРин\nКоко' }, { today: 120 }).cycle;
+  assert.deepEqual(describeCycle(marked, 120).course.knownBy, ['Ран', 'Рин', 'Коко']);
 });

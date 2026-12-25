@@ -103,14 +103,14 @@ export function parseSceneLines(raw) {
 }
 
 /** Step 2: the summary, from the messages and the (checked) list. */
-export function buildSummaryRequest(text, items, { persona = '', words = 200, previous = '', missing = [], title = false } = {}) {
+export function buildSummaryRequest(text, items, { persona = '', words = 200, previous = '', missing = [], title = false, brief = false } = {}) {
   const chosen = items.filter(item => item.on !== false);
   const numbered = chosen.map((item, index) => `${index + 1}. ${item.text}${item.where ? ` (${item.where})` : ''}`).join('\n');
   return [
     { role: 'system', content: SYSTEM },
     {
       role: 'user',
-      content: `${previous ? `The scene before (context only, do not repeat it):\n${previous}\n\n` : ''}${persona ? `The user's character is ${persona}; her actions and words are part of the story.\n` : ''}${text ? `Messages of the scene:\n---\n${text}\n---\n` : ''}What happened in it (checked by the user), in order:\n${numbered}\n\n${title ? 'First line: «Название: …» — a short title of two to six words. Then an empty line, then the summary.\n' : ''}Write the summary of this scene: about ${words} words (no fewer than ${Math.round(words * 0.7)}), past tense, Russian, plain prose, no title, no list. Every numbered item above must be in it, in story order — each at least a clause; where the scene moves between places, say so («тем временем в гостиной…»). Keep names, places, numbers exact. Do not add what is not in the messages; do not repeat the scene before.${missing.length ? `\nThe previous attempt left out: ${missing.join(', ')}. Put them in.` : ''}`,
+      content: `${previous ? `The scene before (context only, do not repeat it):\n${previous}\n\n` : ''}${persona ? `The user's character is ${persona}; her actions and words are part of the story.\n` : ''}${text ? `Messages of the scene:\n---\n${text}\n---\n` : ''}What happened in it (checked by the user), in order:\n${numbered}\n\n${title ? 'First line: «Название: …» — a short title of two to six words. Then an empty line, then the summary.\n' : ''}Write the summary of this scene: about ${words} words (${brief ? `no more than ${Math.round(words * 1.3)}` : `no fewer than ${Math.round(words * 0.7)}`}), past tense, Russian, plain prose, no title, no list. ${brief ? 'Be brief: only what matters for the rest of the story, in story order; join neighbouring items in one sentence and leave minor details out;' : 'Every numbered item above must be in it, in story order — each at least a clause;'} where the scene moves between places, say so («тем временем в гостиной…»). Keep names, places, numbers exact. Do not add what is not in the messages; do not repeat the scene before.${missing.length ? `\nThe previous attempt left out: ${missing.join(', ')}. Put them in.` : ''}`,
     },
   ];
 }
@@ -194,15 +194,16 @@ export async function sceneLines(context, chat, indices, { persona = '', cast = 
  * Step 2 and 3: the summary from the messages and the list, checked against the list; one more try with the gaps named.
  * → { text, missing } (missing: names still left out — reported, the summary is kept).
  */
-export async function sceneSummary(context, chat, indices, items, { persona = '', previous = '', aliases = () => [], words = null, title = false } = {}) {
+export async function sceneSummary(context, chat, indices, items, { persona = '', previous = '', aliases = () => [], words = null, title = false, brief = false } = {}) {
   const full = sceneTranscript(chat, indices, { persona });
   const text = full.length <= SCENE_REQUEST_CHARACTERS ? full : '';
   const size = words ?? summaryWords(full.length, sceneHasStory(chat, indices));
-  const length = Math.min(16000, Math.round(size * 4) + 800);
+  // only a ceiling (the size is asked in words): a thinking model spends it on thoughts first and answers nothing if it is small
+  const length = Math.min(16000, Math.max(6000, Math.round(size * 4) + 800));
   let missing = [];
   let best = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const raw = await ask(context, buildSummaryRequest(text, items, { persona, words: size, previous, missing, title }), attempt ? 'хроника: дописываю пропущенное…' : 'хроника: сводка…', length);
+    const raw = await ask(context, buildSummaryRequest(text, items, { persona, words: size, previous, missing, title, brief }), attempt ? 'хроника: дописываю пропущенное…' : 'хроника: сводка…', length);
     const answer = parseSummary(raw);
     if (!answer) {
       if (looksRefused(said(raw))) throw new RefusedError(said(raw));

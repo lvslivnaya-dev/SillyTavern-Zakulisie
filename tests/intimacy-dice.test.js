@@ -58,7 +58,7 @@ test('groups can be switched off, options hidden, own options added and removed'
   assert.throws(() => updateDice(settings, { group: 'setting', addCustom: ' ' }), /Впишите/);
   assert.throws(() => updateDice(settings, { group: 'nope', off: true }), /группы/);
   assert.deepEqual(normalizeDice({ groups: { pace: { hidden: [1, 'x'], custom: [{ id: '', text: 'bad' }] } } }).groups.pace, { off: false, hidden: ['x'], custom: [] });
-  assert.equal(DICE_GROUPS.length, 8);
+  assert.equal(DICE_GROUPS.length, 14);
 });
 
 test('what was sent is remembered and comes up much more rarely', () => {
@@ -111,8 +111,8 @@ test('the kind of sex: oral can be asked or demanded of the persona, and the nar
   assert.match(asks.text, /просит персону/);
   assert.match(demands.text, /требует/);
   assert.match(asks.en, /ASKS the user's character/);
-  assert.match(asks.en, /for the user to write/);
-  assert.match(demands.en, /never write their compliance/);
+  assert.match(asks.en, /never write the user's character's reply/);
+  assert.match(demands.en, /never write the user's character's compliance/);
 });
 
 test('a chip pressed by hand: single groups replace and clear, multi groups add up (a kind of sex can be several)', () => {
@@ -137,7 +137,7 @@ test('a chip pressed by hand: single groups replace and clear, multi groups add 
   assert.deepEqual(togglePick(updateDice({}, { group: 'mood', option: 'shy', hidden: true }), [], 'mood', 'shy'), []);
   // The direction joins a multi group with «+».
   const { detail } = diceCue(togglePick({}, togglePick({}, [], 'act', 'vaginal'), 'act', 'anal'));
-  assert.equal(detail, 'kind of sex: vaginal sex + anal sex');
+  assert.ok(detail.startsWith('kind of sex: vaginal sex + anal sex'));
 });
 
 test('a roll keeps what is locked in a multi group whole, and the drawer gets chips for every group', () => {
@@ -151,4 +151,44 @@ test('a roll keeps what is locked in a multi group whole, and the drawer gets ch
   assert.equal(normalizeDice({}).autoRoll, false, 'nothing rolls by itself: what burns is what the user pressed');
   assert.equal(normalizeDice({ auto: true }).autoRoll, false, 'the old «auto» switch is not carried over');
   assert.equal(normalizeDice(updateDice({}, { autoRoll: true })).autoRoll, true);
+});
+
+test('the roll does not repeat what came up in the last five rolls while there is anything else', () => {
+  const settings = { history: [['pace:tender'], ['pace:passionate'], ['pace:rough'], ['pace:lazy'], ['pace:playful']] };
+  for (let at = 0; at < 20; at += 1) {
+    const pace = rollDice(settings, { npcs, only: 'pace', random: sequence(at / 20) })[0];
+    assert.ok(['slow', 'hurried'].includes(pace.id), `got ${pace.id}`);
+  }
+  // when everything has been seen, the group still rolls
+  const all = { history: [DICE_GROUPS.find(group => group.id === 'pace').options.map(option => `pace:${option.id}`)] };
+  assert.equal(rollDice(all, { npcs, only: 'pace', random: sequence(0.3) }).length, 1);
+});
+
+test('who only watches and who is out are told to the narrator; «авто» is kept in the settings', () => {
+  const picks = rollDice({}, { npcs, random: sequence(0.01) });
+  const cue = diceCue(picks, { watchers: ['Майки'], absent: ['Санзу'] });
+  assert.match(cue.detail, /Майки watches the act from the side and do not take part in it directly/);
+  assert.match(cue.detail, /Санзу is not part of this scene/);
+  assert.match(cue.text, /смотрят: Майки · не участвуют: Санзу/);
+  assert.equal(diceCue(picks).detail.includes('watch'), false);
+  assert.equal(normalizeDice({}).autoEach, false);
+  assert.equal(updateDice({}, { autoEach: true }).autoEach, true);
+});
+
+test('вкусы участников: «нет» убирает вариант, «нравится» делает его вероятнее', () => {
+  const settings = { rollMode: 'all', groups: { act: { off: false } } };
+  const actOf = picks => picks.filter(pick => pick.group === 'act').map(pick => pick.id);
+  const blocked = new Set();
+  for (let step = 0; step < 60; step += 1) {
+    for (const id of actOf(rollDice(settings, { npcs, tastes: { limit: ['анальный'] }, random: sequence((step * 0.137) % 1, (step * 0.291) % 1, (step * 0.53) % 1) }))) blocked.add(id);
+  }
+  assert.ok(!blocked.has('anal'), 'вариант под «нет» не выпадает');
+  let liked = 0;
+  let plain = 0;
+  for (let step = 0; step < 200; step += 1) {
+    const random = sequence((step * 0.137) % 1, (step * 0.291) % 1, (step * 0.53) % 1, (step * 0.77) % 1);
+    liked += actOf(rollDice(settings, { npcs, tastes: { like: ['анальный'] }, random })).filter(id => id === 'anal').length;
+    plain += actOf(rollDice(settings, { npcs, random: sequence((step * 0.137) % 1, (step * 0.291) % 1, (step * 0.53) % 1, (step * 0.77) % 1) })).filter(id => id === 'anal').length;
+  }
+  assert.ok(liked > plain, `с «нравится» чаще: ${liked} против ${plain}`);
 });

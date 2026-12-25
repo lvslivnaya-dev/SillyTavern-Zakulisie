@@ -14,7 +14,7 @@ export const recordsFromDraft = draft => (draft ?? []).map(record => ({ ...recor
  * The records are a list in the card's side column; this pane edits the `selected` one. `add()` / `remove(index)` are the card's own
  * (they also move the selection); without them the pane adds and removes by itself.
  */
-export function renderPersonaRecords({ records, cards = [], redraw, selected = 0, add = null, remove = null }) {
+export function renderPersonaRecords({ records, cards = [], redraw, selected = 0, add = null, remove = null, translate = null, translating = false }) {
   const nameOf = new Map(cards.map(card => [card.id, card.name]));
   const field = (label, node) => element('label', { className: 'field' }, [element('span', { className: 'muted ku-small', text: label }), node]);
   const input = (value, label, onInput, placeholder = '') => {
@@ -73,6 +73,7 @@ export function renderPersonaRecords({ records, cards = [], redraw, selected = 0
         element('label', { className: 'ku-inline' }, [on, 'включена']),
         element('label', { className: 'ku-inline', title: 'Знают только названные: остальные не знают и не догадываются' }, [secret, 'секрет']),
         element('span', { className: 'ku-push' }),
+        ...(translate && record.text.trim() ? [button(translating ? '…' : '🌐', 'btn icon small', () => translate(record), 'Перевести только эту запись на английский')] : []),
         button('×', 'btn icon small', () => { if (remove) remove(index); else { records.splice(index, 1); redraw(); } }, 'Удалить запись'),
       ]),
     ]);

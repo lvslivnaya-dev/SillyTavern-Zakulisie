@@ -1,6 +1,8 @@
 import { normalizeAlias, relationshipId, stableId, uniqueId } from './ids.js';
 import { OPERATION_TYPES, clamp } from './schema.js';
 import { createDefaultState, createEntity, createRelationship, getScale } from './state.js';
+import { mergeTastes } from './tastes.js';
+import { mergeWants } from './wants.js';
 import { applyKnowledgeMutation, emptyKnowledge, forgetEntity, mergeKnowledgeEntity } from './knowledge.js';
 import { applyWorldMutation, emptyWorld, forgetWorldEntity, markOnStage, mergeWorldEntity } from './world.js';
 
@@ -18,7 +20,7 @@ export function normalizeFactors(factors, state) {
     if (!factor || typeof factor !== 'object') continue;
     const scaleId = String(factor.scaleId ?? '');
     const direction = factor.direction === 'down' ? 'down' : 'up';
-    const text = String(factor.text ?? '').trim().slice(0, 700);
+    const text = String(factor.text ?? '').trim().slice(0, 20000);
     if (!text || !state.config.scales.some(scale => scale.id === scaleId)) continue;
     const key = `${scaleId}\u0000${direction}\u0000${text.toLocaleLowerCase('ru-RU')}`;
     if (seen.has(key)) continue;
@@ -168,7 +170,7 @@ function applyMutation(next, operation) {
       if (changes.text != null) {
         const text = String(changes.text).trim();
         if (!text) throw new TypeError('Record text is required');
-        item.text = text.slice(0, 1000);
+        item.text = text.slice(0, 20000);
       }
       if (changes.intensity != null) item.intensity = Math.max(1, Math.min(5, Math.round(Number(changes.intensity)) || 3));
       // Pinned: always sent, past the ranking and the limits.
@@ -194,7 +196,7 @@ function applyMutation(next, operation) {
       }
       // The end point belongs to this directed line only: A→B and B→A each keep their own.
       if (Object.hasOwn(payload, 'goal')) {
-        const goal = String(payload.goal ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
+        const goal = String(payload.goal ?? '').replace(/\s+/g, ' ').trim().slice(0, 20000);
         if (goal) relation.goal = goal; else delete relation.goal;
       }
       break;
@@ -270,6 +272,8 @@ function applyMutation(next, operation) {
             if (merged.includes('|') && !next.ui.headcanons[merged]) next.ui.headcanons[merged] = value;
           }
         }
+        if (next.ui.tastes) next.ui.tastes = mergeTastes(next.ui.tastes, fromId, intoId);
+        if (next.ui.wants) next.ui.wants = mergeWants(next.ui.wants, fromId, intoId);
         if (next.ui.personaId === fromId) next.ui.personaId = intoId;
       }
       delete next.entities[fromId];
@@ -308,6 +312,10 @@ function applyMutation(next, operation) {
         if (next.ui.strangerPairs) next.ui.strangerPairs = next.ui.strangerPairs.filter(key => !key.split('|').includes(entityId));
         if (next.ui.headcanons) {
           for (const key of Object.keys(next.ui.headcanons)) if (key.split('|').includes(entityId)) delete next.ui.headcanons[key];
+        }
+        if (next.ui.wants) next.ui.wants = mergeWants(next.ui.wants, entityId, '');
+        if (next.ui.tastes) {
+          for (const key of Object.keys(next.ui.tastes)) if (key.split('|').includes(entityId)) delete next.ui.tastes[key];
         }
         if (next.ui.personaId === entityId) next.ui.personaId = '';
         if (next.ui.activeRelationshipId && !next.relationships[next.ui.activeRelationshipId]) next.ui.activeRelationshipId = '';

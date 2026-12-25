@@ -1,4 +1,4 @@
-import { CALENDAR_PROMPT_KEY, CARDS_PROMPT_KEY, CHRONICLE_PROMPT_KEY, DIRECTION_PROMPT_KEY, KNOWLEDGE_PROMPT_KEY, NAMES_PROMPT_KEY, BIRTHDAYS_PROMPT_KEY, PROMPT_KEY, PERSONA_PROMPT_KEY, BONDS_PROMPT_KEY, QUESTS_PROMPT_KEY, SCENE_PROMPT_KEY, CONTINUITY_PROMPT_KEY, SONGS_PROMPT_KEY, GM_PROMPT_KEY, ENCYCLOPEDIA_PROMPT_KEY, PHONE_PROMPT_KEY } from './settings.js';
+import { CALENDAR_PROMPT_KEY, CARDS_PROMPT_KEY, CHRONICLE_PROMPT_KEY, DIRECTION_PROMPT_KEY, PAST_PROMPT_KEY, KNOWLEDGE_PROMPT_KEY, NAMES_PROMPT_KEY, BIRTHDAYS_PROMPT_KEY, PROMPT_KEY, PERSONA_PROMPT_KEY, BONDS_PROMPT_KEY, QUESTS_PROMPT_KEY, SCENE_PROMPT_KEY, CONTINUITY_PROMPT_KEY, SONGS_PROMPT_KEY, GM_PROMPT_KEY, ENCYCLOPEDIA_PROMPT_KEY, PHONE_PROMPT_KEY } from './settings.js';
 
 /** extension_prompt_types.IN_PROMPT: after the story string, before the chat history. */
 const POSITION_IN_PROMPT = 0;
@@ -17,6 +17,7 @@ export function updateRelationshipPrompt(context, text, enabled = true) {
 
 export function clearRelationshipPrompt(context) {
   updateRelationshipPrompt(context, '', false);
+  updatePastPrompt(context, '');
   updateKnowledgePrompt(context, '');
   updateChroniclePrompt(context, '');
   updateScenePrompt(context, '');
@@ -122,6 +123,18 @@ export function updateNamesPrompt(context, block) {
     context.setExtensionPrompt(NAMES_PROMPT_KEY, block || '', POSITION_IN_CHAT, 1, false, ROLE_SYSTEM);
   } catch (error) {
     console.error('[Kulisy] Failed to update the names prompt.', error);
+  }
+}
+
+/**
+ * «Between them · Past»: what really happened to the characters. Depth 0, right after the last message, beside the stage directions:
+ * the far end of a long prompt is where the model forgets it, the near end is where it holds to it. '' removes it.
+ */
+export function updatePastPrompt(context, block) {
+  try {
+    context.setExtensionPrompt(PAST_PROMPT_KEY, block || '', POSITION_IN_CHAT, 0, false, ROLE_SYSTEM);
+  } catch (error) {
+    console.error('[Kulisy] Failed to update the shared past prompt.', error);
   }
 }
 

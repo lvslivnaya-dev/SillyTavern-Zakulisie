@@ -11,6 +11,8 @@ import { uniqueId } from './ids.js';
 const clean = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 export const HOOK_LIMIT = 8;
+/** One entry of «Было» may be a whole remembered scene, not a line. */
+export const PAST_LIMIT = 2000;
 
 export function groupKey(ids) {
   const unique = [...new Set((ids ?? []).filter(Boolean).map(String))];
@@ -51,7 +53,7 @@ export function updateCard(state, key, change) {
 }
 
 export const newHook = (text, pinned = false) => ({ id: uniqueId('hook'), text: clean(text, 300), ...(pinned ? { pinned: true } : {}) });
-export const newPast = (text, at = Date.now()) => ({ id: uniqueId('past'), text: clean(text, 300), at });
+export const newPast = (text, at = Date.now()) => ({ id: uniqueId('past'), text: clean(text, PAST_LIMIT), at });
 
 /** Events with a milestone mark of exactly these two, newest last (the automatic part of «Было»). */
 export function milestonesOf(state, key) {
@@ -71,13 +73,13 @@ export function updateWorldNotes(state, { id, about, kind, text, enabled, pinned
   let note = notes.find(item => item.id === id);
   if (id && !note) throw new Error('Запись не найдена.');
   if (!note) {
-    const value = clean(text, 400);
+    const value = clean(text, 20000);
     if (!value) throw new Error('Напишите, что изменилось.');
     if (notes.some(item => item.text === value && item.about === clean(about, 80))) throw new Error('Такое уже записано.');
     note = { id: uniqueId('world'), about: '', kind: 'other', text: value };
     notes.push(note);
   }
-  if (text != null) { note.text = clean(text, 400); if (!note.text) throw new Error('Текст пуст.'); }
+  if (text != null) { note.text = clean(text, 20000); if (!note.text) throw new Error('Текст пуст.'); }
   if (about != null) note.about = clean(about, 80);
   if (kind != null) note.kind = Object.hasOwn(WORLD_KINDS, kind) ? kind : 'other';
   if (knowers != null) note.knowers = knowers.filter(person => state.entities?.[person]);
@@ -139,7 +141,13 @@ export function moveTop(list, key, move) {
   return top;
 }
 
-const TEMPO_WORDS = { 'very-slow': 'very slowly', slow: 'slowly', fast: 'may move fast' };
+/** What the model is told about the direction, by the tempo of the card. */
+const TEMPO_WORDS = {
+  'very-slow': 'very slowly; a distant aim, never rush it',
+  slow: 'slowly; a distant aim, never rush it',
+  normal: 'a distant aim, never rush it',
+  fast: 'move towards it now: the characters take active steps of their own in this scene, without waiting to be asked',
+};
 
 /**
  * Lines of the cards for the prompt: only cards whose every member is in `present` (the persona counts).
@@ -156,13 +164,17 @@ export function betweenLines(state, present, { limit = 4, maxCharacters = 1600 }
     if (cards >= limit || !ids.every(id => state.entities?.[id] && present.has(id))) continue;
     const card = cardOf(state, key);
     const label = names(ids);
-    const part = [
+    const partWith = past => [
+      past.length ? `between[${label}] shared past (settled canon, never to be changed): ${past.map(entry => entry.text).join(' / ')}` : '',
       card.now ? `between[${label}] now: ${card.now}` : '',
-      card.course ? `between[${label}] course (the author's direction${TEMPO_WORDS[card.tempo] ? `, ${TEMPO_WORDS[card.tempo]}` : ''}; a distant aim, never rush it): ${card.course}` : '',
+      card.course ? `between[${label}] course (the author's direction, ${TEMPO_WORDS[card.tempo] ?? TEMPO_WORDS.normal}): ${card.course}` : '',
       card.avoid ? `between[${label}] MUST NOT happen: ${card.avoid}` : '',
       card.hooks.length ? `between[${label}] possible turns (use at most one, only when the scene invites it; never decide anything for the user persona): ${card.hooks.slice(0, 4).map(hook => hook.text).join(' / ')}` : '',
-      card.past.length ? `between[${label}] shared past (it really happened to them; they remember it, and may recall it when the scene invites it, never retell it all at once): ${card.past.slice(-6).map(entry => entry.text).join(' / ')}` : '',
     ].filter(Boolean).join('\n');
+    // Long memories must not push the whole pair out of the request: the oldest go first.
+    const past = card.past.slice(-12);
+    let part = partWith(past);
+    while (past.length && size + part.length > maxCharacters) { past.shift(); part = partWith(past); }
     if (!part || size + part.length > maxCharacters) continue;
     lines.push(part);
     size += part.length + 1;

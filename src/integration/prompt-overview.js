@@ -302,6 +302,8 @@ function readableRelationships(text) {
   const memories = [];
   const tensions = [];
   const headcanons = [];
+  const facts = [];
+  const between = { now: [], course: [], avoid: [], turns: [], past: [] };
   const triangles = [];
   const other = [];
   for (const line of String(text ?? '').split('\n').map(item => item.trim()).filter(Boolean)) {
@@ -315,8 +317,15 @@ function readableRelationships(text) {
         note: knowers.length && !sameSet(knowers, people) ? `знают: ${knowers.join(', ')}` : '',
       };
       (match[2] === 'memories' ? memories : tensions).push(item);
-    } else if ((match = /^headcanon\[(.+?)\]:\s*(.*)$/.exec(line))) {
-      headcanons.push({ head: match[1], text: match[2] });
+    } else if ((match = /^headcanon\[(.+?)\](?:\s*\(([^)]*)\))?:\s*(.*)$/.exec(line))) {
+      headcanons.push({ head: match[1], text: match[3], note: match[2] ? (/starting/.test(match[2]) ? 'только складывается' : /broken/.test(match[2]) ? 'раньше было, сейчас нарушено' : '') : '' });
+    } else if ((match = /^fact\[(.+?)\]\s*\((.*?)\):\s*(.*)$/.exec(line))) {
+      const who = /^known only to (.*?)(?:, deliberately hidden)?$/.exec(match[2]);
+      facts.push({ head: match[1], text: match[3], note: `${who ? `знают: ${who[1]}` : 'пока никто не знает'}${/deliberately hidden/.test(match[2]) ? ' · скрывают намеренно' : ''}` });
+    } else if ((match = /^between\[(.+?)\]\s+(now|course|MUST NOT happen|possible turns|shared past)(?:\s*\(.*?\))?:\s*(.*)$/.exec(line))) {
+      const kind = { now: 'now', course: 'course', 'MUST NOT happen': 'avoid', 'possible turns': 'turns', 'shared past': 'past' }[match[2]];
+      const items = kind === 'past' || kind === 'turns' ? match[3].split(' / ') : [match[3]];
+      for (const text of items) between[kind].push({ head: match[1], text: text.trim() });
     } else if (/^triangle /.test(line)) {
       const body = line.replace(/^triangle\s+/, '');
       triangles.push({ head: 'Треугольник', text: body });
@@ -329,7 +338,13 @@ function readableRelationships(text) {
     { title: 'Чувства (кто к кому и сколько, от −100 до 100)', items: pairs },
     { title: 'Вехи', items: memories },
     { title: 'Напряжения', items: tensions },
-    { title: 'Хедканоны', items: headcanons },
+    { title: 'Хедканоны («Заведено»)', items: headcanons },
+    { title: 'Факты («Знают»)', items: facts },
+    { title: 'Между ними: сейчас', items: between.now },
+    { title: 'Между ними: курс', items: between.course },
+    { title: 'Между ними: нельзя', items: between.avoid },
+    { title: 'Между ними: возможные повороты', items: between.turns },
+    { title: 'Между ними: «Было»', items: between.past },
     { title: 'Треугольники', items: triangles },
     { title: 'Прочее', items: other },
   ].filter(section => section.items.length);

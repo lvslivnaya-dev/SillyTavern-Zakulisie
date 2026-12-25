@@ -56,7 +56,7 @@ function shortNames(people) {
  * @returns {() => void} the way to take both tabs away
  */
 export function registerWardrobeRooms(deps) {
-  const { panes, rerender, getState, wardrobe, heroes, persona, closetOf, fixedOf, wear, takeOff, notify, openCloset } = deps;
+  const { panes, rerender, getState, wardrobe, heroes, persona, closetOf, fixedOf, lock, wear, takeOff, notify, openCloset, openPiece } = deps;
   /** What each tab remembers between redraws (the drawer is rebuilt after every change). */
   const memory = {
     persona: { who: '', mode: {}, gender: '', category: '', query: '', busy: false },
@@ -133,14 +133,20 @@ export function registerWardrobeRooms(deps) {
       for (const card of wornCards) {
         if (fixed.has(card.id)) {
           const kept = node('span', 'ku-wr-worn');
-          kept.title = `${card.name || 'Вещь'}: не снимается (замок 🔒 в шкафу)`;
-          kept.append(tile(card, { on: true }), node('span', 'ku-wr-x', '🔒'));
+          kept.title = `${card.name || 'Вещь'}: не снимается (замок 🔒). Нажмите на замок, чтобы открепить`;
+          kept.append(tile(card, { on: true }));
+          if (lock) kept.append(button('🔒', 'ku-wr-x', () => act(m, () => lock({ entityId: who.id, cardId: card.id, on: false }), `${who.name}: ${outfitLabel(card)} больше не закреплена`), 'Открепить: вещь снова можно снять'));
+          else kept.append(node('span', 'ku-wr-x', '🔒'));
           row.append(kept);
           continue;
         }
         const item = button('', 'ku-wr-worn', () => act(m, () => takeOff({ entityId: who.id, cardId: card.id }), `${who.name} снимает: ${outfitLabel(card)}`), 'Снять');
         item.append(tile(card, { on: true }), node('span', 'ku-wr-x', '✕'));
-        row.append(item);
+        if (lock) {
+          const wrap = node('span', 'ku-wr-worn');
+          wrap.append(item, button('🔓', 'ku-wr-x ku-wr-lock', () => act(m, () => lock({ entityId: who.id, cardId: card.id, on: true }), `${who.name}: ${outfitLabel(card)} закреплена`), 'Закрепить: вещь не снимется, пока не открепить'));
+          row.append(wrap);
+        } else row.append(item);
       }
       now.append(row);
     } else now.append(node('p', 'ku-wr-note', entry.outfit ? 'Одежда записана строкой, без карточек гардероба.' : 'Карточек гардероба на нём нет.'));
@@ -212,10 +218,17 @@ export function registerWardrobeRooms(deps) {
       }
       for (const card of shown) {
         const isOn = wornNow.has(card.id);
-        const item = button('', `ku-wr-item${isOn ? ' on' : ''}`, () => !fixed.has(card.id) && act(m, () => (isOn
+        // A tap puts the piece on or takes it off, but a little later: a double tap is for the card of the piece, not for dressing and undressing.
+        const tapped = () => !fixed.has(card.id) && act(m, () => (isOn
           ? takeOff({ entityId: who.id, cardId: card.id })
-          : wear({ entityId: who.id, cardIds: [card.id], mode: 'add' })), isOn ? `${who.name} снимает: ${outfitLabel(card)}` : `${who.name} надевает: ${outfitLabel(card)}`),
-        fixed.has(card.id) ? 'Не снимается: замок 🔒 в шкафу' : isOn ? 'Снять' : 'Надеть поверх того, что надето');
+          : wear({ entityId: who.id, cardIds: [card.id], mode: 'add' })), isOn ? `${who.name} снимает: ${outfitLabel(card)}` : `${who.name} надевает: ${outfitLabel(card)}`);
+        let timer = 0;
+        const item = button('', `ku-wr-item${isOn ? ' on' : ''}`, () => {
+          if (!openPiece) { tapped(); return; }
+          clearTimeout(timer);
+          timer = setTimeout(tapped, 260);
+        }, `${fixed.has(card.id) ? 'Не снимается: замок 🔒 в шкафу' : isOn ? 'Снять' : 'Надеть поверх того, что надето'}. Двойное нажатие: открыть карточку вещи`);
+        item.addEventListener('dblclick', event => { event.preventDefault(); clearTimeout(timer); openPiece?.(card.id); });
         item.append(tile(card, { on: isOn }));
         grid.append(item);
       }

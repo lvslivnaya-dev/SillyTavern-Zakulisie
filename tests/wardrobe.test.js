@@ -253,3 +253,17 @@ test('a description that says nothing about a worn piece does not take it off', 
   assert.doesNotMatch(bare.outfit, /Токкофуку/);
   assert.equal(run([{ entityId: mikey.id, takenOffCardIds: [jacket.id, pants.id] }]).cardIds, undefined);
 });
+
+test('things of the old library become wardrobe cards of the section «Предметы», once, and can be put on', async () => {
+  const { itemsToCards, WARDROBE_CATEGORIES, PLACED_CATEGORIES, emptyWardrobe, composeOutfit } = await import('../src/core/wardrobe.js');
+  assert.ok(['weapons', 'gadgets', 'things'].every(id => WARDROBE_CATEGORIES.some(([key]) => key === id) && PLACED_CATEGORIES.includes(id)));
+  const library = { items: [{ id: 'i1', name: 'Портсигар', aliases: ['зажигалка'], description: 'Серебряный, с гравировкой.', image: '' }, { id: 'i2', name: '', description: '' }] };
+  const first = itemsToCards(emptyWardrobe(), library);
+  assert.deepEqual(first.moved, ['i1']);
+  const card = first.wardrobe.cards[0];
+  assert.equal(card.category, 'things');
+  assert.equal(card.gender, 'unisex');
+  assert.match(card.description, /Серебряный[\s\S]*зажигалка/);
+  assert.equal(itemsToCards(first.wardrobe, library, first.moved).moved.length, 0, 'a second run takes nothing');
+  assert.match(composeOutfit(first.wardrobe, [card.id]), /Портсигар/);
+});

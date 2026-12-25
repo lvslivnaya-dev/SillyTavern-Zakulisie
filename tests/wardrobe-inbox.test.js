@@ -112,7 +112,7 @@ test('paths: the folder gives shelf, gender and section; a file name becomes the
   assert.deepEqual(placeFromPath('Женское/Платья/розовое платье.jpg'), { shelf: 'characters', gender: 'female', category: 'dresses', name: 'розовое платье', problem: '' });
   assert.match(placeFromPath('Верх/x.png').problem, /Верх/);
   assert.equal(isTreeImage(`/${TREE}x.png`), true);
-  assert.equal(new Set(allInboxDirectories()).size, 3 * 16 + 1, 'the whole tree (gender × section, no persona/characters level) plus «Вещи» for the library things');
+  assert.equal(new Set(allInboxDirectories()).size, 3 * 19 + 1, 'the whole tree (gender × section, no persona/characters level) plus «Вещи» for the library things');
   assert.deepEqual(inboxDirectories(), allInboxDirectories(), 'the whole tree is made up front: no section or gender folder is missing');
   assert.deepEqual(newTreeFiles([{ path: 'Вещи/a.jpg', public: 'x/Вещи/a.jpg' }], []), [], 'things are not wardrobe cards');
   assert.deepEqual(newTreeFiles([{ public: `${TREE}a.png` }, { public: `${TREE}b.png` }], [{ image: `/${TREE}a.png` }]).map(file => file.public), [`${TREE}b.png`]);

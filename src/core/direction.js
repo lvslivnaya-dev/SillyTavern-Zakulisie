@@ -15,13 +15,13 @@ import { STORY_LIMITS, charsLabel, normalizeLength } from './story.js';
 
 export { EVENT_GENRES };
 
-export const CUE_KINDS = Object.freeze(['enter', 'react', 'custom', 'factor', 'secret', 'hold', 'focus', 'call', 'leave', 'event', 'scene', 'story', 'note', 'recall', 'dice', 'quest']);
+export const CUE_KINDS = Object.freeze(['enter', 'react', 'custom', 'factor', 'secret', 'hold', 'focus', 'tastes', 'call', 'leave', 'event', 'scene', 'story', 'note', 'recall', 'dice', 'quest']);
 export const DIRECTION_LIMITS = Object.freeze({ cues: 20, text: 400, place: 120, cast: 20, wait: 9, favorites: 30, favorite: 200, notes: 30, pins: 10, everyMax: 99 });
 /** How much story time a new scene skips (the narrator's words; the chronicler moves the clock). */
 export const SCENE_SKIPS = Object.freeze({ none: '', hour: 'an hour later', evening: 'later that evening', nextday: 'the next day', week: 'a week later' });
 
 /** Cues that need a character; 'event', 'scene' and 'note' are about the whole reply. */
-const NEEDS_ENTITY = new Set(['enter', 'react', 'custom', 'factor', 'secret', 'hold', 'focus', 'call', 'leave']);
+const NEEDS_ENTITY = new Set(['enter', 'react', 'custom', 'factor', 'secret', 'hold', 'focus', 'tastes', 'call', 'leave']);
 /** One of these per character at a time: a new one replaces the old. */
 const EXCLUSIVE = new Set(['enter', 'hold', 'call', 'leave']);
 /** Generations that redo the same reply: the cues already in force stay. */
@@ -385,6 +385,7 @@ export function cueLabel(cue, nameOf) {
     case 'secret': return `${name} на грани: ${clip(cue.label || cue.text, 30)}`;
     case 'hold': return `${name} молчит`;
     case 'focus': return `только ${name}`;
+    case 'tastes': return `${name}: вкусы и фетиши`;
     case 'call': return `${name} придёт`;
     case 'leave': return `${name} уходит`;
     case 'event': return cue.text ? `событие: ${clip(cue.text, 40)}` : 'событие';
@@ -400,7 +401,7 @@ export function cueLabel(cue, nameOf) {
 
 /** Badge shown on a character's chip for their armed or active cue. */
 export function cueBadge(cue) {
-  return { enter: '👟', react: '💬', custom: '✍', factor: '❤', secret: '🔒', hold: '🤐', focus: '🎯', call: '🚪', leave: '🚪', event: '⚡', scene: '🎬', story: '📖', note: '📝', recall: '📌', dice: '🎲', quest: '🧭' }[cue.kind] ?? '👟';
+  return { enter: '👟', react: '💬', custom: '✍', factor: '❤', secret: '🔒', hold: '🤐', focus: '🎯', tastes: '🔥', call: '🚪', leave: '🚪', event: '⚡', scene: '🎬', story: '📖', note: '📝', recall: '📌', dice: '🎲', quest: '🧭' }[cue.kind] ?? '👟';
 }
 
 function cueLine(cue, nameOf, presentSet, introOf = () => '') {
@@ -421,6 +422,7 @@ function cueLine(cue, nameOf, presentSet, introOf = () => '') {
       return `${name} keeps a secret: «${cue.text}». In this reply they come close to giving it away (a slip of the tongue, a look, a dodge, an odd reaction) but do NOT reveal it.`;
     case 'hold': return `${name} stays in the background: present, but has no lines and does nothing notable in this reply.`;
     case 'focus': return `This reply centres on ${name}; everyone else stays in the background.`;
+    case 'tastes': return `In this reply the weight falls on what ${name} is drawn to: their tastes and fetishes (the taste lines of the canon about them, and their sheet) show in what they notice, say or do, in their own way and without a lecture. A taste they hide stays hidden and shows only as an involuntary tell; a hard no stays a no.`;
     case 'call': {
       const intro = introOf(cue.entityId);
       return `${name} comes into the scene in this reply (arrives, calls, catches up, is brought in — whatever fits where they were). Show how they come in.${intro ? ` Who ${name} is, from their sheet — play them exactly so, as who they are to the others, never as a stranger: ${intro}` : ''}`;
@@ -452,6 +454,7 @@ function cueLine(cue, nameOf, presentSet, introOf = () => '') {
         cue.place ? `Place: ${cue.place}.` : '',
         cast.length ? `In the story: ${cast.join(', ')}.` : '',
         steps.length ? `Its stages, in exactly this order, every one of them told in full, nothing past the last one:\n${steps.map((step, index) => `  ${index + 1}. ${step.replace(/\n+/g, ' ')}`).join('\n')}\nTell them as one flowing story: no headings, no stage numbers, no summaries.` : '',
+        'The frame sets the order and the wishes of the author, not the facts: whatever it asks to be told, the details (who, when, where, how it ended) come from the character sheets and the pair sheets, and where those are silent, keep it vague instead of inventing.',
         'Do not stop to wait for {{user}} and do not hand the turn over midway. {{user}} does nothing new in it (they may be asleep or elsewhere): no actions, words, thoughts or decisions of {{user}}.',
       ].filter(Boolean).join(' ');
     }
@@ -473,7 +476,7 @@ export function buildDirectionPrompt(state, direction, { presentIds = null, intr
     .map(cue => cueLine(cue, nameOf, presentSet, introOf))
     .filter(Boolean);
   if (!lines.length) return '';
-  return `[KULISY — STAGE DIRECTIONS FOR THIS REPLY]\n${lines.map(line => `- ${line}`).join('\n')}\n\nRules:\n- These are the user's stage directions for this reply. Follow them.\n- Keep every character in character while doing so: their voice, feelings, relationships and what they know. A direction says what happens, never who they are.\n- Weave them into the scene naturally; never mention or quote the directions.\n- Never write {{user}}'s actions, words or thoughts because of them.\n[/KULISY]`;
+  return `[KULISY — STAGE DIRECTIONS FOR THIS REPLY]\n${lines.map(line => `- ${line}`).join('\n')}\n\nRules:\n- These are the user's stage directions for this reply. Follow them.\n- Keep every character in character while doing so: their voice, feelings, relationships and what they know. A direction says what happens, never who they are.\n- Weave them into the scene naturally; never mention or quote the directions.\n- Never write {{user}}'s actions, words or thoughts because of them.\n- Before you send the reply, reread what you wrote and compare it with the facts of the character sheets, the pair sheets (what happened between them) and the canon facts: who is related to whom, who is older, ages, places, the order of events, how it ended, who knows what. Also check the bodies against the last post of {{user}}: who stands where, who faces whom, whose shoulder, hands or lap is meant, and where everyone is in the room; a vague phrase there is read by who and what was named just before it in that post, and where it is still unclear, the pose stays as the post left it instead of being rearranged. Whatever differs, and every detail you added that those sheets do not contain, correct in the text first. Do not mention this check.\n[/KULISY]`;
 }
 
 /**

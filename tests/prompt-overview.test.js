@@ -131,3 +131,18 @@ test('scene: hunger, energy, injuries and a new look have plain names in the vie
   assert.ok(heads.includes('Состояние: Мицуя'));
   assert.ok(heads.includes('Новый облик: Какучо'));
 });
+
+test('relationships: open facts and the cards between two are named, not lumped into «Прочее»', () => {
+  const { sections } = readable('relationships', [
+    'fact[Ран & Рин] (known only to Ран, Рин): она беременна',
+    'headcanon[Ран & Рин] (only starting to form): пьют чай по утрам',
+    'between[Ран & Рин] now: ссорятся',
+    'between[Ран & Рин] shared past (it really happened to them; they remember it): первая ночь / ссора на крыше',
+  ].join('\n'));
+  const titles = sections.map(section => section.title);
+  assert.ok(titles.includes('Факты («Знают»)'));
+  assert.ok(titles.includes('Между ними: «Было»'));
+  assert.ok(!titles.includes('Прочее'));
+  assert.equal(sections.find(section => section.title === 'Между ними: «Было»').items.length, 2);
+  assert.equal(sections.find(section => section.title === 'Факты («Знают»)').items[0].note, 'знают: Ран, Рин');
+});

@@ -6,6 +6,8 @@
  * Also draws the plaque «after the chapter» with a tick for every change. textContent only.
  */
 import { cardOf, groupKey, milestonesOf, WORLD_KINDS } from '../core/between.js';
+import { BOND_KINDS, standingOf } from '../core/standing.js';
+import { TASTE_AWARE, TASTE_KINDS, listTastes, tasteKey } from '../core/tastes.js';
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -73,6 +75,7 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
   const ui = { tab: 'pairs', canon: 'open', mode: '', key: '', who: new Set(), text: '', edit: '', drafts: {}, adding: false, more: false, search: '', folded: readFolds(), kind: 'place', everyone: true };
   ui.faceEdit = '';
   ui.faceWho = '';
+  ui.heights = {};
   let lastChat = '';
   let windowBox = null;
 
@@ -220,6 +223,11 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
     element.dataset.kuField = `btw-${field}`;
     element.setAttribute('aria-label', placeholder);
     element.addEventListener('input', () => { ui.drafts[field] = element.value; });
+    // a field she stretched by its corner stays that tall when the page is drawn again
+    if (rows) {
+      if (ui.heights[field]) element.style.height = ui.heights[field];
+      element.addEventListener('pointerup', () => { if (element.style.height) ui.heights[field] = element.style.height; });
+    }
     return element;
   }
 
@@ -245,6 +253,118 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
       toggle.setAttribute('aria-pressed', String(on));
       return toggle;
     }));
+  }
+
+  /* ------------------------------------------------ wants: what each hero is after right now */
+
+  function renderWants(data, page) {
+    page.append(node('div', 'ku-lg-note', 'Чего герой хочет сейчас: одна живая цель. Пока он на сцене, модель получает её и сама двигает историю: ведёт разговор, делает ход, ищет случай. Персоны здесь нет: её цели твои.'));
+    const heroes = Object.values(data.state.entities ?? {}).filter(entity => entity.id !== data.personaId)
+      .sort((left, right) => Number(data.present.has(right.id)) - Number(data.present.has(left.id)));
+    if (!heroes.length) { page.append(node('div', 'ku-lg-note', 'Героев пока нет.')); return; }
+    for (const hero of heroes) {
+      const now = data.state.ui?.wants?.[hero.id]?.text ?? '';
+      page.append(box(`${hero.name}${data.present.has(hero.id) ? ' · на сцене' : ''}`,
+        input(`want-${hero.id}`, now, 'Например: добиться прощения, выведать, что скрывает Рин'),
+        row(button(now ? 'Сохранить' : '＋ Записать', 'ku-lg-main', () => run('onWant', { id: hero.id, text: ui.drafts[`want-${hero.id}`] ?? now })),
+          now ? button('Убрать', 'ku-lg-del', () => { delete ui.drafts[`want-${hero.id}`]; run('onWant', { id: hero.id, text: '' }); }) : null)));
+    }
+  }
+
+  /* ------------------------------------------------ tastes: likes, dislikes and the flat «no» of a person, a pair or a company */
+
+  const NEXT_AWARE = { known: 'hidden', hidden: 'unknown', unknown: 'known' };
+  const NEXT_KIND = { like: 'dislike', dislike: 'limit', limit: 'like' };
+
+  function renderTastes(data, page) {
+    const chosen = [...ui.who].filter(id => data.state.entities?.[id]);
+    page.append(node('div', 'ku-lg-note', 'Что нравится, не нравится и недопустимо. Выберите одного человека, пару или компанию. Модель видит это в любой сцене, где они вместе, и это одна из причин, почему может завязаться близость.'));
+    page.append(peopleToggles(data, ui.who, (id, on) => { if (on) ui.who.add(id); else ui.who.delete(id); }));
+    if (!chosen.length) {
+      const all = listTastes(data.state);
+      page.append(box(`Уже записано · ${all.length}`, ...(all.length ? all.map(subject => button(`${subject.label} · ${subject.items.length}`, '', () => { ui.who = new Set(subject.ids); redraw(); })) : [node('div', 'ku-lg-note', 'Пока пусто.')])));
+      return;
+    }
+    const key = tasteKey(chosen);
+    const names = chosen.map(id => nameOf(data, id)).join(' & ');
+    const mine = (data.state.ui?.tastes?.[key]?.items ?? []);
+    for (const [kind, title] of Object.entries(TASTE_KINDS)) {
+      const list = mine.filter(item => item.kind === kind);
+      page.append(box(`${names}: ${title} · ${list.length}`, ...list.map(item => {
+        const element = node('div', 'ku-rc-fact' + (item.enabled === false ? ' closed' : ''));
+        element.append(node('div', 'ku-lg-text', item.text), row(
+          button(TASTE_AWARE[item.aware ?? 'known'], 'ku-lg-badge', () => run('onTaste', { action: 'set', key, id: item.id, aware: NEXT_AWARE[item.aware ?? 'known'] }), 'Знает ли человек это о себе; нажмите, чтобы сменить'),
+          button('↻ ' + TASTE_KINDS[NEXT_KIND[kind]], '', () => run('onTaste', { action: 'set', key, id: item.id, kind: NEXT_KIND[kind] }), 'Перенести в другой список'),
+          button(item.enabled === false ? '○ выкл' : '● вкл', '', () => run('onTaste', { action: 'toggle', key, id: item.id }), 'Не отправлять модели, но хранить'),
+          button('🗑', 'ku-lg-del', () => run('onTaste', { action: 'remove', key, id: item.id })),
+        ));
+        return element;
+      })));
+    }
+    ui.tasteKind ??= 'like';
+    ui.tasteAware ??= 'known';
+    page.append(box('Добавить',
+      input('taste', '', 'Например: когда его держат за запястья'),
+      row(...Object.entries(TASTE_KINDS).map(([id, name]) => button(name, ui.tasteKind === id ? 'ku-lg-main' : '', () => { ui.tasteKind = id; redraw(); }))),
+      row(...Object.entries(TASTE_AWARE).map(([id, name]) => button(name, ui.tasteAware === id ? 'ku-lg-main' : '', () => { ui.tasteAware = id; redraw(); }))),
+      row(button('＋ Добавить', 'ku-lg-main', () => { const text = taken('taste'); if (text) run('onTaste', { action: 'add', key, text, kind: ui.tasteKind, aware: ui.tasteAware }); }))));
+    const sets = data.tasteSets ?? [];
+    page.append(box(`Шаблоны вкусов · ${sets.length}`,
+      node('div', 'ku-lg-note', 'Набор вкусов под именем, не привязанный к чату: сохраните его с выбранного героя или пары и вставьте кому угодно, в том числе в другом чате. Уже записанное не затрается.'),
+      ...sets.map(set => {
+        const element = node('div', 'ku-rc-fact');
+        element.append(node('div', 'ku-lg-text', `${set.name} · ${set.items.length}`), row(
+          button('Применить к: ' + names, 'ku-lg-main', () => run('onTaste', { action: 'applySet', key, id: set.id }, 'Вкусы добавлены.'), set.items.map(item => item.text).join('; ')),
+          button('🗑', 'ku-lg-del', () => run('onTaste', { action: 'removeSet', id: set.id }))));
+        return element;
+      }),
+      mine.length ? input('tasteSet', '', 'Имя шаблона, например «Покорный»') : null,
+      mine.length ? row(button('Сохранить вкусы: ' + names, '', () => { const name = taken('tasteSet'); if (name) run('onTaste', { action: 'saveSet', key, name }, 'Шаблон сохранён.'); })) : null));
+  }
+
+  /* ------------------------------------------------ standing: a changed name, dating, marriage */
+
+  function renderStanding(data, page) {
+    page.append(node('div', 'ku-lg-note', 'Что поменялось по ходу игры. Новое имя или фамилия: модель начнёт звать героя так, а старое запомнит. Статусы (встречается, женат, замужем…): можно несколько, они видны модели, когда один из двоих на сцене.'));
+    const heroes = Object.values(data.state.entities ?? {})
+      .sort((left, right) => Number(right.id === data.personaId) - Number(left.id === data.personaId) || Number(data.present.has(right.id)) - Number(data.present.has(left.id)));
+    if (!heroes.length) { page.append(node('div', 'ku-lg-note', 'Героев пока нет.')); return; }
+    if (!heroes.some(hero => hero.id === ui.stHero)) ui.stHero = heroes[0].id;
+    page.append(row(...heroes.map(hero => button(hero.name, ui.stHero === hero.id ? 'ku-lg-main' : '', () => { ui.stHero = hero.id; ui.stWith = ''; redraw(); }))));
+    const hero = data.state.entities[ui.stHero];
+    const mine = standingOf(data.state, hero.id);
+
+    page.append(box(`Имя · ${hero.name}`,
+      ...mine.names.map(item => node('div', 'ku-lg-text', `${item.was} → ${item.now}${item.day ? ` · день ${item.day}` : ''}${item.why ? ` · ${item.why}` : ''}`)),
+      input('st-name', '', 'Новое имя или фамилия целиком, например: Анна Петрова'),
+      input('st-why', '', 'Почему (можно пусто): вышла замуж, взяла псевдоним'),
+      row(button('Сменить имя', 'ku-lg-main', () => { const name = taken('st-name'); if (name) run('onStanding', { action: 'rename', entityId: hero.id, name, why: taken('st-why') }); }, 'Старое имя останется как другое, модель будет звать по-новому'))));
+
+    page.append(box(`Статусы · ${hero.name} · ${mine.bonds.length}`,
+      ...mine.bonds.map(bond => {
+        const element = node('div', 'ku-rc-fact' + (bond.enabled === false ? ' closed' : ''));
+        element.append(node('div', 'ku-lg-text', `${hero.name} ${bond.label} ${bond.other}${bond.since ? ` · с дня ${bond.since}` : ''}`));
+        if (bond.side === 'a') {
+          const kinds = Object.keys(BOND_KINDS);
+          const nextKind = kinds[(kinds.indexOf(bond.kind) + 1) % kinds.length];
+          element.append(row(
+            button('↻ ' + BOND_KINDS[nextKind].ru, '', () => run('onStanding', { action: 'set', id: bond.id, kind: nextKind }), 'Сменить статус на следующий'),
+            button(bond.enabled === false ? '○ выкл' : '● вкл', '', () => run('onStanding', { action: 'toggle', id: bond.id }), 'Не отправлять модели, но хранить'),
+            button('🗑', 'ku-lg-del', () => run('onStanding', { action: 'remove', id: bond.id }))));
+        } else element.append(node('div', 'ku-lg-note', 'Записано со стороны другого героя.'));
+        return element;
+      })));
+
+    ui.stKind ??= 'dating';
+    const others = heroes.filter(one => one.id !== hero.id);
+    page.append(box('Добавить статус',
+      row(...Object.entries(BOND_KINDS).map(([id, kind]) => button(kind.ru, ui.stKind === id ? 'ku-lg-main' : '', () => { ui.stKind = id; redraw(); }))),
+      row(...others.map(one => button(one.name, ui.stWith === one.id ? 'ku-lg-main' : '', () => { ui.stWith = ui.stWith === one.id ? '' : one.id; redraw(); }))),
+      input('st-other', '', 'Или имя того, кого нет среди героев'),
+      row(button(`＋ ${hero.name} ${BOND_KINDS[ui.stKind].ru} …`, 'ku-lg-main', () => {
+        const free = taken('st-other');
+        run('onStanding', { action: 'add', a: hero.id, b: free ? '' : ui.stWith, bName: free, kind: ui.stKind });
+      }, 'Можно записать несколько разных статусов подряд'))));
   }
 
   /* ------------------------------------------------ the list of pairs */
@@ -554,6 +674,34 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
     return element;
   }
 
+  /** «Что устарело?»: what the model thinks the story has left behind; every note has its own choice. */
+  const STALE_TAGS = { hook: 'зацепка', tension: 'не решено', fact: 'факт', habit: 'привычка', world: 'мир' };
+  function staleBox(data) {
+    const stale = data.stale;
+    if (!stale?.items?.length) return null;
+    const signature = stale.items.map(item => item.id).join();
+    if (ui.staleFor !== signature) { ui.staleFor = signature; ui.stale = {}; }
+    const element = box(`🧹 Что устарело · ${stale.items.length} из ${stale.checked ?? stale.items.length}`,
+      node('div', 'ku-lg-note', 'Модель прошла по записям и считает эти ушедшими вперёд, остальные актуальны. Выбери, что сделать с каждой: «отключить» можно вернуть позже, «удалить» насовсем.'));
+    for (const item of stale.items) {
+      const chosen = ui.stale[item.id] ?? item.action;
+      const options = [['keep', 'Оставить'], item.kind === 'hook' ? ['played', 'В «Было»'] : ['off', 'Отключить'], ['remove', 'Удалить']];
+      const line = node('div', 'ku-rc-fact');
+      line.append(
+        row(node('span', 'ku-lg-badge', STALE_TAGS[item.kind] ?? item.kind), node('span', 'ku-lg-badge', item.verdict === 'done' ? 'уже сыграло' : 'устарело'), item.who ? node('b', null, item.who) : null),
+        node('div', 'ku-lg-text', item.text),
+        item.why ? node('div', 'ku-lg-note', item.why) : null,
+        row(...options.map(([id, name]) => button(name, chosen === id ? (id === 'remove' ? 'ku-lg-main ku-lg-del' : 'ku-lg-main') : '', () => { ui.stale[item.id] = id; redraw(); }))),
+      );
+      element.append(line);
+    }
+    element.append(row(
+      button('Применить выбранное', 'ku-lg-main', () => { const choices = Object.fromEntries(stale.items.map(item => [item.id, ui.stale[item.id] ?? item.action])); ui.stale = {}; run('onStaleApply', { choices }, 'Записи обновлены'); }),
+      button('Закрыть', '', () => { ui.stale = {}; run('onStaleDismiss', {}); }),
+    ));
+    return element;
+  }
+
   function everyPicker(data) {
     const line = node('label', 'ku-lg-acts');
     const input = node('input');
@@ -575,15 +723,21 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
     if (chat !== lastChat) { lastChat = chat; ui.key = ''; ui.edit = ''; ui.drafts = {}; ui.who.clear(); ui.search = ''; }
     const review = reviewBox(data);
     if (review) page.append(review);
+    const stale = staleBox(data);
+    if (stale) page.append(stale);
     if (ui.mode !== mode) { ui.mode = mode; ui.search = ''; ui.who.clear(); ui.edit = ''; }
     const shown = mode === 'pairs' ? 'pairs' : mode === 'canon' ? ui.canon : ui.tab;
-    const all = { pairs: 'Пары', open: 'Герои', world: 'Мир' };
-    const offered = mode === 'pairs' ? [] : mode === 'canon' ? ['open', 'world'] : Object.keys(all);
+    const all = { pairs: 'Пары', open: 'Герои', world: 'Мир', tastes: 'Вкусы', wants: 'Цели', standing: 'Статусы' };
+    const offered = mode === 'pairs' ? [] : mode === 'canon' ? ['open', 'world', 'tastes', 'wants', 'standing'] : Object.keys(all);
     const tabs = row(...offered.map(id => button(all[id], shown === id ? 'ku-lg-main' : '', () => { if (mode === 'canon') ui.canon = id; else ui.tab = id; ui.who.clear(); ui.search = ''; ui.edit = ''; redraw(); })),
-      button('Что изменилось?', '', () => { notify?.('Смотрю, что изменилось…'); run('onBetweenReview', {}); }, 'Пройти по последним постам прямо сейчас'));
+      button('Что изменилось?', '', () => { notify?.('Смотрю, что изменилось…'); run('onBetweenReview', {}); }, 'Пройти по последним постам прямо сейчас'),
+      button('🧹 Что устарело?', '', () => { notify?.('Сверяю записи с историей…'); run('onStaleCheck', {}); }, 'Модель сверит зацепки, «не решено», факты, привычки и перемены в мире с хроникой и последними постами и покажет те, что история уже оставила позади'));
     page.append(tabs);
-    page.append(everyPicker(data));
-    if (shown === 'world') renderWorld(data, page);
+    if (shown !== 'tastes' && shown !== 'wants' && shown !== 'standing') page.append(everyPicker(data));
+    if (shown === 'standing') renderStanding(data, page);
+    else if (shown === 'wants') renderWants(data, page);
+    else if (shown === 'tastes') renderTastes(data, page);
+    else if (shown === 'world') renderWorld(data, page);
     else if (shown === 'open') renderOpen(data, page);
     else if (ui.key && ui.key.split('|').every(id => data.state.entities?.[id])) renderCard(data, page);
     else renderList(data, page);
@@ -625,10 +779,17 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
       for (const old of document.querySelectorAll('#chat .ku-between-plaque')) old.remove();
       let data = null;
       try { data = view(); } catch { return; }
-      const block = data?.enabled && data.review?.changes?.length ? [...document.querySelectorAll('#chat .mes .mes_block')].at(-1) : null;
+      const review = data?.enabled && data.review?.changes?.length;
+      const recap = data?.enabled && data.recap?.length;
+      const block = review || recap ? [...document.querySelectorAll('#chat .mes .mes_block')].at(-1) : null;
       if (!block) return;
       const plaque = node('div', 'ku-between-plaque ku-lg-page');
-      plaque.append(reviewBox(data));
+      if (recap) {
+        const card = box('📖 В прошлый раз', ...data.recap.map(part => { const line = node('div', 'ku-lg-text'); line.append(node('b', null, `${part.title}: `), document.createTextNode(part.text)); return line; }),
+          row(button('Понятно', 'ku-lg-main', () => run('onRecapDismiss', {}))));
+        plaque.append(card);
+      }
+      if (review) plaque.append(reviewBox(data));
       block.append(plaque);
     },
     dispose: () => { panes.delete('records'); panes.delete('canon'); },

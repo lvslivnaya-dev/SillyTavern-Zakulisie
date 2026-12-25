@@ -3,6 +3,7 @@ import { KNOWLEDGE_INSTRUCTIONS, buildKnowledgeBlock, buildKnowledgeRequest, par
 import { WORLD_INSTRUCTIONS, buildWorldBlock, parseWorld } from './world-analysis.js';
 import { mentionedEntities } from './headcanon-retrieval.js';
 import { storyText } from '../core/phone.js';
+import { withoutKnowersTail } from '../core/headcanons.js';
 import { PLAYER_POSTS_NOTE } from './scene-presence.js';
 
 const JSON_FENCE = /^```(?:json)?\s*|\s*```$/gi;
@@ -201,16 +202,36 @@ export function parseAnalysis(raw) {
     .filter(item => Array.isArray(item?.participantIds) && item.participantIds.length >= 1 && typeof item.text === 'string' && item.text.trim())
     .slice(0, 3)
     .map(item => ({
-      participantIds: item.participantIds.map(String), text: item.text.trim().slice(0, 400),
+      participantIds: item.participantIds.map(String), text: withoutKnowersTail(item.text).slice(0, 400),
       ...(Array.isArray(item.knownBy) ? { knownBy: [...new Set(item.knownBy.filter(id => typeof id === 'string'))] } : {}),
     }));
+  data.tastes = (Array.isArray(data.tastes) ? data.tastes : [])
+    .filter(item => Array.isArray(item?.participantIds) && item.participantIds.length >= 1 && typeof item.text === 'string' && item.text.trim())
+    .slice(0, 2)
+    .map(item => ({
+      participantIds: item.participantIds.map(String), text: item.text.trim().slice(0, 300),
+      kind: ['like', 'dislike', 'limit'].includes(item.kind) ? item.kind : 'like',
+      aware: ['known', 'hidden', 'unknown'].includes(item.aware) ? item.aware : 'known',
+    }));
+  data.renames = (Array.isArray(data.renames) ? data.renames : [])
+    .filter(item => typeof item?.id === 'string' && item.id && typeof item.name === 'string' && item.name.trim())
+    .slice(0, 1).map(item => ({ id: item.id, name: item.name.trim().slice(0, 120), why: String(item.why ?? '').trim().slice(0, 120) }));
+  data.statuses = (Array.isArray(data.statuses) ? data.statuses : [])
+    .filter(item => typeof item?.a === 'string' && typeof item?.b === 'string' && item.a && item.b && item.a !== item.b)
+    .slice(0, 2).map(item => ({ a: item.a, b: item.b, kind: String(item.kind ?? '') }));
+  data.wants = (Array.isArray(data.wants) ? data.wants : [])
+    .filter(item => typeof item?.id === 'string' && item.id && typeof item.text === 'string' && item.text.trim())
+    .slice(0, 2).map(item => ({ id: item.id, text: item.text.trim().slice(0, 300) }));
+  data.wantDone = (Array.isArray(data.wantDone) ? data.wantDone : [])
+    .filter(item => typeof item?.id === 'string' && item.id)
+    .slice(0, 2).map(item => ({ id: item.id, why: String(item.why ?? '').trim().slice(0, 120) }));
   data.factKnown = (Array.isArray(data.factKnown) ? data.factKnown : [])
     .filter(item => typeof item?.id === 'string' && typeof item?.who === 'string')
     .slice(0, 3);
   data.headcanonUpdates = (Array.isArray(data.headcanonUpdates) ? data.headcanonUpdates : [])
     .filter(item => typeof item?.id === 'string' && item.id && typeof (item.text ?? '') === 'string')
     .slice(0, 2)
-    .map(item => ({ id: item.id, text: String(item.text ?? '').trim().slice(0, 400), why: String(item.why ?? '').trim().slice(0, 200) }));
+    .map(item => ({ id: item.id, text: withoutKnowersTail(item.text).slice(0, 400), why: String(item.why ?? '').trim().slice(0, 200) }));
   data.resolvedTensions = (Array.isArray(data.resolvedTensions) ? data.resolvedTensions : [])
     .filter(item => typeof item?.id === 'string' && item.id)
     .slice(0, 4)
@@ -375,7 +396,7 @@ function formatTranscript(messages, maxCharacters) {
 
 export const MIN_CONFIDENCE = 0.35;
 
-const HEADCANON_INSTRUCTIONS = ` Also return "headcanons": [{"participantIds":["a","b"],"knownBy":["a","b"],"text":"one short Russian fact"}] — at most 2 NEW stable facts about how one of the listed pairs or groups relates (participantIds = exactly its members), clearly established in this scene and still true later on. Quality over quantity: a fact must be specific (who, what, how), never a mood of this one scene; one that repeats, rephrases or is covered by an already known fact of that pair is NOT new, leave it out. Kinds: a habit, a way of showing care or hostility, an unspoken rule; what one has learned about another (a taste, a fear, an allergy, a sore subject, how they take their coffee); how one addresses the other (a nickname, a pet name, a rude name); a shared joke or a phrase of their own. One fact per item. Not an event (events are memories), not a feeling level (that is a scale), never a guess. knownBy lists who knows the fact: the members of the group, plus only those who were present when it came up or were told; whoever was not there is not listed. A single ID in participantIds (when it is listed) means a fact that came out about that one person: a like, a fear, a skill, a piece of the past. A fact line ends with «knows: …»; when the scene shows someone outside that list clearly knowing that fact (learned it, or speaks as if they knew), return "factKnown": [{"id":"its ID","who":"their ID"}]. Only the listed pairs, groups and people; an empty array is the normal answer. When the scene clearly shows that an already known fact (its ID is in square brackets) has CHANGED or is no longer true (a nickname dropped, a habit given up, a taste changed), also return "headcanonUpdates": [{"id":"its ID","text":"the fact as it is now, in Russian, or an empty string when it is simply no longer true","why":"what in the scene shows it, a few Russian words"}] — at most 2; never for a fact that still holds.`;
+const HEADCANON_INSTRUCTIONS = ` Also return "headcanons": [{"participantIds":["a","b"],"knownBy":["a","b"],"text":"one short Russian fact"}] — at most 2 NEW stable facts about how one of the listed pairs or groups relates (participantIds = exactly its members), clearly established in this scene and still true later on. Quality over quantity: a fact must be specific (who, what, how), never a mood of this one scene; one that repeats, rephrases or is covered by an already known fact of that pair is NOT new, leave it out. Kinds: a habit, a way of showing care or hostility, an unspoken rule; what one has learned about another (a taste, a fear, an allergy, a sore subject, how they take their coffee); how one addresses the other (a nickname, a pet name, a rude name); a shared joke or a phrase of their own. One fact per item. Not an event (events are memories), not a feeling level (that is a scale), never a guess. knownBy lists who knows the fact: the members of the group, plus only those who were present when it came up or were told; whoever was not there is not listed. A single ID in participantIds (when it is listed) means a fact that came out about that one person: a like, a fear, a skill, a piece of the past. In that list a known fact may end with «knows: …»: it is a mark of the list, never part of a fact — the text of a fact never says who knows it (that goes only into knownBy). When the scene shows someone outside that list clearly knowing that fact (learned it, or speaks as if they knew), return "factKnown": [{"id":"its ID","who":"their ID"}]. Only the listed pairs, groups and people; an empty array is the normal answer. Also return "tastes": [{"participantIds":["a"],"kind":"like","aware":"known","text":"short Russian phrase"}] — at most 2 NEW tastes that this scene clearly showed: what a listed person (one ID), pair or group (all their IDs) likes (\"like\"), dislikes (\"dislike\") or flatly refuses (\"limit\"): a fetish, a preference, a type, a turn-on or turn-off, a hard boundary. aware: \"known\" when the person shows or says it openly, \"hidden\" when they clearly hide it (a tell, an embarrassed reaction), \"unknown\" when they themselves seem surprised to find it out. A taste is about what attracts or repels, not a mood of this scene and not a habit of the pair; one already listed under «tastes» or only rephrasing it is NOT new; an empty array is the normal answer. Also return "wants": [{"id":"a","text":"short Russian goal"}] — at most 2 listed heroes (a single ID, never the user's persona) whose clear current goal this scene showed: what that character is actively after right now (to win someone over, to find out something, to avoid someone, to get forgiveness). Only for a hero with no «want» listed, or whose listed want has clearly changed (then give the new text). Never a mood, never a wish of this one moment; an empty array is the normal answer. When the scene clearly shows a listed want achieved or given up, return "wantDone": [{"id":"a","why":"a few Russian words"}]. When the scene clearly shows that an already known fact (its ID is in square brackets) has CHANGED or is no longer true (a nickname dropped, a habit given up, a taste changed), also return "headcanonUpdates": [{"id":"its ID","text":"the fact as it is now, in Russian, or an empty string when it is simply no longer true","why":"what in the scene shows it, a few Russian words"}] — at most 2; never for a fact that still holds. Also return "renames": [{"id":"a","name":"the full new name in Russian","why":"a few Russian words"}] — at most 1: only when the scene clearly shows a listed person now taking a new name or surname (a wedding, a chosen alias, a new identity), never a nickname. Also return "statuses": [{"a":"id","b":"id","kind":"dating"}] — at most 2: only when the scene clearly establishes a new status between two listed people; kind is one of dating, engaged, marriedM (a is the husband), marriedF (a is the wife), divorced, ex. Never for a flirt, a kiss or a date that shows nothing lasting; an empty array is the normal answer.`;
 
 function headcanonBlock(state, pairs) {
   if (!pairs?.length) return '';
@@ -384,7 +405,9 @@ function headcanonBlock(state, pairs) {
     const ids = key.split('|');
     // every known fact (switched-off ones too): a «new» one that only rephrases an old one is what makes the list grow with twins
     const existing = (state.ui?.headcanons?.[key]?.items ?? []).slice(-40).map(item => `[${item.id}] ${item.text}${item.shelf === 'open' ? ` (knows: ${(item.knowers ?? []).join(', ') || 'nobody'})` : ''}`);
-    return `${ids.join(' & ')} (${ids.map(name).join(' & ')})${existing.length ? `; already known: ${existing.join(' | ')}` : ''}`;
+    const tastes = (state.ui?.tastes?.[key]?.items ?? []).slice(-30).map(item => `${item.kind}: ${item.text}`);
+    const want = ids.length === 1 ? state.ui?.wants?.[key]?.text : '';
+    return `${ids.join(' & ')} (${ids.map(name).join(' & ')})${existing.length ? `; already known: ${existing.join(' | ')}` : ''}${tastes.length ? `; tastes already listed: ${tastes.join(' | ')}` : ''}${ids.length === 1 ? `; want: ${want || '(none)'}` : ''}`;
   });
   return `\nPairs and groups with automatic headcanons (participant IDs; do not repeat known facts):\n${lines.join('\n').slice(0, 8000)}\n`;
 }

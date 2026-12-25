@@ -114,7 +114,7 @@ export function sceneStamp(chat, indices) {
  * What is not in the chronicle yet, from the first message no scene covers to the end of the chat (manual mode):
  * { from, to, count, characters } or null. A message given back by hand («keep») counts as not covered.
  */
-export function uncoveredSpan(chat, alive = null) {
+export function uncoveredSpan(chat, alive = null, config = null) {
   const covered = message => { const marker = message?.extra?.[CHRONICLE_MARKER]; return Boolean(marker) && marker !== CHRONICLE_KEEP && (!alive || alive.has(marker)); };
   const from = (chat ?? []).findIndex(message => countsAsStory(message) && !covered(message));
   if (from < 0) return null;
@@ -125,7 +125,28 @@ export function uncoveredSpan(chat, alive = null) {
     count += 1;
     characters += storyText(chat[index]).length;
   }
-  return { from, to: chat.length - 1, count, characters };
+  const next = config ? suggestedEnd(chat, from, config, covered) : null;
+  return { from, to: chat.length - 1, count, characters, ...(next != null ? { next } : {}) };
+}
+
+/**
+ * Where a chapter closed by hand ends when she has not chosen: `sceneEvery` story messages from #from (the setting of the
+ * scene size), on a reply, never in the newest `keepRecent`. null when that leaves nothing (then the whole rest is offered).
+ */
+export function suggestedEnd(chat, from, config, covered = () => false) {
+  const most = Math.max(1, Number(config?.sceneEvery) || 0);
+  const limit = (chat?.length ?? 0) - Math.max(0, Number(config?.keepRecent) || 0);
+  let count = 0;
+  let last = null;
+  for (let index = from; index < limit; index += 1) {
+    const message = chat[index];
+    if (covered(message)) break;
+    if (!countsAsStory(message)) continue;
+    count += 1;
+    if (!message.is_user) last = index;
+    if (count >= most && !message.is_user) return index;
+  }
+  return last;
 }
 
 /**
@@ -212,8 +233,19 @@ export function buildSceneRequest(chatText, { previous = '', persona = '', part 
   ];
 }
 
+/**
+ * How long a merged summary is asked to be: a share of what is merged, by the volume she chose (short / normal / long),
+ * not under 120 words and with no upper limit. Returns { low, high }.
+ */
+export const MERGE_SHARE = Object.freeze({ short: 0.15, normal: 0.35, long: 0.6 });
+export function mergeWordRange(texts, volume = 'normal') {
+  const total = texts.reduce((sum, text) => sum + (String(text ?? '').trim().split(/\s+/).filter(Boolean).length), 0);
+  const aim = Math.max(120, Math.round(total * (MERGE_SHARE[volume] ?? MERGE_SHARE.normal)));
+  return { low: Math.max(120, Math.round(aim * 0.8)), high: Math.max(260, Math.round(aim * 1.2)) };
+}
+
 /** level: -1 = parts of one scene (into a scene), 0 = scenes, 1 = chapters, 2 = arcs (into a bigger arc). */
-export function buildMergeRequest(level, texts, { title = false } = {}) {
+export function buildMergeRequest(level, texts, { title = false, volume = 'normal' } = {}) {
   const named = title ? 'First line: «Название: …» — a short title of two to six words. Then an empty line, then the summary.\n' : '';
   if (level < 0) {
     return [
@@ -222,11 +254,12 @@ export function buildMergeRequest(level, texts, { title = false } = {}) {
     ];
   }
   const what = ['scenes', 'chapters', 'arcs'][Math.min(2, level)];
+  const range = mergeWordRange(texts, volume);
   return [
     { role: 'system', content: SUMMARY_SYSTEM },
     {
       role: 'user',
-      content: `Consecutive ${what} of the story, oldest first:\n---\n${texts.map((text, index) => `${index + 1}. ${text}`).join('\n')}\n---\n${named}Merge them into ONE higher-level summary, a single paragraph of 120–260 words. Do not glue sentences together: keep the cause-and-effect line, drop repeats and minor detail. Always keep promises, unresolved threads, secrets and who knows them, important objects, and turning points in relationships. Keep names exact.`,
+      content: `Consecutive ${what} of the story, oldest first:\n---\n${texts.map((text, index) => `${index + 1}. ${text}`).join('\n')}\n---\n${named}Merge them into ONE higher-level summary, ${range.high > 260 ? 'a text of several paragraphs' : 'a single paragraph'} of ${range.low}–${range.high} words (never more than ${range.high} words: it is a retelling of the chapters, not their copy; do not squeeze it into a few lines either). Do not glue sentences together: keep the cause-and-effect line, drop repeats and minor detail. Always keep promises, unresolved threads, secrets and who knows them, important objects, and turning points in relationships. Keep names exact.`,
     },
   ];
 }
@@ -276,10 +309,10 @@ async function ask(context, prompt, label) {
  * A scene written the one way (scene-close.js): its list (who saw what, milestones), then the summary checked against it.
  * `items` given (manual mode: the list she checked) skip the first step. → { text, items, missing }
  */
-export async function writeScene(api, chat, indices, { previous = '', items = null, words = null, title = false } = {}) {
+export async function writeScene(api, chat, indices, { previous = '', items = null, words = null, title = false, brief = false } = {}) {
   const cast = api.cast?.() ?? [];
   const list = items ?? await sceneLines(api.context, chat, indices, { persona: api.persona, cast, previous });
-  const { text, missing, title: name } = await sceneSummary(api.context, chat, indices, list, { persona: api.persona, previous, aliases: api.aliases ?? (() => []), words, title });
+  const { text, missing, title: name } = await sceneSummary(api.context, chat, indices, list, { persona: api.persona, previous, aliases: api.aliases ?? (() => []), words, title, brief });
   return { text, title: name ?? '', items: list, missing };
 }
 
@@ -334,13 +367,13 @@ export async function runChronicle(api, config, { maxScenes = 3, onProgress = ()
  * An arc (or a bigger one) read from the chosen summaries, not saved: { ids, text, title }. By hand she reads and edits it
  * in the window first. The events of the parts are squeezed together; nothing is invented.
  */
-export async function draftMerge(api, ids, { title = true, folded = false } = {}) {
+export async function draftMerge(api, ids, { title = true, folded = false, volume = 'normal' } = {}) {
   const chronicle = api.chronicle();
   const items = ids.map(id => chronicle.summaries.find(item => item.id === id));
   if (items.length < 2 || items.some(item => !item || (item.parentId && !folded))) throw new Error('Выберите две или больше видимые главы');
   if (items.some(item => item.level !== items[0].level)) throw new Error('Собирать можно только записи одного уровня');
   const ordered = [...items].sort((left, right) => left.seq - right.seq);
-  const answer = await ask(api.context, buildMergeRequest(ordered[0].level, ordered.map(item => item.text), { title }), 'хроника: арка…');
+  const answer = await ask(api.context, buildMergeRequest(ordered[0].level, ordered.map(item => item.text), { title, volume }), 'хроника: арка…');
   if (api.isStale()) return null;
   const { title: name, text } = title ? splitTitle(answer) : { title: '', text: answer };
   return { ids: ordered.map(item => item.id), text, title: name };

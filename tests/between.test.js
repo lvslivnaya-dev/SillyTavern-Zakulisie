@@ -103,3 +103,14 @@ test('the shared past of a pair goes to the model with the pair', async () => {
   assert.match(lines, /shared past[^\n]*сбежали из приюта/);
   assert.equal(betweenLines(state, new Set(['a'])).length, 0);
 });
+
+test('«Было»: a long memory is kept whole, and too many of them do not drop the pair', async () => {
+  const { betweenLines, updateCard, newPast } = await import('../src/core/between.js');
+  const state = { entities: { a: { name: 'А' }, b: { name: 'Б' } }, relationships: {}, ui: {} };
+  const long = 'x'.repeat(1500);
+  state.ui.between = updateCard(state, 'a|b', card => { card.now = 'дружат'; for (let i = 0; i < 6; i += 1) card.past.push(newPast(`${i} ${long}`)); });
+  assert.equal(state.ui.between['a|b'].past[5].text.length, 1502);
+  const text = betweenLines(state, new Set(['a', 'b']), { maxCharacters: 4000 }).join('\n');
+  assert.match(text, /дружат/);
+  assert.ok(text.includes(`5 ${long}`) && !text.includes(`0 ${long}`), 'the newest stay');
+});

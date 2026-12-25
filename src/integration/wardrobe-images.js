@@ -207,6 +207,12 @@ export async function prepareInbox(context, dirs, tree = 'wardrobe') {
   return data;
 }
 
+/** Removes the emptied old folders «Персона»/«Персонажи». A plugin from before this route (404) is left alone. */
+export async function removeOldShelfFolders(context) {
+  const { response, data } = await postJson(context, `${FOLDER_PLUGIN_BASE}/tree/tidy`, {});
+  if (!response.ok && response.status !== 404) throw new Error(data?.error || `Старые папки не убрались (HTTP ${response.status}).`);
+}
+
 /** Every picture of «Гардероб» (or «Библиотека», tree 'library'): [{ path, public, size, modified }]. */
 export async function listInbox(tree = 'wardrobe') {
   const response = await fetch(`${FOLDER_PLUGIN_BASE}/tree/list${tree === 'library' ? '?tree=library' : ''}`, { cache: 'no-store' });

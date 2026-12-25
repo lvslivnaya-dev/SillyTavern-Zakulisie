@@ -71,3 +71,19 @@ test('the pane: houses first, inside them the rooms, a tap marks', async () => {
   assert.deepEqual(calls, [[living.id, 'here', true]]);
   assert.match(container.querySelector('.ku-pl-told').textContent, /Мы здесь: Гостиная \(Общий дом\)/);
 });
+
+test('a forgotten mark follows the story: when the place of the scene names another record, the mark moves there; a place that names nothing of the encyclopedia leaves it', () => {
+  const { data, house, living, other } = build();
+  const run = (place, here) => planEncyclopedia(data, everyWorld(), { messages: ['Тихо.'], place, narratorIds: [], mark: { here, going: '' } }, { tokens: 20000 });
+  const names = plan => [...new Set(plan.items.filter(item => item.status === 'sent').map(item => item.entry.name))].sort();
+  const moved = run('Дом Хайтани', living.id);
+  assert.deepEqual(names(moved), ['Дом Хайтани'], 'the old mark does not keep the house of the story out');
+  assert.deepEqual(moved.markFollowed, { from: 'Гостиная (Общий дом)', to: 'Дом Хайтани' });
+  const same = run('Общий дом, гостиная', living.id);
+  assert.equal(same.markFollowed, null, 'the scene still names the marked place or what holds it: the mark stays');
+  const unknown = run('кафе у вокзала', living.id);
+  assert.equal(unknown.markFollowed, null, 'nothing of the encyclopedia is named: the hand mark stays');
+  assert.ok(names(unknown).includes('Гостиная (Общий дом)'));
+  assert.equal(other.name, 'Дом Хайтани');
+  assert.ok(house.id);
+});

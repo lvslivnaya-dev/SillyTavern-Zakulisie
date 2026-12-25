@@ -105,9 +105,9 @@ export function selectRuntimePrompt(state, options = {}) {
     if (memories) fields.push(`mem=${memories}`);
     if (tensions) fields.push(`ten=${tensions}`);
     const factors = options.includeFactors === false ? '' : (relation.factors || []).slice(0, 6)
-      .map(factor => `${factor.direction === 'down' ? '-' : '+'}${factor.scaleId}: ${clip(String(factor.text).replace(/\s*\n\s*/g, ' '), 400)}`).join(' | ');
+      .map(factor => `${factor.direction === 'down' ? '-' : '+'}${factor.scaleId}: ${clip(String(factor.text).replace(/\s*\n\s*/g, ' '), 20000)}`).join(' | ');
     if (factors) fields.push(`grow[${factors.trim()}]`);
-    if (options.includeFactors !== false && relation.goal) fields.push(`endpoint=${clip(relation.goal, 400)}`);
+    if (options.includeFactors !== false && relation.goal) fields.push(`endpoint=${clip(relation.goal, 20000)}`);
     relationLines.push(fields.filter(Boolean).join(';'));
   }
 
@@ -116,18 +116,18 @@ export function selectRuntimePrompt(state, options = {}) {
   if (includeKind.memories) {
     for (const item of groupMilestones(state).map(event => milestoneRecord(state, event)).filter(item => inScene(sceneSet, item, [], personaId))) {
       const participants = item.participantIds.map(id => state.entities[id]?.name || id).join(',') || 'all';
-      candidates.push({ item, line: `shared-memories[${participants}]=${clip(item.text)}${describeKnownBy(state, item)}` });
+      candidates.push({ item, line: `shared-memories[${participants}]=${clip(item.text, 20000)}${describeKnownBy(state, item)}` });
     }
   }
   for (const kind of ['memories', 'tensions']) {
     if (!includeKind[kind]) continue;
     for (const item of collectRecords(state, kind).filter(item => !item.relationshipId && !item.disabled && inScene(sceneSet, item, [], personaId))) {
       const participants = item.participantIds.map(id => state.entities[id]?.name || id).join(',') || 'all';
-      candidates.push({ item, line: `shared-${kind}[${participants}]=${clip(item.text)}${describeKnownBy(state, item)}` });
+      candidates.push({ item, line: `shared-${kind}[${participants}]=${clip(item.text, 20000)}${describeKnownBy(state, item)}` });
     }
     for (const item of collectRecords(state, kind).filter(item => item.relationshipId && !item.disabled && inScene(sceneSet, item, [], personaId))) {
       const annotation = describeKnownBy(state, item);
-      if (annotation) candidates.push({ item, line: `secret-${kind}=${clip(item.text)}${annotation}` });
+      if (annotation) candidates.push({ item, line: `secret-${kind}=${clip(item.text, 20000)}${annotation}` });
     }
   }
   // Freshness comes from creation time, so memories and tensions are ranked together
@@ -162,7 +162,7 @@ export function selectRuntimePrompt(state, options = {}) {
     if (sceneIds && [triangle.centerId, triangle.firstId, triangle.secondId].filter(id => sceneIds.has(id)).length < 2) continue;
     const base = `triangle center=${state.entities[triangle.centerId]?.name}; others=${[triangle.firstId, triangle.secondId].map(id => state.entities[id]?.name).join(',')}`;
     ruleLines.push(triangle.goal
-      ? `${base}; long-term end point: ${clip(triangle.goal, 400)} — a distant direction, not a task for this reply: never rush, skip stages or force it; let it emerge only from earned in-story events`
+      ? `${base}; long-term end point: ${clip(triangle.goal, 20000)} — a distant direction, not a task for this reply: never rush, skip stages or force it; let it emerge only from earned in-story events`
       : `${base}; grouping only, do not invent love or rivalry`);
   }
 

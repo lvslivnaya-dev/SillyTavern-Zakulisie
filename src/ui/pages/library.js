@@ -14,6 +14,8 @@ import { MEMBER_TYPES, addMember, liveData, removeMember } from '../../core/worl
 import { CARD_LINKS_STYLE, renderCardLinks } from '../card-links-pane.js';
 import { personaGone } from '../../core/world-cards.js';
 import { recordsFromDraft, recordsToDraft, renderPersonaRecords } from '../persona-records.js';
+import { renderPersonaLooks } from '../persona-looks.js';
+import { looksFromDraft, looksToDraft } from '../../core/persona-card.js';
 import { access, canRememberFolder, pickFolder, readNotes, recallFolder, rememberFolder } from '../notes-folder.js';
 
 /**
@@ -967,6 +969,7 @@ ${add}` : (d.fields[field.id] || add);
         sections: entry.sections.map(section => ({ ...section, keys: [...(section.keys ?? [])] })),
         words: (entry.words ?? []).map(word => ({ ...word })),
         records: recordsToDraft(entry.records),
+        looks: looksToDraft(entry.looks),
         links: (entry.links ?? []).map(link => ({ ...link })),
         closet: { cardIds: [...(entry.closet?.cardIds ?? [])], lookIds: [...(entry.closet?.lookIds ?? [])], ownIds: [...(entry.closet?.ownIds ?? [])], fixedIds: [...(entry.closet?.fixedIds ?? [])] },
       } };
@@ -1219,7 +1222,20 @@ ${add}` : (d.fields[field.id] || add);
     // ---- One section (right)
     const position = draft.sections.findIndex(section => section.id === s.selSection);
     const pane = s.selSection === RECORDS
-      ? renderPersonaRecords({ records: draft.records, au: snapshot().personaCards?.au ?? [], cards: (library().characters ?? []).filter(card => !card.persona).map(card => ({ id: card.id, name: card.name })).sort((left, right) => left.name.localeCompare(right.name, 'ru-RU')), redraw: render, selected: recordIndex, add: addRecord, remove: removeRecord })
+      ? renderPersonaRecords({ records: draft.records, au: snapshot().personaCards?.au ?? [], cards: (library().characters ?? []).filter(card => !card.persona && !card.archived && (!entry.worldId || card.worldId === entry.worldId)).map(card => ({ id: card.id, name: card.name })).sort((left, right) => left.name.localeCompare(right.name, 'ru-RU')), redraw: render, selected: recordIndex, add: addRecord, remove: removeRecord, translating: Boolean(s.translating), translate: record => attempt(async () => {
+        if (s.translating) return;
+        if (!textIsRussian(record.text)) { setStatus('Эта запись уже на английском.'); return; }
+        const keep = s.selSection;
+        await s.persistCard?.();
+        s.selSection = keep;
+        const job = s.translating = { id: entry.id, text: 'Перевожу запись…' };
+        s.translateError = null;
+        render();
+        try { await invoke('onLibraryTranslateSections', { cardId: entry.id, recordTexts: [record.text] }); }
+        catch (error) { s.translateError = { id: entry.id, text: error?.message || String(error) }; throw error; }
+        finally { s.translating = null; render(); }
+        s.draft = null;
+      }, 'Запись переведена на английский') })
       : s.selSection === GENERATE ? (() => {
         const gen = genState(entry, draft);
         const page = renderGeneratePane({ ...genDeps(entry, draft, gen), hasPicture: hasPictureOf(entry), modelField });
@@ -1239,7 +1255,7 @@ ${add}` : (d.fields[field.id] || add);
     // ---- The footer
     const persist = async () => {
       await invoke('onLibraryUpdateCharacter', { cardId: entry.id, changes: {
-        name: draft.name, folderId: draft.folderId, aliases: draft.aliases.split(','), gender: draft.gender, birthday: draft.birthday ?? '', birthCalendar: draft.birthCalendar ?? '', raceId: draft.raceId ?? '', sections: draft.sections, words: draft.words, closet: draft.closet, links: draft.links, ...(entry.persona ? { records: recordsFromDraft(draft.records) } : {}),
+        name: draft.name, folderId: draft.folderId, aliases: draft.aliases.split(','), gender: draft.gender, birthday: draft.birthday ?? '', birthCalendar: draft.birthCalendar ?? '', raceId: draft.raceId ?? '', sections: draft.sections, words: draft.words, closet: draft.closet, links: draft.links, ...(entry.persona ? { records: recordsFromDraft(draft.records), looks: looksFromDraft(draft.looks) } : {}),
       } });
       forget();
     };
@@ -1319,7 +1335,7 @@ ${add}` : (d.fields[field.id] || add);
     // ---- Language and the note the card came from
     const note = entry.source;
     const english = cardIsEnglish(entry);
-    const leftRussian = cardRussianSections({ sections: draft.sections }).length;
+    const leftRussian = cardRussianSections({ sections: draft.sections }).length + (draft.records ?? []).filter(record => textIsRussian(record.text)).length;
     const strip = element('div', { className: `ku-cstrip${note?.stale ? ' stale' : ''}` }, [
       element('span', { className: `ku-chip${english ? ' told' : ''}`, text: english ? 'Текст на английском' : 'Текст на русском' }),
       // A section added (or loaded again) after the translation is Russian in an English card: it is translated by itself.
@@ -1792,6 +1808,11 @@ ${add}` : (d.fields[field.id] || add);
       ...(entry && (section.kind === 'relationships' || /отношен|связи|relationship/i.test(section.title)) ? [linksBlock(entry)] : []),
       ...(entry ? [renderSectionBar({ ...genDeps(entry, draft, genState(entry, draft)), section, openPage: () => { s.selSection = GENERATE; render(); } })] : []),
       element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-text', text: 'Текст раздела' }), ...(translateRow ? [translateRow] : []), textWrap, count]),
+      ...(entry?.persona && section.kind === 'visual' && s.draft?.fields?.looks ? [renderPersonaLooks({
+        looks: s.draft.fields.looks, redraw: render,
+        // the characters of the world the card was made in (a card of no world: all of them)
+        cards: (library().characters ?? []).filter(card => !card.persona && (!entry.worldId || card.worldId === entry.worldId)).map(card => ({ id: card.id, name: card.name })).sort((left, right) => left.name.localeCompare(right.name, 'ru')),
+      })] : []),
       ...(personaMode ? [] : [whenBox]),
       ...(personaMode ? [element('p', { className: 'ku-hint', text: 'Разделы персоны уходят модели всегда: ни правил отправки, ни ключевых слов тут не нужно.' })] : []),
       ...(personaMode ? [] : [element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-keys', text: 'Ключевые слова' }), keys, regexRow, ...(suggestRow ? [suggestRow] : []), element('p', { className: 'ku-hint', text: byKeys ? 'Раздел попадёт в запрос, только если одно из этих слов встретится в вашем последнем посте или в предыдущем ответе. Каждое слово с новой строки (или через запятую). Без слов такой раздел не уйдёт никогда. Обычное слово находится и внутри других слов («байк» найдёт и «байкер»); «Надеть регекс» делает поиск точнее: только слово с окончаниями, только целиком или любое начинающееся так. Свой регекс можно писать вручную: /байк(а|у)?/i.' : 'Поле работает, когда правило раздела — «по ключевым словам». Сейчас у раздела другое правило, слова не нужны: выберите «Своё правило» → «по ключевым словам» выше.' })])]),

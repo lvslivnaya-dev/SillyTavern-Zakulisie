@@ -27,6 +27,41 @@ export function pregnancyStage(week) {
   return { trimester: 3, signs: ['back', 'swollen', 'breath', 'tired'], body: 'the term has passed; she is exhausted with waiting, the birth can start any day' };
 }
 
+/**
+ * The course of a pregnancy by the days since the conception: what she feels (ru, for the user's eyes) and what others can notice
+ * (seenRu for the window, seen for the narrator). A line holds from its day until the next one.
+ */
+export const COURSE = Object.freeze([
+  { from: 7, ru: 'может слегка потягивать низ живота, возможны капли крови', seenRu: '', seen: '' },
+  { from: 14, ru: 'месячные не пришли, грудь болит, тянет спать', seenRu: 'чаще зевает, бережёт грудь', seen: 'yawns more than usual and protects her chest' },
+  { from: 28, ru: 'по утрам может тошнить, резкие запахи противны', seenRu: 'бледнеет и морщится от запахов', seen: 'looks queasy in the mornings and turns away from strong smells' },
+  { from: 42, ru: 'тошнота сильнее, странная тяга к еде, слёзы без повода', seenRu: 'капризна в еде, настроение скачет', seen: 'fussy about food, tears over small things, mood swings' },
+  { from: 70, ru: 'тошнота стихает, к вечеру сильная усталость', seenRu: 'устаёт к вечеру, лицо чуть круглее', seen: 'tired by evening, the face a little rounder' },
+  { from: 98, ru: 'силы вернулись, живот слегка округлился', seenRu: 'в облегающей одежде виден небольшой живот', seen: 'a small round belly shows in close-fitting clothes' },
+  { from: 126, ru: 'первые шевеления, будто бабочки внутри', seenRu: 'живот заметен, рука сама тянется к нему', seen: 'a visible belly; a hand goes to it when the baby moves' },
+  { from: 154, ru: 'ребёнок толкается, ноет спина', seenRu: 'видно, что беременна, потирает поясницу', seen: 'clearly pregnant, rubs the lower back' },
+  { from: 182, ru: 'ходить тяжелее, изжога, сон плохой', seenRu: 'тяжёлая походка, долго устраивается сидя', seen: 'a heavy belly and walk, takes long to settle in a seat, heartburn' },
+  { from: 210, ru: 'одышка, отекают ноги, ребёнок икает', seenRu: 'одышка на лестнице, отёки на щиколотках', seen: 'short of breath on stairs, swollen ankles' },
+  { from: 238, ru: 'тренировочные схватки, хочется «вить гнездо»', seenRu: 'суетится дома, замирает, держась за живот', seen: 'nesting and restless, stops with a hand on the belly during practice contractions' },
+  { from: 259, ru: 'роды могут начаться в любой день', seenRu: 'измотана ожиданием', seen: 'worn out by waiting, the birth can start any day' },
+]);
+
+/** The week of a pregnancy by the days since the conception (counted the usual way). */
+export const weekOfDays = days => Math.max(2, Math.floor(days / 7) + 2);
+
+/** The course for the window: every line with its day and week, the one that holds now marked. */
+export function pregnancyCourse(days) {
+  const d = Math.max(0, Math.floor(Number(days) || 0));
+  const nowIndex = COURSE.reduce((best, item, index) => (d >= item.from ? index : best), -1);
+  return COURSE.map((item, index) => ({ from: item.from, week: weekOfDays(item.from), ru: item.ru, seenRu: item.seenRu, done: d >= item.from, now: index === nowIndex }));
+}
+
+/** What others can notice today (en, for the narrator): the last line that has come, or ''. */
+export function pregnancySeen(days) {
+  const d = Math.max(0, Math.floor(Number(days) || 0));
+  return [...COURSE].reverse().find(item => d >= item.from && item.seen)?.seen ?? '';
+}
+
 /** The birth day of a pregnancy that began on `conceived`. */
 export const dueDay = conceived => conceived + TERM_DAYS;
 

@@ -30,7 +30,9 @@ export const WARDROBE_GENDERS = Object.freeze({ female: 'Женское', unisex
 export const WARDROBE_CATEGORIES = Object.freeze([
   ['hair', 'Волосы'], ['top', 'Верх'], ['pants', 'Брюки'], ['skirts', 'Юбки'], ['dresses', 'Платья'],
   ['outerwear', 'Верхняя одежда'], ['underwear', 'Нижнее бельё'], ['shoes', 'Обувь'], ['headwear', 'Головной убор'],
-  ['bags', 'Сумки'], ['jewelry', 'Украшения'], ['accessories', 'Аксессуары'], ['makeup', 'Макияж'], ['nails', 'Маникюр'], ['tattoos', 'Татуировки'], ['sets', 'Комплекты'],
+  ['bags', 'Сумки'], ['jewelry', 'Украшения'], ['accessories', 'Аксессуары'], ['makeup', 'Макияж'], ['nails', 'Маникюр'], ['tattoos', 'Татуировки'],
+  // things that are not clothes: they are put on a hero like a piece of clothing (taken in hand, on the belt, in a pocket)
+  ['weapons', 'Оружие'], ['gadgets', 'Техника'], ['things', 'Предметы'], ['sets', 'Комплекты'],
 ].map(entry => Object.freeze(entry)));
 const CATEGORY_IDS = new Set(WARDROBE_CATEGORIES.map(([id]) => id));
 
@@ -311,7 +313,30 @@ export function outfitLabel(card) {
 }
 
 /** The sections whose pieces are worn at a place of the body that can be told: a tattoo, a ring, a piercing, a watch. */
-export const PLACED_CATEGORIES = Object.freeze(['tattoos', 'jewelry', 'accessories']);
+export const PLACED_CATEGORIES = Object.freeze(['tattoos', 'jewelry', 'accessories', 'weapons', 'gadgets', 'things']);
+
+/** The sections of things that are not clothes. */
+export const ITEM_CATEGORIES = Object.freeze(['weapons', 'gadgets', 'things']);
+
+/**
+ * The things of the old library «Вещи» as wardrobe cards (once): { wardrobe, moved: [ids of the library things that were taken] }.
+ * `already`: ids taken before. A thing keeps its name, description and picture; the old record stays where it was.
+ */
+export function itemsToCards(wardrobe, library, already = []) {
+  const done = new Set(already.map(String));
+  let next = wardrobe ?? emptyWardrobe();
+  const moved = [];
+  for (const item of library?.items ?? []) {
+    if (!item?.id || done.has(String(item.id))) continue;
+    try {
+      const aliases = Array.isArray(item.aliases) ? item.aliases.filter(Boolean) : [];
+      const text = [item.description, aliases.length ? `Ещё называют: ${aliases.join(', ')}.` : ''].filter(Boolean).join(' ');
+      next = addCard(next, { shelf: 'characters', gender: 'unisex', category: 'things', name: item.name, description: text, image: item.image }).wardrobe;
+      moved.push(String(item.id));
+    } catch { /* a thing without a name, a picture and a description is not taken */ }
+  }
+  return { wardrobe: next, moved };
+}
 
 /** A card as the narrator reads it: it says where it is («карп (левое предплечье)»). */
 export function wornLabel(card) {

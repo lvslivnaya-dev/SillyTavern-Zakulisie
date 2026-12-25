@@ -365,3 +365,36 @@ test('housemates in different rooms: the house says who lives in which room, so 
   assert.match(out.block, /know each other, know who has which room/);
   assert.doesNotMatch(out.block, /Гость —/, 'a visitor has no room here');
 });
+
+test('a house in the scene does not bring all its rooms; a room of that house is found by its bare name, the room of another house is not', () => {
+  let data = emptyWorlds();
+  const made = addWorld(data, { name: 'Бонтен', kind: 'original' });
+  data = made.data;
+  const add = spec => { const r = addEntry(data, { worldId: made.world.id, ...spec }); data = r.data; return r.entry; };
+  const house = add({ type: 'room', name: 'Пентхаус', essence: 'Дом шестерых.', sections: [{ kind: 'essence', when: 'scene' }] });
+  const other = add({ type: 'room', name: 'Дом Махито', essence: 'Чужой дом.' });
+  for (const name of ['Кухня', 'Прачечная', 'Бассейн']) add({ type: 'room', name: `${name} (Пентхаус)`, parentId: house.id, essence: `${name} пентхауса.` });
+  add({ type: 'room', name: 'Кухня (Дом Махито)', parentId: other.id, essence: 'Кухня Махито.' });
+  const names = text => sentOf(planEncyclopedia(data, everyWorld(), scene([text], 'Пентхаус'))).map(item => item.split(':')[0]);
+  const quiet = names('Они сидели молча.');
+  assert.ok(quiet.includes('Пентхаус'));
+  assert.ok(!quiet.some(name => /^(Кухня|Прачечная|Бассейн)/.test(name)), 'the rooms of the house in the scene do not come all at once');
+  const named = names('Коко ушёл на кухню.');
+  assert.ok(named.includes('Кухня (Пентхаус)'), 'the kitchen of this house is found without naming the house');
+  assert.ok(!named.includes('Кухня (Дом Махито)'), 'the kitchen of another house stays out');
+  assert.ok(!named.includes('Прачечная (Пентхаус)'));
+});
+
+test('a room of the house in the scene named only long ago is not kept: it waits until it is named again', () => {
+  let data = emptyWorlds();
+  const made = addWorld(data, { name: 'Бонтен', kind: 'original' });
+  data = made.data;
+  const add = spec => { const r = addEntry(data, { worldId: made.world.id, ...spec }); data = r.data; return r.entry; };
+  const house = add({ type: 'room', name: 'Пентхаус', essence: 'Дом шестерых.', sections: [{ kind: 'essence', when: 'scene' }] });
+  for (const name of ['Кухня', 'Прачечная']) add({ type: 'room', name: `${name} (Пентхаус)`, parentId: house.id, essence: `${name} пентхауса.` });
+  const names = messages => sentOf(planEncyclopedia(data, everyWorld(), scene(messages, 'Пентхаус'))).map(item => item.split(':')[0]);
+  const old = names(['Кухня была пуста.', 'Он ушёл.', 'Она ждала.', 'Они молчали.', 'Дождь шёл.']);
+  assert.ok(!old.includes('Кухня (Пентхаус)'), 'named five posts ago: not kept');
+  const fresh = names(['Он ушёл.', 'Кухня была пуста.']);
+  assert.ok(fresh.includes('Кухня (Пентхаус)'), 'named just now: goes');
+});

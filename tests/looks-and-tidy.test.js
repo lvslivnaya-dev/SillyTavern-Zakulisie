@@ -132,7 +132,7 @@ test('«Вещи»: tabs «В ходу» / «В тени» / «Отключён�
   const shadow = studio.element.shadowRoot;
   const byText = text => [...shadow.querySelectorAll('button')].find(node => node.textContent === text);
   try {
-    [...shadow.querySelectorAll('.ku-wsb')].find(node => node.textContent.startsWith('Вещи')).click();
+    [...shadow.querySelectorAll('.ku-wsb')].find(node => node.textContent.startsWith('Старые вещи')).click();
     const tabs = () => [...shadow.querySelectorAll('.ku-subtabs button')];
     assert.deepEqual(tabs().map(node => node.textContent), ['В ходу · 1', 'В тени · 1', 'Отключённые · 1']);
     assert.deepEqual([...shadow.querySelectorAll('.card h3')].map(node => node.textContent), ['Ран · на сцене'], 'only what is in use');

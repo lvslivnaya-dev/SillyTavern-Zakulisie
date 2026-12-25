@@ -151,3 +151,11 @@ test('a pinned headcanon is sent past the ranking and the limit, but only when i
   state.ui.headcanons[key].items[0].enabled = false;
   assert.deepEqual(selectHeadcanons(state, { score: none }), [], 'выключенный не шлётся и закреплённым');
 });
+
+test('a «Знает: …» tail the model adds is cut from the words of a fact', async () => {
+  const { withoutKnowersTail } = await import('../src/core/headcanons.js');
+  assert.equal(withoutKnowersTail('Изана решает за Мартину. Знает: он считает её своей.'), 'Изана решает за Мартину.');
+  assert.equal(withoutKnowersTail('Ран не спит без таблеток (знают: Ран, Коко)'), 'Ран не спит без таблеток');
+  assert.equal(withoutKnowersTail('Санзу знает: где лежат ключи'), 'Санзу знает: где лежат ключи');
+  assert.equal(withoutKnowersTail('Знает: всё'), 'Знает: всё');
+});

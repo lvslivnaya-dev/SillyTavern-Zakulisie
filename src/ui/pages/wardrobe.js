@@ -376,7 +376,7 @@ export function createWardrobePages(ctx) {
     ]);
     fold.open = chatThingsOpen;
     fold.addEventListener('toggle', () => { chatThingsOpen = fold.open; });
-    pane.append(fold);
+    pane.append(fold, ctx.renderLibrary('items'));
     return pane;
   }
 
@@ -621,6 +621,12 @@ export function createWardrobePages(ctx) {
       wardrobeFocus.closets = false;
       wardrobeFocus.cardId = '';
     }
+    // The drawer asked for a piece (a double tap on it): show everything and open its card.
+    if (wardrobeFocus.pieceId) {
+      const wanted = wardrobe().cards.find(card => card.id === wardrobeFocus.pieceId);
+      wardrobeFocus.pieceId = '';
+      if (wanted) { section = ''; query = ''; tagFilter = ''; openId = wanted.id; askReplace = false; draft = null; }
+    }
     view.append(sceneStrip());
     const things = section === THINGS;
     const looksTab = section === LOOKS;
@@ -670,7 +676,7 @@ export function createWardrobePages(ctx) {
     const looksNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-things${looksTab ? ' on' : ''}`, 'aria-current': looksTab ? 'true' : null, title: 'Готовые образы: что в них входит видно по картинкам. Здесь же образ собирается и надевается.' }, [element('span', { text: 'Образы' }), element('i', { text: String(looksCount) })]);
     looksNode.addEventListener('click', () => { section = LOOKS; render(); });
     const thingsCount = (snapshot().locationLibrary?.items ?? []).length + (world().items ?? []).filter(item => !item.libraryId).length;
-    const thingsNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-things${things ? ' on' : ''}`, 'aria-current': things ? 'true' : null, title: 'Любые предметы, не одежда: телефон, оружие, ноутбук, портсигар… Библиотека и то, что есть только в этом чате' }, [element('span', { text: 'Вещи' }), ...fresh(snapshot().inbox?.things ?? 0), element('i', { text: String(thingsCount) })]);
+    const thingsNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-things${things ? ' on' : ''}`, 'aria-current': things ? 'true' : null, title: 'Старая библиотека предметов и то, что есть только в этом чате. Новые предметы заводите карточками в разделах «Оружие», «Техника», «Предметы»: их надевают на героя, как одежду' }, [element('span', { text: 'Старые вещи' }), ...fresh(snapshot().inbox?.things ?? 0), element('i', { text: String(thingsCount) })]);
     thingsNode.addEventListener('click', () => { section = THINGS; render(); });
     sections.append(looksNode, thingsNode);
     body.append(sections);

@@ -11,7 +11,7 @@
 import { uniqueId } from './ids.js';
 
 export const MAX_HEADCANONS_PER_PAIR = 60;
-const MAX_TEXT = 400;
+const MAX_TEXT = 20000; // only a safety net: the user's own text is not shortened
 
 /** Unordered key of a pair or group: headcanonKey(a, b), headcanonKey(a, b, c) or headcanonKey([a, b, c]). */
 export function headcanonKey(...args) {
@@ -38,6 +38,14 @@ export function isAutoHeadcanons(state, key) {
 }
 
 const stems = text => new Set(String(text ?? '').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').split(/[^a-zа-я0-9]+/).filter(word => word.length > 2).map(word => word.slice(0, 5)));
+
+/** Models like to finish a fact with «Знает: …» — who knows lives in its own list, never in the words. */
+export function withoutKnowersTail(text) {
+  const source = String(text ?? '');
+  const cut = source.replace(/(^|[.!?…»"])\s*(?:знает|знают|кто знает|knows)\s*:[^]*$/iu, '$1')
+    .replace(/\s*[([](?:знает|знают|кто знает|knows)\s*:[^)\]]*[)\]]/giu, '').trim();
+  return cut || source.trim();
+}
 
 /** How much two facts share in words (0…1): the measure when there is no model of meaning. */
 export function wordOverlap(left, right) {

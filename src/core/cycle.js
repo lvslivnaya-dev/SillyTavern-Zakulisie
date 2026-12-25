@@ -15,7 +15,7 @@
  * A game, not medicine. Pure: no DOM, no SillyTavern; the dice come from `random`.
  */
 
-import { MAX_CHILDREN, POSTPARTUM_DAYS, TERM_DAYS, childrenPrompt, describeChildren, dueDay, normalizeChildren, postpartumLines, pregnancyStage } from './cycle-life.js';
+import { MAX_CHILDREN, POSTPARTUM_DAYS, TERM_DAYS, childrenPrompt, describeChildren, dueDay, normalizeChildren, postpartumLines, pregnancyCourse, pregnancySeen, pregnancyStage } from './cycle-life.js';
 
 export const CYCLE_LIMITS = Object.freeze({ length: [21, 40], period: [2, 8], risk: [0, 100], acts: 40, partner: 60 });
 
@@ -151,7 +151,7 @@ export function normalizeCycle(raw) {
     length,
     period: within(raw?.period ?? 5, CYCLE_LIMITS.period, 5),
     acts: (Array.isArray(raw?.acts) ? raw.acts : []).filter(act => act?.id).map(act => ({ id: String(act.id), day: day(act.day), partner: String(act.partner ?? '').slice(0, CYCLE_LIMITS.partner), safe: Boolean(act.safe) })).slice(-CYCLE_LIMITS.acts),
-    pregnancy: raw?.pregnancy ? { actId: String(raw.pregnancy.actId ?? ''), day: day(raw.pregnancy.day), due: day(raw.pregnancy.due), shown: Boolean(raw.pregnancy.shown) } : null,
+    pregnancy: raw?.pregnancy ? { actId: String(raw.pregnancy.actId ?? ''), day: day(raw.pregnancy.day), due: day(raw.pregnancy.due), shown: Boolean(raw.pregnancy.shown), knownBy: [...new Set((Array.isArray(raw.pregnancy.knownBy) ? raw.pregnancy.knownBy : []).map(item => String(item ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 40) } : null,
     infections: (Array.isArray(raw?.infections) ? raw.infections : []).filter(item => item?.id && Object.hasOwn(INFECTIONS, item.kind)).map(item => ({ id: String(item.id), actId: String(item.actId ?? ''), kind: item.kind, day: day(item.day), shown: Boolean(item.shown) })),
     test: raw?.test ? { day: day(raw.test.day), positive: Boolean(raw.test.positive) } : null,
     postpartum: raw?.postpartum ? { day: day(raw.postpartum.day) } : null,
@@ -197,6 +197,21 @@ export function applyCycle(raw, op, { today = 0, random = Math.random, id = () =
   if (op.op === 'risk') { cycle.risk = within(op.value, CYCLE_LIMITS.risk, cycle.risk); return done(); }
   if (op.op === 'length') { cycle.length = within(op.value, CYCLE_LIMITS.length, cycle.length); return done(); }
   if (op.op === 'period') { cycle.period = within(op.value, CYCLE_LIMITS.period, cycle.period); return done(); }
+  // who besides her knows about the pregnancy (names): a press adds or takes away
+  if (op.op === 'knows') {
+    const who = String(op.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!who || !cycle.pregnancy) return done();
+    const list = cycle.pregnancy.knownBy;
+    cycle.pregnancy.knownBy = list.includes(who) ? list.filter(item => item !== who) : [...list, who].slice(0, 40);
+    return done();
+  }
+  // everyone named at once (the people on the scene): added to those who know, nobody is taken away
+  if (op.op === 'knows-many') {
+    if (!cycle.pregnancy) return done();
+    const names = String(op.value ?? '').split('\n').map(item => item.replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean);
+    cycle.pregnancy.knownBy = [...new Set([...cycle.pregnancy.knownBy, ...names])].slice(0, 40);
+    return done();
+  }
   if (op.op === 'sign-text') { cycle.signs.custom = cleanSigns({ custom: op.value }).custom; return done(); }
   if (op.op === 'sign') {
     const id = String(op.id ?? '');
@@ -246,7 +261,11 @@ export function applyCycle(raw, op, { today = 0, random = Math.random, id = () =
       const positive = Boolean(cycle.pregnancy) && today - cycle.pregnancy.day >= TEST_FROM;
       if (positive) cycle.pregnancy.shown = true;
       cycle.test = { day: today, positive };
-      return done(positive ? 'Тест: две полоски.' : 'Тест отрицательный. Раньше чем через 12 дней после акта он может ещё не видеть.');
+      if (positive) return done('Тест: две полоски.');
+      // the hint depends only on the days since the last unprotected act, never on the hidden roll
+      const last = cycle.acts.filter(act => !act.safe).reduce((best, act) => Math.max(best, act.day), -Infinity);
+      const passed = today - last;
+      return done(Number.isFinite(last) && passed < TEST_FROM ? `Тест отрицательный. С последнего акта без защиты прошло ${passed} дн.: тест видит с ${TEST_FROM}-го дня, раньше он может ещё не видеть.` : 'Тест отрицательный.');
     }
     case 'analysis': {
       const found = cycle.infections.filter(item => today - item.day >= ANALYSIS_FROM);
@@ -304,6 +323,7 @@ export function describeCycle(raw, today) {
     postpartum: after > 0,
     stopped: known || delay > 0 || after > 0,
     dueIn: known ? Math.max(0, dueDay(cycle.pregnancy.day) - today) : 0,
+    course: known ? { days: today - cycle.pregnancy.day, week: weeks(cycle.pregnancy, today), list: pregnancyCourse(today - cycle.pregnancy.day), knownBy: cycle.pregnancy.knownBy } : null,
     children: describeChildren(cycle.children, today),
     cells: Array.from({ length: cycle.length }, (_, index) => ({ day: index + 1, phase: phaseOf(cycle, index + 1), today: index + 1 === number })),
     infections: cycle.infections.filter(item => infectionKnown(item, today)).map(item => ({ id: item.id, name: INFECTIONS[item.kind].ru })),
@@ -329,9 +349,15 @@ export function cyclePrompt(raw, today, name, yearDays) {
       const week = weeks(cycle.pregnancy, today);
       const stage = pregnancyStage(week);
       const left = dueDay(cycle.pregnancy.day) - today;
-      lines.push(`pregnant, week ${week}; ${name} knows it${stage.body ? `; ${stage.body}` : ''}${week >= 30 ? `; the birth is expected ${left > 0 ? `in about ${left} day(s)` : 'any day now'}` : ''}`);
+      const seen = pregnancySeen(today - cycle.pregnancy.day);
+      const told = cycle.pregnancy.knownBy;
+      const who = told.length ? `${name} knows it, and so do ${told.join(', ')}; nobody else knows: the rest may notice signs and wonder, but must not speak or act as if they were sure until ${name} or one of those who know tells them` : `${name} knows it; nobody else does yet: others may notice signs and wonder, but must not speak or act as if they were sure until ${name} tells them`;
+      lines.push(`pregnant, week ${week}; ${who}${stage.body ? `; ${stage.body}` : ''}${seen ? `; what others can notice now: ${seen}` : ''}${week >= 30 ? `; the birth is expected ${left > 0 ? `in about ${left} day(s)` : 'any day now'}` : ''}`);
     }
-    else hidden.push(`pregnant: conceived ${today - cycle.pregnancy.day} day(s) ago${today >= cycle.pregnancy.due ? ', the period is late' : ''}`);
+    else {
+      const early = pregnancySeen(today - cycle.pregnancy.day);
+      hidden.push(`pregnant: conceived ${today - cycle.pregnancy.day} day(s) ago${today >= cycle.pregnancy.due ? ', the period is late' : ''}${early ? `; faint early signs that are easy to explain otherwise: ${early}` : ''}`);
+    }
   } else if (postpartumNow(cycle, today)) {
     lines.push(...postpartumLines(cycle.postpartum, today, name));
   } else {

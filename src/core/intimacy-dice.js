@@ -18,34 +18,87 @@
  */
 import { uniqueId } from './ids.js';
 import { groupsForRoll } from './intimacy-stage.js';
+import { wordOverlap } from './headcanons.js';
+
+const TASTE_MATCH = 0.4;
+/** How a variant sits with the tastes of those in the scene: a flat «no» removes it, a liking makes it likelier, a dislike rarer. */
+function tasteWeight(option, tastes) {
+  if (!tastes) return 1;
+  const hits = list => (list ?? []).some(text => wordOverlap(text, option.text) >= TASTE_MATCH);
+  if (hits(tastes.limit)) return 0;
+  return (hits(tastes.like) ? 3 : 1) * (hits(tastes.dislike) ? 0.3 : 1);
+}
 
 export const DICE_LIMITS = Object.freeze({ custom: 30, text: 400, history: 5 });
-/** An option seen in this many last rolls is much less likely to come up again. */
-const REPEAT_WEIGHT = 0.12;
+/** An option seen in the last rolls does not come up again while there is anything else in its group (it returns only when nothing else is left). */
+const RECENT_ROLLS = 5;
 
 const opt = (id, text, en) => ({ id, text, en });
 
 /** The ready groups. `chance`: how often an optional group takes part in a roll (1 = always). */
 export const DICE_GROUPS = Object.freeze([
-  { id: 'initiative', label: 'Кто ведёт', icon: '👑', en: 'initiative', chance: 1, dynamic: true, options: [] },
+  { id: 'initiative', label: 'Кто ведёт', icon: '👑', en: 'initiative', chance: 1, dynamic: true, multi: true, options: [] },
   // How the scene begins. Rolled by its own button (the default) or, in the mode «по стадии», together with the early stages.
-  { id: 'start', label: 'Начало', icon: '✨', en: 'how it begins', chance: 1, options: [
-    opt('look', 'долгий взгляд, который затянулся', 'a look that lasts a beat too long'),
-    opt('touch', 'случайное касание, которое не отдёргивают', 'an accidental touch that nobody pulls away from'),
-    opt('pause', 'пауза посреди разговора, когда слова кончились', 'a pause in the middle of talk when the words run out'),
-    opt('joke', 'шутка, которая вдруг перестала быть шуткой', 'a joke that suddenly stops being one'),
-    opt('care', 'забота, которая стала слишком личной', 'an act of care that turns too personal'),
-    opt('jealous', 'ревность, вырвавшаяся наружу', 'jealousy that breaks out'),
-    opt('hug', 'объятие, которое не спешат разжимать', 'an embrace that nobody hurries to end'),
-    opt('tension', 'напряжение после опасности или ссоры', 'tension left over after danger or a quarrel'),
-    opt('straight', 'один из них говорит прямо, без намёков', 'one of them says it straight, with no hints'),
+  { id: 'start', label: 'Искра', icon: '✨', en: 'the spark', chance: 1, options: [
+    opt('figure', 'взгляд на фигуре', 'a look that lingers on the other\'s body'),
+    opt('suppressed', 'подавленное желание вырывается наружу', 'a suppressed desire breaks out'),
+    opt('own-arousal', 'заметить своё возбуждение', 'the character notices their own arousal'),
+    opt('other-arousal', 'заметить чужое возбуждение (не обязательно персоны)', 'the character notices someone else\'s arousal (not necessarily the user\'s character)'),
+    opt('touch', 'случайное касание, которое не одёргивают', 'an accidental touch that nobody pulls away from'),
+    opt('jealous', 'ревность', 'jealousy'),
+    opt('impulse', 'внезапный порыв', 'a sudden impulse'),
+  ] },
+  { id: 'touches', label: 'Касания', icon: '🤝', en: 'touches', chance: 1, options: [
+    opt('test', 'прикосновение как проверка границ', 'a touch that tests the boundaries'),
+    opt('embrace', 'объятие', 'an embrace'),
+    opt('arousing', 'случайное касание, которое возбуждает', 'an accidental touch that arouses'),
+    opt('tease', 'прикосновение, чтобы подразнить', 'a touch meant to tease'),
+    opt('purposeful', 'целенаправленное прикосновение', 'a purposeful touch'),
+  ] },
+  { id: 'kisses', label: 'Поцелуи', icon: '💋', en: 'kiss', chance: 1, options: [
+    opt('careful', 'осторожный поцелуй', 'a careful kiss'),
+    opt('deep-slow', 'глубокий медленный поцелуй', 'a deep slow kiss'),
+    opt('greedy', 'жадный и грубый поцелуй', 'a greedy rough kiss'),
+    opt('wet', 'влажный и развратный поцелуй', 'a wet, lewd kiss'),
+  ] },
+  { id: 'kiss-where', label: 'Куда целует', icon: '👄', en: 'where the kisses go', chance: 1, multi: true, options: [
+    opt('face', 'поцелуй лица', 'a kiss on the face'),
+    opt('face-many', 'множественные поцелуи по лицу', 'many kisses over the face'),
+    opt('neck', 'поцелуй в шею', 'a kiss on the neck'),
+    opt('neck-wet', 'влажный поцелуй в шею', 'a wet kiss on the neck'),
+    opt('neck-many', 'множественные поцелуи в шею', 'many kisses along the neck'),
+    opt('body', 'поцелуй на другой части тела', 'a kiss on another part of the body'),
+    opt('thigh', 'поцелуй во внутреннюю сторону бедра', 'a kiss on the inner thigh'),
+    opt('between', 'поцелуй меж ног', 'a kiss between the legs'),
+  ] },
+  { id: 'clothes', label: 'Одежда', icon: '👗', en: 'clothes', chance: 1, options: [
+    opt('self-slow', 'медленно снять свою одежду', 'slowly take off their own clothes'),
+    opt('partner-slow', 'медленно раздеть партнёра', 'slowly undress the partner'),
+    opt('tear-off', 'сорвать одежду', 'tear the clothes off'),
+    opt('rip', 'порвать одежду, чтобы добраться до кожи', 'rip the clothes to get to the skin'),
+    opt('barely', 'практически не раздеваясь', 'hardly undressing at all'),
+  ] },
+  { id: 'foreplay', label: 'Прелюдия', icon: '🔥', en: 'foreplay', chance: 1, multi: true, options: [
+    opt('gentle', 'аккуратные ненавязчивые ласки, чтобы не спугнуть', 'careful, unobtrusive caresses so as not to scare the partner'),
+    opt('breast', 'приласкать грудь', 'caress the breasts'),
+    opt('breast-rough', 'агрессивно приласкать грудь', 'caress the breasts roughly'),
+    opt('bites', 'укусы', 'bites'),
+    opt('warm-up', 'разогреть', 'warm the partner up'),
+    opt('vaginal', 'вагинально', 'vaginal touch'),
+    opt('anal', 'анально', 'anal touch'),
+  ] },
+  { id: 'foreplay-with', label: 'Чем', icon: '🖐', en: 'with what', chance: 1, multi: true, options: [
+    opt('fingers', 'пальцы', 'fingers'),
+    opt('tongue', 'язык', 'the tongue'),
+    opt('toy', 'секс-игрушка', 'a sex toy'),
+    opt('object', 'другой предмет, который под рукой', 'another object that is at hand'),
   ] },
   { id: 'act', label: 'Тип секса', icon: '🔥', en: 'kind of sex', chance: 1, multi: true, options: [
     opt('vaginal', 'вагинальный', 'vaginal sex'),
     opt('anal', 'анальный', 'anal sex'),
     opt('oral-gives', 'оральный: ласкает персону', 'oral sex: the character pleasures the user\'s character with their mouth (write only the character\'s actions; the user\'s character\'s reactions are for the user)'),
-    opt('oral-asks', 'оральный: просит персону', 'oral sex: the character ASKS the user\'s character to go down on them (write the request, the wanting and the body language; stop where the user\'s character answers, whether and how they agree is for the user to write)'),
-    opt('oral-demands', 'оральный: требует от персоны, нажимает', 'oral sex: the character DEMANDS it from the user\'s character and presses, in the character\'s own manner (write the pressure, the commands and the body language; whether and how the user\'s character gives in is for the user to write, never write their compliance)'),
+    opt('oral-asks', 'оральный: просит персону', 'oral sex: the character ASKS the user\'s character to go down on them (write the request, the wanting and the body language, and keep the character acting; do not end the reply on waiting for an answer, and never write the user\'s character\'s reply)'),
+    opt('oral-demands', 'оральный: требует от персоны, нажимает', 'oral sex: the character DEMANDS it from the user\'s character and presses, in the character\'s own manner (write the pressure, the commands and the body language, and keep the character acting; do not end the reply on waiting for an answer, and never write the user\'s character\'s compliance)'),
     opt('oral-mutual', 'оральный взаимный', 'mutual oral sex (write only the character\'s side)'),
     opt('manual', 'руками, без проникновения', 'manual play, no penetration'),
     opt('frottage', 'тесно прижавшись, не раздеваясь', 'grinding against each other, mostly clothed'),
@@ -124,7 +177,7 @@ export function normalizeDice(raw) {
   }
   const history = (Array.isArray(raw?.history) ? raw.history : []).slice(-DICE_LIMITS.history)
     .map(entry => (Array.isArray(entry) ? entry.filter(value => typeof value === 'string').slice(0, 12) : [])).filter(entry => entry.length);
-  return { avoidRepeat: raw?.avoidRepeat !== false, autoRoll: raw?.autoRoll === true, rollMode: raw?.rollMode === 'stage' ? 'stage' : 'separate', groups, history };
+  return { avoidRepeat: raw?.avoidRepeat !== false, autoRoll: raw?.autoRoll === true, autoEach: raw?.autoEach === true, rollMode: raw?.rollMode === 'stage' ? 'stage' : 'separate', groups, history };
 }
 
 /** patch: { avoidRepeat } | { clearHistory } | { group, off } | { group, option, hidden } | { group, addCustom } | { group, removeCustom }. */
@@ -132,6 +185,7 @@ export function updateDice(settings, patch = {}) {
   const next = JSON.parse(JSON.stringify(normalizeDice(settings)));
   if ('avoidRepeat' in patch) next.avoidRepeat = Boolean(patch.avoidRepeat);
   if ('autoRoll' in patch) next.autoRoll = Boolean(patch.autoRoll);
+  if ('autoEach' in patch) next.autoEach = Boolean(patch.autoEach);
   if ('rollMode' in patch) next.rollMode = patch.rollMode === 'stage' ? 'stage' : 'separate';
   if (patch.clearHistory) next.history = [];
   const group = next.groups[patch.group];
@@ -173,7 +227,8 @@ export function describeGroups(settings) {
 /** Keep the picks in the order of the groups; inside a group, in the order they were made. */
 const inGroupOrder = picks => [...picks].sort((left, right) => groupIds.indexOf(left.group) - groupIds.indexOf(right.group));
 
-const pickOf = (group, option) => ({ group: group.id, label: group.label, icon: group.icon, groupEn: group.en, id: option.id, text: option.text, en: option.en, ...(option.custom ? { custom: true } : {}) });
+/** `who`: { id, name } when the pick is for one character only (a tab of the card); without it, it is for everyone in the scene. */
+const pickOf = (group, option, who = null) => ({ group: group.id, label: group.label, icon: group.icon, groupEn: group.en, id: option.id, text: option.text, en: option.en, ...(option.custom ? { custom: true } : {}), ...(who?.id ? { who: who.id, whoName: who.name || '' } : {}) });
 
 /**
  * Roll. npcs: [{ id, name }] the characters on stage the model plays (never the persona).
@@ -182,14 +237,16 @@ const pickOf = (group, option) => ({ group: group.id, label: group.label, icon: 
  * with rollMode 'stage' it decides which groups a full roll takes; by default «Начало» is left to its own button.
  * → [{ group, label, icon, groupEn, id, text, en }] in group order.
  */
-export function rollDice(settings, { npcs = [], keep = [], only = '', stage = '', random = Math.random } = {}) {
+export function rollDice(settings, { npcs = [], keep = [], only = '', stage = '', tastes = null, random = Math.random } = {}) {
   const clean = normalizeDice(settings);
   const allowed = only ? null : groupsForRoll(clean.rollMode, stage, groupIds);
-  const recent = new Set(clean.avoidRepeat ? clean.history.slice(-3).flat() : []);
+  const recent = new Set(clean.avoidRepeat ? clean.history.slice(-RECENT_ROLLS).flat() : []);
   const picks = [];
   for (const group of DICE_GROUPS) {
     if (clean.groups[group.id].off) continue;
-    const held = keep.filter(pick => pick.group === group.id);
+    // what was picked for one character only is not touched by a roll of the common ones
+    picks.push(...keep.filter(pick => pick.who && pick.group === group.id));
+    const held = keep.filter(pick => pick.group === group.id && !pick.who);
     if (held.length && group.id !== only) { picks.push(...held); continue; }
     if (only && group.id !== only) continue;
     if (allowed && !allowed.includes(group.id)) continue;
@@ -197,7 +254,10 @@ export function rollDice(settings, { npcs = [], keep = [], only = '', stage = ''
     if (!options.length) continue;
     // Optional groups join some of the rolls; asked for by hand, always.
     if (!only && group.chance < 1 && random() >= group.chance) continue;
-    const weights = options.map(option => (recent.has(`${group.id}:${option.id}`) ? REPEAT_WEIGHT : 1));
+    const liked = option => (group.dynamic ? 1 : tasteWeight(option, tastes));
+    let weights = options.map(option => (recent.has(`${group.id}:${option.id}`) ? 0 : liked(option)));
+    if (!weights.some(weight => weight > 0)) weights = options.map(option => liked(option));
+    if (!weights.some(weight => weight > 0)) weights = options.map(() => 1);
     let at = random() * weights.reduce((sum, weight) => sum + weight, 0);
     let chosen = options.at(-1);
     for (let index = 0; index < options.length; index += 1) { at -= weights[index]; if (at < 0) { chosen = options[index]; break; } }
@@ -210,14 +270,18 @@ export function rollDice(settings, { npcs = [], keep = [], only = '', stage = ''
  * A chip pressed by hand: in a single group it replaces the pick (pressed again: clears it); in a multi group it joins or leaves.
  * → the new picks. An option that is not on offer (a stranger, the persona, a hidden one) changes nothing.
  */
-export function togglePick(settings, picks, groupId, optionId, npcs = []) {
+export function togglePick(settings, picks, groupId, optionId, npcs = [], whoId = '') {
   const group = DICE_GROUPS.find(item => item.id === groupId);
   const option = group ? optionsOf(settings, groupId, npcs).find(item => item.id === optionId) : null;
   if (!group || !option) return picks;
-  const here = picks.filter(pick => pick.group === groupId);
-  const others = picks.filter(pick => pick.group !== groupId);
+  // a tab of a character: the picks of the group are counted for that character only
+  const who = whoId ? npcs.find(npc => npc.id === whoId) ?? null : null;
+  if (whoId && (!who || group.dynamic)) return picks;
+  const mine = pick => (pick.who ?? '') === (who?.id ?? '');
+  const here = picks.filter(pick => pick.group === groupId && mine(pick));
+  const others = picks.filter(pick => pick.group !== groupId || !mine(pick));
   if (here.some(pick => pick.id === optionId)) return inGroupOrder([...others, ...here.filter(pick => pick.id !== optionId)]);
-  return inGroupOrder([...others, ...(group.multi ? here : []), pickOf(group, option)]);
+  return inGroupOrder([...others, ...(group.multi ? here : []), pickOf(group, option, who)]);
 }
 
 /** What the drawer shows: every group that takes part, with the options that can come up (for «who leads»: the characters). */
@@ -234,24 +298,29 @@ export function viewGroups(settings, npcs = []) {
  * A pick marked `ahead` belongs to a later stage than the scene is at: it goes under «held back», so the narrator
  * does not write it yet. `stage`: the running stage id; the detail then also says to write only that stage.
  */
-export function diceCue(picks, { stage = '' } = {}) {
+export function diceCue(picks, { stage = '', watchers = [], absent = [] } = {}) {
   // The user's own wording is not a flavour: it has to show in the reply (inside the stage).
   const own = picks.filter(pick => pick.custom && !pick.ahead);
   const now = picks.filter(pick => !pick.ahead && !pick.custom);
   const held = picks.filter(pick => pick.ahead);
+  // what is for everyone, then, by name, what is for one character only
   const describe = list => {
     const order = [];
-    for (const pick of list) if (!order.some(item => item.group === pick.group)) order.push({ group: pick.group, groupEn: pick.groupEn });
-    return order.map(item => `${item.groupEn}: ${list.filter(pick => pick.group === item.group).map(pick => pick.en).join(' + ')}`).join('; ');
+    for (const pick of list) if (!order.some(item => item.group === pick.group && item.who === (pick.who ?? ''))) order.push({ group: pick.group, groupEn: pick.groupEn, who: pick.who ?? '', whoName: pick.whoName ?? '' });
+    return order.map(item => `${item.who ? `${item.whoName || 'one character'} only, ` : ''}${item.groupEn}: ${list.filter(pick => pick.group === item.group && (pick.who ?? '') === item.who).map(pick => pick.en).join(' + ')}`).join('; ');
   };
+  const shortOf = pick => (pick.who ? `${pick.whoName || '?'}: ${pick.text}` : pick.text);
   const parts = [
     stage ? `the scene is at the stage "${stage}": write only that stage` : '',
     describe(now),
-    own.length ? `THE USER'S OWN REQUEST, it must visibly happen in this reply (inside the stage, in the character's own manner): ${own.map(pick => `${pick.groupEn}: ${pick.en}`).join('; ')}` : '',
+    own.length ? `THE USER'S OWN REQUEST, it must visibly happen in this reply (inside the stage, in the character's own manner): ${own.map(pick => `${pick.who ? `${pick.whoName || 'one character'} only, ` : ''}${pick.groupEn}: ${pick.en}`).join('; ')}` : '',
     held.length ? `HELD BACK until the scene reaches that stage (lead up to it at most, do not write it yet): ${describe(held)}` : '',
+    watchers.length ? `${watchers.join(', ')} watch${watchers.length === 1 ? 'es' : ''} the act from the side and do not take part in it directly: no touching the participants, no joining in, no interrupting; they may react, get aroused, touch themselves or each other` : '',
+    absent.length ? `${absent.join(', ')} ${absent.length === 1 ? 'is' : 'are'} not part of this scene: do not involve ${absent.length === 1 ? 'them' : 'them'}` : '',
+    picks.length ? 'the character does not wait for a spoken yes: they act on their own desire in their own manner and move the scene on within this reply; no asking permission in words, no ending the reply on a question to the user\'s character' : '',
   ].filter(Boolean);
   return {
-    text: [...now.map(pick => pick.text), ...own.map(pick => pick.text), ...(held.length ? [`впереди: ${held.map(pick => pick.text).join(', ')}`] : [])].join(' · '),
+    text: [...now.map(shortOf), ...own.map(shortOf), ...(held.length ? [`впереди: ${held.map(pick => pick.text).join(', ')}`] : []), ...(watchers.length ? [`смотрят: ${watchers.join(', ')}`] : []), ...(absent.length ? [`не участвуют: ${absent.join(', ')}`] : [])].join(' · '),
     detail: parts.join('; '),
   };
 }

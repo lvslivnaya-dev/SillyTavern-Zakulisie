@@ -9,7 +9,7 @@
 import { cloneToWorlds, moveToWorld, setWorldPersona } from '../core/world-cards.js';
 import { addWorldFolder, moveToWorldFolder, removeWorldFolder } from '../core/world-folders.js';
 import {
-  LIBRARY_LIMITS, cardIsEnglish, cardRussianSections, saveAuTemplate, removeAuTemplate, addCharacterDrafts, countLatinAliases, stripLatinAliases, addName, checkCardSources, updateName, moveLibraryCharacters, moveLibraryEntries, noteFinder, refreshLibraryCharacter, addDrafts, addFolder, addItemDrafts, addLibraryCharacter, addLibraryItem, addLocation, duplicateLibraryCharacter, duplicateLocation, emptyLibrary, exportLibrary,
+  LIBRARY_LIMITS, cardIsEnglish, cardRussianSections, textIsRussian, saveAuTemplate, removeAuTemplate, addCharacterDrafts, countLatinAliases, stripLatinAliases, addName, checkCardSources, updateName, moveLibraryCharacters, moveLibraryEntries, noteFinder, refreshLibraryCharacter, addDrafts, addFolder, addItemDrafts, addLibraryCharacter, addLibraryItem, addLocation, duplicateLibraryCharacter, duplicateLocation, emptyLibrary, exportLibrary,
   folderWithDescendants, importLibrary, normalizeLibrary, removeFolder, removeLibraryCharacter, removeLibraryItem, removeLocation, uniqueId, updateFolder, updateLibraryCharacter, updateLibraryItem, updateLocation,
 } from '../core/index.js';
 import { draftFromMarkdown, draftsFromMarkdownFiles, draftsFromMarkdownNote } from './location-import.js';
@@ -584,19 +584,34 @@ export function createLibraryCallbacks(deps) {
      * `sectionIds` = which ones; none = every section still written in Russian. The other sections are left as they are.
      * The card is marked English when no Russian section is left.
      */
-    onLibraryTranslateSections: async ({ cardId, sectionIds = null, onProgress }) => {
+    onLibraryTranslateSections: async ({ cardId, sectionIds = null, recordTexts = null, onProgress }) => {
       if (!deps.translateSections) throw new Error('Перевод здесь не подключён.');
       const card = (library.get().characters ?? []).find(candidate => candidate.id === cardId);
       if (!card) throw new RangeError('Такой карточки нет');
       const wanted = sectionIds ? new Set(sectionIds) : null;
-      const sent = (wanted ? card.sections.filter(section => wanted.has(section.id) && section.text.trim()) : cardRussianSections(card))
-        .map(section => ({ id: section.id, title: section.title, text: section.text, about: { name: card.name, gender: card.gender } }));
-      if (!sent.length) throw new Error(wanted ? 'В этом разделе нечего переводить: он пустой.' : 'Русских разделов нет: всё уже на английском.');
+      // The records about a persona are written separately from the sections: a record added to a translated card stays Russian until this.
+      // `recordTexts` = which records (by their text, the id of a fresh one is not known to the editor); none and no sections named = every Russian record.
+      const flat = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+      const onlyRecords = Array.isArray(recordTexts) && !wanted;
+      const pickedRecords = Array.isArray(recordTexts) ? new Set(recordTexts.map(flat)) : null;
+      const records = (card.records ?? []).filter(record => (pickedRecords ? pickedRecords.has(flat(record.text)) && record.text.trim() : textIsRussian(record.text)));
+      const about = { name: card.name, gender: card.gender };
+      const sent = [
+        ...(onlyRecords ? [] : (wanted ? card.sections.filter(section => wanted.has(section.id) && section.text.trim()) : cardRussianSections(card))
+          .map(section => ({ id: section.id, title: section.title, text: section.text, about }))),
+        ...(wanted ? [] : records.map((record, index) => ({ id: `record:${record.id}`, title: `Запись ${index + 1}`, text: record.text, about }))),
+      ];
+      if (!sent.length) throw new Error(onlyRecords || wanted ? 'Здесь нечего переводить: текст пустой.' : 'Русских разделов нет: всё уже на английском.');
       const translated = new Map((await deps.translateSections(sent, onProgress)).map(item => [item.id, item.text]));
       const now = (library.get().characters ?? []).find(candidate => candidate.id === cardId);
-      if (!now || now.sections.some(section => sent.some(item => item.id === section.id && item.text !== section.text))) throw new Error('Раздел изменился во время перевода — запустите перевод ещё раз.');
+      if (!now || now.sections.some(section => sent.some(item => item.id === section.id && item.text !== section.text))
+        || (now.records ?? []).some(record => sent.some(item => item.id === `record:${record.id}` && item.text !== record.text))) throw new Error('Раздел изменился во время перевода — запустите перевод ещё раз.');
       const sections = now.sections.map(section => ({ ...section, text: translated.get(section.id) ?? section.text }));
-      library.set(updateLibraryCharacter(library.get(), cardId, { sections, ...(cardRussianSections({ sections }).length ? {} : { lang: 'en' }) }));
+      library.set(updateLibraryCharacter(library.get(), cardId, {
+        sections,
+        ...(now.records?.length ? { records: now.records.map(record => ({ ...record, text: translated.get(`record:${record.id}`) ?? record.text })) } : {}),
+        ...(cardRussianSections({ sections }).length ? {} : { lang: 'en' }),
+      }));
       await syncOpenChat();
       deps.notify?.(`«${card.name}»: переведено разделов ${translated.size}`);
       return { translated: translated.size };
@@ -885,7 +900,7 @@ export function createLibraryCallbacks(deps) {
       // A light JPEG, as in the Pudrenitsa window: a big PNG of a portrait can be too heavy for a gateway.
       if (deps.lightImage) source = await deps.lightImage(source);
       let reply;
-      try { reply = await deps.ask(source, personaLookPrompt({ wishes, voice, voiceWishes, name: card.name }), { maxTokens: 12000, timeoutMs: 420_000, persona: true }); }
+      try { reply = await deps.ask(source, personaLookPrompt({ wishes, voice, voiceWishes, name: card.name, gender: card.gender }), { maxTokens: 12000, timeoutMs: 420_000, persona: true }); }
       catch (error) { deps.log?.('error', `Описание персоны «${card.name}» по картинке не получилось`, error); throw error; }
       const answer = parsePersonaLook(reply, { voice });
       if (!answer.looks) throw new Error('Модель ничего не описала. Видит ли она картинки? Если она думает долго, проверьте лимит в «Настройки → Модели и API → Картинки».');

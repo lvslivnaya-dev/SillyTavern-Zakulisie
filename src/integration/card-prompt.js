@@ -118,7 +118,8 @@ export function mindsFor(state, library, ids, total = 16000) {
  * → { block: '', report: { people: [{ id, name, cardId, present, named, parts: [{ title, kind, label, action, why, characters }] }],
  *      sent, characters, trimmed, nobody } }
  */
-export function planCards({ state, library, config, extraNames = new Map(), races = new Map(), presentIds = [], mode = 'calm', turn = 0, tracker = new Map(), namedText = '', replyText = '', maxCharacters = CARDS_PROMPT_DEFAULTS.maxCharacters }) {
+export function planCards({ state, library, config, extraNames = new Map(), races = new Map(), presentIds = [], mode = 'calm', turn = 0, tracker = new Map(), namedText = '', replyText = '', maxCharacters = CARDS_PROMPT_DEFAULTS.maxCharacters, calmIds = [] }) {
+  const calm = new Set(calmIds); // those who stay out of an intimate scene entirely: no intimate sections (watchers keep theirs: they may react and touch themselves)
   const gate = normalizeGate(config);
   const report = { people: [], sent: 0, characters: 0, trimmed: 0, nobody: false };
   const byEntity = cardsByEntity(state, library);
@@ -151,7 +152,7 @@ export function planCards({ state, library, config, extraNames = new Map(), race
       const base = gate.sections[section.kind] ?? gate.sections.other;
       const rule = { when: section.when || base.when, absent: base.absent };
       let verdict = decideSection(rule, {
-        onStage, isNamed, mode, entranceDue, ago: turn - last,
+        onStage, isNamed, mode: calm.has(id) && mode === 'intim' ? 'calm' : mode, entranceDue, ago: turn - last,
         partner: () => partnerNamed(lower(section.text), id, around),
       });
       // «By keys» has no lorebook to leave it to: the section's own key words decide.

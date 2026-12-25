@@ -290,7 +290,7 @@ function matchersOfName(text, rows) {
  * kitchens of ten houses do not all come in at the word «кухня». The same for any card whose bare name is in `ambiguous` (a set of normalised names).
  */
 const matcherCache = new Map();
-export function nameMatchers(entry, { ambiguous } = {}) {
+export function nameMatchers(entry, { ambiguous, bare = false } = {}) {
   const rows = new Map((entry.words ?? []).map(row => [norm(row.word), row]));
   const names = [];
   for (const original of [entry.name, ...(entry.aliases ?? [])]) {
@@ -298,7 +298,7 @@ export function nameMatchers(entry, { ambiguous } = {}) {
     const bracket = full.indexOf('(');
     const text = (bracket > 0 ? full.slice(0, bracket) : full.replace(/\s*\([^)]*\)\s*/g, ' ')).replace(/\s+/g, ' ').trim();
     if (!text) continue;
-    const gate = bracket > 0 && (ROOM_TYPES.has(entry.type) || ambiguous?.has(norm(text))) ? qualifierGate(full.slice(bracket)) : '';
+    const gate = !bare && bracket > 0 && (ROOM_TYPES.has(entry.type) || ambiguous?.has(norm(text))) ? qualifierGate(full.slice(bracket)) : '';
     names.push([text, gate]);
   }
   // Building the expressions is the costly part (a Unicode look-behind each): the same names with the same forms give the same expressions, so they are made once.
@@ -428,12 +428,42 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
   const homeTalk = HOME_TALK.test(lastText);
   // Places marked by hand (the drawer): only they go. «Мы здесь» sends the whole record, what holds it and «Направляемся» send
   // the basic information alone; no other place comes in by the words of the posts.
-  const markedHere = byId.has(scene.mark?.here) ? scene.mark.here : '';
+  let markedHere = byId.has(scene.mark?.here) ? scene.mark.here : '';
+  // The mark does not hold the story back: when the place of the scene names another record of the encyclopedia and says nothing of the marked one
+  // (nor of what holds it or lies in it), the story has moved on, and the mark follows it to the most exact place named.
+  let markFollowed = null;
+  if (markedHere && !exactPlaces.has(markedHere) && inScene.size && !inScene.has(markedHere)) {
+    const related = id => { for (let cursor = byId.get(id)?.parentId, seen = new Set(); cursor && !seen.has(cursor); cursor = byId.get(cursor)?.parentId) { if (cursor === markedHere) return true; seen.add(cursor); } return false; };
+    const holdsMarked = id => { for (let cursor = byId.get(markedHere)?.parentId, seen = new Set(); cursor && !seen.has(cursor); cursor = byId.get(cursor)?.parentId) { if (cursor === id) return true; seen.add(cursor); } return false; };
+    const named = [...inScene].filter(id => ENTRY_GROUPS.place.includes(byId.get(id)?.type));
+    if (named.length && !named.some(id => related(id) || holdsMarked(id))) {
+      const deepest = named.filter(id => !named.some(other => other !== id && byId.get(other)?.parentId === id));
+      const to = deepest[0] ?? named[0];
+      markFollowed = { from: byId.get(markedHere)?.name ?? '', to: byId.get(to)?.name ?? '' };
+      markedHere = to;
+    }
+  }
   const markedGoing = byId.has(scene.mark?.going) ? scene.mark.going : '';
   const placed = Boolean(markedHere || markedGoing);
   if (placed) { inScene.clear(); if (markedHere) inScene.add(markedHere); }
   const aboutOnly = new Set(markedGoing ? [markedGoing] : []);
   for (let cursor = byId.get(markedHere)?.parentId; cursor && byId.has(cursor) && !aboutOnly.has(cursor); cursor = byId.get(cursor).parentId) aboutOnly.add(cursor);
+  // A room of the house the scene is in is found by its bare name («Кухня», «Комната Майки»): the house is the place already, so it need not be
+  // named again in the post, and the kitchens of other houses stay out. (Elsewhere a room is found only when its house is named alongside.)
+  const houseOfScene = new Set(inScene);
+  for (const id of inScene) for (let cursor = byId.get(id)?.parentId; cursor && !houseOfScene.has(cursor); cursor = byId.get(cursor)?.parentId) houseOfScene.add(cursor);
+  for (const entry of candidates) {
+    if (entry.type !== 'room' || !houseOfScene.has(entry.parentId)) continue;
+    const own = nameMatchers(entry, { ambiguous: new Set(), bare: true });
+    if (!mentionedRecent.has(entry.id) && recentText && hits(own, recentText)) { mentionedRecent.add(entry.id); wordOf.set(entry.id, matchedWord(own, recentText)); }
+    if (!mentionedLast.has(entry.id) && lastText && hits(own, lastText)) mentionedLast.add(entry.id);
+    if (!placed && placeText && hits(own, placeText)) inScene.add(entry.id);
+  }
+  // The house record already says which room lies where, so the other rooms of the house in the scene are not kept for eight posts: one that was
+  // named only long ago (not in the last few posts), is not the place of the scene and nobody on stage lives in it, waits until it is named again.
+  for (const entry of candidates) {
+    if (entry.type === 'room' && houseOfScene.has(entry.parentId) && !inScene.has(entry.id) && !residenceIds.has(entry.id) && !mentionedLast.has(entry.id)) mentionedRecent.delete(entry.id);
+  }
   // the place of the scene and what holds it (the country of the city)
   const holders = new Set(inScene);
   for (const id of inScene) for (let cursor = byId.get(id)?.parentId; cursor && !holders.has(cursor); cursor = byId.get(cursor)?.parentId) holders.add(cursor);
@@ -445,7 +475,10 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
   for (const entry of candidates) if (entry.kinOf) tie(entry.id, entry.kinOf); // a variant and its base species go together
   for (const link of data.links ?? []) tie(link.fromId, link.toId);
   const nearIds = new Set();
-  for (const id of new Set([...inScene, ...mentionedRecent])) for (const other of adjacent.get(id) ?? []) nearIds.add(other);
+  // The rooms of a house are not neighbours of the house: the house record already lists them (and where each lies), so a room goes only when
+  // it is the place of the scene or is named, not just because the house is.
+  const isRoomOfHouse = (child, holder) => byId.get(child)?.type === 'room' && byId.get(child)?.parentId === holder;
+  for (const id of new Set([...inScene, ...mentionedRecent])) for (const other of adjacent.get(id) ?? []) if (!isRoomOfHouse(other, id)) nearIds.add(other);
 
   // what is spoken of: named in the posts or the place of the scene; the base species of such a variant too
   const spoken = new Set([...inScene, ...mentionedRecent]);
@@ -712,7 +745,7 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
   const body = [...(trip ? [tripText] : []), ...(cityText ? [cityText] : []), ...parts];
   const block = body.length ? `${WRAP_HEAD}\n${body.join('\n\n')}\n\n${wrapRules(sent.some(item => item.section.when === 'secret'))}` : '';
   return {
-    items, block, tokens: block ? count(block) : 0, budget: settings.tokens, settings,
+    items, block, tokens: block ? count(block) : 0, budget: settings.tokens, settings, markFollowed,
     entriesSent: entriesSent.length, sectionsSent: sent.length, dropped: items.filter(item => item.status === 'dropped').length,
     needed, suggest, suggestEnough: needed <= maxLimit, short: missing,
     trip: trip ? { tokens: tripTokens, line: tripText } : null,

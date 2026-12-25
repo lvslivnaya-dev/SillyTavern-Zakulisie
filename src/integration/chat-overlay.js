@@ -35,7 +35,7 @@ const PANE_GROUPS = [
 /** The pages of the drawer built into this file (the others come from other modules through extraPanes). */
 const OWN_PAGES = new Set(['note', 'trifles', 'diary', 'setup', 'sent']);
 /** The three pages that are not windows but drawers glued above the scene card at the left wall (2026-12-18): a new frame, between them, canon. */
-const DOCK_PANES = ['scene', 'records', 'canon'];
+const DOCK_PANES = ['scene', 'records', 'canon', 'dicebar'];
 const DOCK_KEY = 'zakulisie-dock';
 /** Связь с отрисовкой шторки: перерисовать и узнать, какая страница открыта. */
 export const extraPaneHooks = { rerender: null, current: () => '', shows: null, show: null, where: null, placeNames: null };
@@ -101,6 +101,7 @@ import { attachTimeMask } from '../shared/time-mask.js';
 import { customIcon, onCustomIcons } from '../shared/custom-icons.js';
 import { timed } from './diagnostics.js';
 import { createHud } from './overlay-hud.js';
+import { mountStartNudge } from './start-nudge.js';
 
 /** Her own picture of a slot (Закулисье → Оформление → Иконки), as a small <img>, or null when the slot keeps its usual glyph. */
 function ownPicture(slot) {
@@ -165,10 +166,10 @@ function chipButton(text, action, data = {}, title = '', className = 'ku-dir-btn
  *                  secrets: [{ eventId, label, text }] }
  * eventIdeas() → [text]: today's calendar events, offered as ready scene events.
  */
-export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onFork, onWish, onIdea, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onCalendarSave, onCalendarRemove, onCalendarToday,
+export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceRole, onDiceAuto, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onFork, onWish, onIdea, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onNudgeOff, onCalendarSave, onCalendarRemove, onCalendarToday,
   onCue, onRemoveCue, onKickNow, onToggleOpen, onRoll, onSecret, onCastLook, onCompanion, onFavorite, onNotes, onPlan, describe, eventIdeas }) {
   // The panel's own state: what is selected and typed survives every re-render.
-  const fresh = () => ({ pop: '', popAt: null, popPane: '', stageNote: null, diceAdd: '', diceDraft: '', clock: null, selected: '', pane: '', wait: 0, draft: '', eventDraft: '', sceneDraft: '', noteDraft: '', noteEvery: 0, frameMore: false, noteFold: {}, noteEdit: null, planAmount: 1, planUnit: 'day', planWithin: false, planText: '', planGenre: '', wxFrom: 0, wxDays: 1, wxTemp: '', wxText: '', placeDraft: '', placeId: '', skip: 'none', sceneCast: [], songFind: '', calDay: '', calForm: null, story: false, steps: [''] });
+  const fresh = () => ({ diceWho: '', diceOpen: '', pop: '', popAt: null, popPane: '', stageNote: null, diceAdd: '', diceDraft: '', clock: null, selected: '', pane: '', wait: 0, draft: '', eventDraft: '', sceneDraft: '', noteDraft: '', noteEvery: 0, frameMore: false, noteFold: {}, noteEdit: null, planAmount: 1, planUnit: 'day', planWithin: false, planText: '', planGenre: '', wxFrom: 0, wxDays: 1, wxTemp: '', wxText: '', placeDraft: '', placeId: '', skip: 'none', sceneCast: [], songFind: '', calDay: '', calForm: null, story: false, steps: [''] });
   const ui = fresh();
   let lastView = null;
   let lastChatId = null; // a new chat opens with a clean drawer: no pane, no drafts, no selected hero of the old one
@@ -177,7 +178,7 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
   let bookOpen = false;
   /** Which drawers of the dock are rolled down; kept between visits (not reset with the menu). */
   const dockOpen = (() => {
-    const open = { scene: false, records: false, canon: false };
+    const open = { scene: false, records: false, canon: false, dicebar: false };
     try { Object.assign(open, JSON.parse(localStorage.getItem(DOCK_KEY) ?? '{}')); } catch { /* all drawers are rolled up */ }
     return open;
   })();
@@ -188,6 +189,7 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
     try { localStorage.setItem(DOCK_KEY, JSON.stringify(dockOpen)); } catch { /* the taste is not worth an error */ }
   };
   let clickRect = null;
+    const startNudge = mountStartNudge({ onOff: id => onNudgeOff?.({ id }) });
   const hud = createHud({
     onClosePopover: () => { if (!ui.pop) return; ui.pop = ''; ui.popPane = ''; ui.selected = ''; rerender(); },
     bind: node => { node.addEventListener('input', event => onInput(event)); node.addEventListener('keydown', event => onKey(event)); node.addEventListener('change', event => onChange(event)); },
@@ -292,7 +294,11 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
 
   /** The drafts of the «Время» panel; they start from the clock and survive re-renders. */
   const clockDraft = () => {
-    ui.clock ??= { time: lastView?.clock?.time ?? '', day: lastView?.clock?.day ? String(lastView.clock.day) : '', label: lastView?.clock?.label ?? '' };
+    if (!ui.clock) {
+      ui.clock = { time: lastView?.clock?.time ?? '', day: lastView?.clock?.day ? String(lastView.clock.day) : '', label: lastView?.clock?.label ?? '' };
+      // what the draft started from: only the fields she changed are written (a stale day or time never overwrites the live clock)
+      ui.clockBase = { ...ui.clock };
+    }
     return ui.clock;
   };
   function saveClock() {
@@ -301,7 +307,14 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
     // a date typed by hand is saved after the time: it belongs to the day just written
     const typed = String(ui.calToday ?? '').trim();
     const date = typed && typed !== (lastView?.calendar?.todayIso ?? '') ? typed : '';
-    return Promise.resolve(onSetTime?.({ time: draft.time.trim(), day: draft.day.trim(), ...(lastView?.calendar || date ? {} : { label: draft.label.trim() }) }))
+    const base = ui.clockBase ?? {};
+    const changed = key => String(draft[key] ?? '').trim() !== String(base[key] ?? '').trim();
+    const payload = {
+      ...(changed('time') ? { time: draft.time.trim() } : {}),
+      ...(changed('day') ? { day: draft.day.trim() } : {}),
+      ...(!(lastView?.calendar || date) && changed('label') ? { label: draft.label.trim() } : {}),
+    };
+    return Promise.resolve(Object.keys(payload).length ? onSetTime?.(payload) : true)
       .then(async ok => {
         if (ok === false) return false;
         if (date) { await onCalendarToday?.({ date }); ui.calMonth = ''; }
@@ -328,6 +341,8 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
     if (what !== 'time') ui.calToday = start.date;
     ui.pick = null;
     // «всё»: the weather too, and the woman's calendar of a female persona (the tile is there only for her) gets a random day of the cycle
+    // «D» and «T» only fill the fields: the roll may be thrown again and again, and the day changes when «Сохранить» is pressed
+    if (what === 'date' || what === 'time') { rerender(); return; }
     const female = Boolean(lastView?.cycle);
     saveClock()
       .then(ok => (ok && what === 'all' ? Promise.resolve(onWeather?.({ random: true, from: 0, days: 1 })).then(() => (female ? onCycle?.({ op: 'random' }) : null)) : null))
@@ -388,8 +403,12 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
       case 'dir-weather-clear': Promise.resolve(onWeather?.({ clear: true, from: ui.wxFrom, days: ui.wxDays })).then(() => { ui.wxFrom = 0; ui.wxDays = 1; rerender(); }); return true;
       case 'dir-weather-lock': Promise.resolve(onWeather?.({ kind: lastView?.weather?.kind, temp: lastView?.weather?.temp, lock: lastView?.weather?.source !== 'lock' })).then(() => rerender()); return true;
       case 'dir-dice-roll': Promise.resolve(onDiceRoll?.({ only: data.group || '' })).then(() => rerender()); return true;
-      case 'dir-dice-pick': Promise.resolve(onDiceToggle?.({ group: data.group, option: data.option })).then(() => rerender()); return true;
+      case 'dir-dice-pick': Promise.resolve(onDiceToggle?.({ group: data.group, option: data.option, ...(data.who ? { who: data.who } : {}) })).then(() => rerender()); return true;
       case 'dir-dice-lock': Promise.resolve(onDiceLock?.({ group: data.group })).then(() => rerender()); return true;
+      case 'dir-dice-role': Promise.resolve(onDiceRole?.({ id: data.id })).then(() => rerender()); return true;
+      case 'dir-dice-auto': Promise.resolve(onDiceAuto?.()).then(() => rerender()); return true;
+      case 'dir-dice-who': ui.diceWho = data.id || ''; rerender(); return true;
+      case 'dir-dice-fold': ui.diceOpen = ui.diceOpen === data.group ? '' : data.group; rerender(); return true;
       case 'dir-heat': {
         const payload = data.value !== undefined ? { value: Number(data.value) } : { delta: Number(data.delta) };
         Promise.resolve(onHeat?.(payload)).then(() => rerender());
@@ -597,7 +616,7 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
         rerender();
         return true;
       }
-      case 'dir-pick-day': ui.calToday = data.iso; ui.pick = null; saveClock(); return true;
+      case 'dir-pick-day': ui.calToday = data.iso; ui.pick = null; rerender(); return true; // a day chosen on the little calendar waits for «Сохранить»
       case 'dir-random': drawRandom(data.what); return true;
       case 'dir-cal-new': { ui.calForm = { title: '', date: ui.calDay || lastView?.calendar?.todayIso || '', kind: '', intensity: 2, time: '', repeat: 'none' }; rerender(); return true; }
       case 'dir-cal-edit': {
@@ -955,6 +974,7 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
       quiet.append(
         chipButton('🤐 Молчит', 'dir-cue', { kind: 'hold' }, 'В сцене, но в этом ответе без реплик'),
         chipButton('🎯 Только он', 'dir-cue', { kind: 'focus' }, 'Ответ про него, остальные на фоне'),
+        chipButton('🔥 Вкусы', 'dir-cue', { kind: 'tastes' }, 'Акцент на том, что его привлекает: вкусы и фетиши из «Канона» и карточки'),
         chipButton('🚪 Увести', 'dir-cue', { kind: 'leave' }, 'Уйдёт со сцены с понятной причиной'),
         presentToggle,
       );
@@ -1514,12 +1534,97 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
     return card;
   }
 
+  /**
+   * «Близость» in the dock, above the canon: the ladder as icons, the people with their roles, one line for each group
+   * (a press unfolds the options), the roll and «авто». The big window of the dice stays for the fine work.
+   */
+  function diceBar(view) {
+    const dice = view.dice;
+    const bar = node('div', 'ku-db');
+    if (!dice) return bar;
+    const stage = dice.stage;
+    if (stage) {
+      const ladder = node('div', 'ku-db-ladder');
+      const at = stage.stages.findIndex(item => item.id === stage.id);
+      stage.stages.forEach((item, index) => {
+        const chip = chipButton(item.icon, 'dir-stage', { stage: item.id }, `${item.label}: ${item.hint}`, `ku-db-st${item.id === stage.id ? ' on' : ''}${at > index ? ' done' : ''}`);
+        chip.setAttribute('aria-pressed', String(item.id === stage.id));
+        ladder.append(chip);
+      });
+      const hold = chipButton(stage.lock ? '🔒' : '🔓', 'dir-stage-lock', {}, stage.lock ? 'Летописец стадию не предлагает: нажми, чтобы отдать ему' : 'Не давать летописцу менять стадию', 'ku-db-st ku-db-hold');
+      hold.hidden = !stage.id;
+      ladder.append(hold);
+      bar.append(ladder, node('div', 'ku-db-hint', stage.id ? `${stage.label}: ${stage.hint}` : 'Стадия не выбрана: сцена пишется как обычно'));
+    }
+    const ROLE = { lead: ['👑', 'ведёт'], watch: ['👁', 'смотрит'], out: ['✕', 'не участвует'], '': ['', 'участвует'] };
+    // Every stage of the ladder has its own buttons (`dice.shown`), and at every stage the people are marked: who leads, who only watches, who stays out.
+    const intimate = view.sceneMode === 'intim';
+    const shownHere = item => (dice.shown ? dice.shown.includes(item.id) : (intimate ? item.id !== 'start' : item.id === 'start'));
+    if (dice.people?.length) {
+      const people = node('div', 'ku-db-people');
+      for (const person of dice.people) {
+        const [mark, label] = ROLE[person.role] ?? ROLE[''];
+        const chip = chipButton('', 'dir-dice-role', { id: person.id }, `${person.name}: ${label}. Нажми, чтобы поменять роль`, `ku-db-who ${person.role || 'in'}`);
+        chip.append(node('span', 'ku-db-ini', Array.from(person.name)[0] ?? '?'), node('span', 'ku-db-nm', person.name));
+        if (mark) chip.append(node('i', 'ku-db-mark', mark));
+        people.append(chip);
+      }
+      bar.append(people);
+    }
+    // «Для кого»: the lines below are for everyone in the scene, or, under a name, for that character only.
+    if (dice.people?.length > 1) {
+      if (ui.diceWho && !dice.people.some(person => person.id === ui.diceWho)) ui.diceWho = '';
+      const tabs = node('div', 'ku-db-opts ku-db-tabs');
+      for (const [id, name] of [['', 'Все'], ...dice.people.map(person => [person.id, person.name])]) {
+        const count = id ? dice.picks.filter(pick => pick.who === id).length : 0;
+        const tab = chipButton(`${name}${count ? ` · ${count}` : ''}`, 'dir-dice-who', { id }, id ? `Кнопки ниже относятся только к ${name}` : 'Кнопки ниже для всех в сцене', `ku-db-tab${ui.diceWho === id ? ' on' : ''}`);
+        tab.setAttribute('aria-pressed', String(ui.diceWho === id));
+        tabs.append(tab);
+      }
+      bar.append(node('div', 'ku-db-hint', 'Для кого кнопки'), tabs);
+    } else ui.diceWho = '';
+    const byGroup = new Map();
+    for (const pick of dice.picks.filter(item => (item.who ?? '') === ui.diceWho)) byGroup.set(pick.group, [...(byGroup.get(pick.group) ?? []), pick]);
+    const burning = new Set(dice.picks.filter(pick => (pick.who ?? '') === ui.diceWho).map(pick => `${pick.group}:${pick.id}`));
+    for (const group of dice.groups.filter(item => item.id !== 'initiative' && shownHere(item))) {
+      const open = ui.diceOpen === group.id;
+      const locked = dice.locked.includes(group.id);
+      const line = node('div', `ku-db-line${open ? ' open' : ''}`);
+      const value = chipButton('', 'dir-dice-fold', { group: group.id }, 'Показать варианты', 'ku-db-val');
+      value.append(node('span', 'ku-db-gl', `${group.icon} ${group.label}`), node('span', 'ku-db-pick', (byGroup.get(group.id) ?? []).map(pick => pick.text).join(' · ') || '—'));
+      value.setAttribute('aria-expanded', String(open));
+      line.append(value,
+        chipButton(locked ? '🔒' : '🔓', 'dir-dice-lock', { group: group.id }, locked ? 'Закреплено: бросок это не меняет' : 'Закрепить: бросок это не меняет', 'ku-db-ic'),
+        chipButton('↻', 'dir-dice-roll', { group: group.id }, 'Бросить заново только эту группу', 'ku-db-ic'));
+      bar.append(line);
+      if (open) {
+        const options = node('div', 'ku-db-opts');
+        for (const option of group.options) {
+          const chip = chipButton(option.text, 'dir-dice-pick', { group: group.id, option: option.id, who: ui.diceWho }, group.multi ? 'Можно несколько' : '', `ku-db-opt${burning.has(`${group.id}:${option.id}`) ? ' on' : ''}`);
+          chip.setAttribute('aria-pressed', String(burning.has(`${group.id}:${option.id}`)));
+          options.append(chip);
+        }
+        bar.append(options);
+      }
+    }
+    const foot = node('div', 'ku-db-foot');
+    const auto = chipButton(dice.autoEach ? '☑ авто' : '☐ авто', 'dir-dice-auto', {}, 'Каждый ответ в сцене близости новый бросок: место остаётся, закрепленное остаётся', `ku-db-auto${dice.autoEach ? ' on' : ''}`);
+    auto.setAttribute('aria-pressed', String(Boolean(dice.autoEach)));
+    foot.append(chipButton(dice.picks.length ? '🎲 Перебросить' : '🎲 Бросить', 'dir-dice-roll', {}, 'Бросить заново всё, кроме закреплённого', 'ku-db-roll'),
+      chipButton(dice.sent ? '✓' : '▶', 'dir-dice-send', {}, dice.sent ? 'Отправлено: действует на следующий ответ' : 'Отправить выбранное на следующий ответ', 'ku-db-send'), auto);
+    bar.append(foot);
+    return bar;
+  }
+
   function diceCard(view) {
     const dice = view.dice ?? { groups: [], picks: [], locked: [], sent: false };
     const card = node('div', 'ku-dir-card ku-dir-dice');
     const ladderCol = node('div', 'ku-dice-ladder');
     const rollCol = node('div', 'ku-dice-rollcol');
     const foot = node('div', 'ku-dice-foot');
+    // Every stage of the ladder has its own buttons (`dice.shown`); a view without them shows the act's, or only the spark outside an intimate scene.
+    const intimate = view.sceneMode === 'intim';
+    const shownHere = item => (dice.shown ? dice.shown.includes(item.id) : (intimate ? item.id !== 'start' : item.id === 'start'));
       // The ladder: where the scene stands. The narrator writes only that stage (core/intimacy-stage.js).
     if (dice.stage) {
       const stage = dice.stage;
@@ -1572,16 +1677,33 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
       waiting.append(chips);
       rollCol.append(waiting);
     }
-    const burning = new Set(dice.picks.map(pick => `${pick.group}:${pick.id}`));
-    const aheadKeys = new Set(dice.picks.filter(pick => pick.ahead).map(pick => `${pick.group}:${pick.id}`));
-    for (const group of dice.groups.filter(item => item.id !== 'start')) {
+    // Tabs: «Все» (what goes for everyone in the scene) and one for each character: the buttons pressed under a name are for that character only.
+    const people = dice.people ?? [];
+    if (ui.diceWho && !people.some(person => person.id === ui.diceWho)) ui.diceWho = '';
+    if (people.length > 1) {
+      const tabs = node('div', 'ku-dir-row ku-dice-who');
+      tabs.append(node('span', 'ku-dir-caption ku-dice-label', '👤 Для кого'));
+      const names = node('span', 'ku-dice-chips');
+      for (const [id, name] of [['', 'Все'], ...people.map(person => [person.id, person.name])]) {
+        const count = id ? dice.picks.filter(pick => pick.who === id).length : 0;
+        const tab = chipButton(`${name}${count ? ` · ${count}` : ''}`, 'dir-dice-who', { id }, id ? `Кнопки, нажатые здесь, относятся только к ${name}` : 'Кнопки для всех в сцене', `ku-dir-btn ku-dice-tab${ui.diceWho === id ? ' on' : ''}`);
+        tab.setAttribute('aria-pressed', String(ui.diceWho === id));
+        names.append(tab);
+      }
+      tabs.append(names);
+      rollCol.append(tabs);
+    }
+    const burning = new Set(dice.picks.filter(pick => (pick.who ?? '') === ui.diceWho).map(pick => `${pick.group}:${pick.id}`));
+    const aheadKeys = new Set(dice.picks.filter(pick => pick.ahead && (pick.who ?? '') === ui.diceWho).map(pick => `${pick.group}:${pick.id}`));
+    // «Кто ведёт» is for the whole scene: it has no tab of a character
+    for (const group of dice.groups.filter(item => shownHere(item) && !(ui.diceWho && item.id === 'initiative'))) {
       const row = node('div', 'ku-dir-row ku-dir-dice-row');
       const locked = dice.locked.includes(group.id);
       row.append(node('span', 'ku-dir-caption ku-dice-label', `${group.icon} ${group.label}`));
       const chips = node('span', 'ku-dice-chips');
       for (const option of group.options) {
         const on = burning.has(`${group.id}:${option.id}`);
-        const chip = chipButton(option.text, 'dir-dice-pick', { group: group.id, option: option.id }, aheadKeys.has(`${group.id}:${option.id}`) ? 'Впереди текущей стадии: в запасе, пока сцена не дойдёт' : group.multi ? 'Можно выбрать несколько' : 'Выбрать (ещё раз: снять)', `ku-dir-btn ku-dice-chip${on ? ' on' : ''}${on && aheadKeys.has(`${group.id}:${option.id}`) ? ' ahead' : ''}`);
+        const chip = chipButton(option.text, 'dir-dice-pick', { group: group.id, option: option.id, who: ui.diceWho }, aheadKeys.has(`${group.id}:${option.id}`) ? 'Впереди текущей стадии: в запасе, пока сцена не дойдёт' : group.multi ? 'Можно выбрать несколько' : 'Выбрать (ещё раз: снять)', `ku-dir-btn ku-dice-chip${on ? ' on' : ''}${on && aheadKeys.has(`${group.id}:${option.id}`) ? ' ahead' : ''}`);
         chip.setAttribute('aria-pressed', String(on));
         chips.append(chip);
       }
@@ -1663,6 +1785,7 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
       details.push(lib);
     }
     if (view.build) details.push(node('span', 'ku-ss-ver', `Закулисье ${view.build}`));
+    details.push(chipButton('Что получает модель ▸', 'studio', { tab: 'prompt' }, 'Страница со всеми блоками, которые Закулисье добавляет к запросу, и сколько токенов в каждом', 'ku-dir-btn ku-sb-go'));
     return details;
   }
 
@@ -1788,8 +1911,8 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
     const hiddenTiles = new Set(view.drawerHidden ?? []);
     const asked = ui.pane;
     const wanted = DOCK_PANES.includes(asked) ? 'who' : (LEGACY_PANE[asked] ?? (asked || 'who'));
-    // the dice has its button only while the scene is intimate (or a stage of it is still marked)
-    const diceNow = view.sceneMode === 'intim' || Boolean(view.dice?.stage?.id);
+    // the dice has its button always: the spark that starts an intimate scene is rolled before the scene is one
+    const diceNow = Boolean(view.dice) || view.sceneMode === 'intim' || Boolean(view.dice?.stage?.id);
     const gone = hiddenTiles.has(TILE_OF_PANE[wanted] ?? wanted) || (wanted === 'dice' && !diceNow);
     // a switched-off page is not shown, even when it was the open one
     const pane = gone ? 'who' : wanted;
@@ -1798,6 +1921,7 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
       const button = chipButton('', action, data, title, `ku-tile${on ? ' on' : ''}${kick ? ' kick' : ''}`);
       button.append(tileGlyph('ku-tile-ico', slot, icon), node('span', 'ku-tile-name', name), node('span', 'ku-tile-val', value));
       if (action === 'dir-pane') button.setAttribute('aria-pressed', String(on));
+      if (slot) button.dataset.slot = slot;
       return button;
     };
     // The tiles that hold tabs: one button for several pages (the pages that exist now), it opens the tab used last.
@@ -1955,6 +2079,35 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
           ahead.append(row);
         }
         fold.append(ahead);
+      }
+      // the course of a known pregnancy: day and week, what she feels, what others notice
+      if (data.course?.list?.length) {
+        const course = node('details', 'ku-dir-more ku-cycle-course');
+        course.open = ui.courseOpen !== false;
+        course.addEventListener('toggle', () => { ui.courseOpen = course.open; });
+        course.append(node('summary', null, `🤰 Симптомы по дням · день ${data.course.days}, ${data.course.week}-я неделя`));
+        const list = node('div', 'ku-dir-sub');
+        for (const item of data.course.list) {
+          const row = node('div', `ku-course-row${item.now ? ' now' : ''}${item.done ? '' : ' ahead'}`);
+          row.append(node('b', null, `День ${item.from} · ${item.week}-я нед.: `), document.createTextNode(item.ru));
+          if (item.seenRu) row.append(node('span', 'ku-course-seen', ` — со стороны: ${item.seenRu}`));
+          list.append(row);
+        }
+        course.append(list);
+        // who knows: the narrator treats everyone else as not knowing
+        const knownBy = data.course.knownBy ?? [];
+        const names = [...new Set([...knownBy, ...(data.people ?? [])])];
+        if (names.length) {
+          const known = node('div', 'ku-dir-sub ku-cycle-knows');
+          known.append(node('div', 'ku-dir-caption', knownBy.length ? 'О беременности знают (кроме неё):' : 'Пока не знает никто, кроме неё. Нажмите на тех, кому она рассказала или кто узнал сам:'));
+          const row = node('div', 'ku-dir-row');
+          for (const name of names) row.append(chipButton(`${knownBy.includes(name) ? '✓ ' : ''}${name}`, 'dir-cycle', { op: 'knows', value: name }, knownBy.includes(name) ? 'Знает: нажмите, чтобы убрать' : 'Не знает: нажмите, чтобы отметить', `ku-dir-btn${knownBy.includes(name) ? ' on' : ''}`));
+          known.append(row);
+          const here = (data.here ?? []).filter(name => !knownBy.includes(name));
+          if (here.length) known.append(chipButton(`➕ Все, кто на сцене (${here.length})`, 'dir-cycle', { op: 'knows-many', value: here.join('\n') }, 'Отметить, что о беременности знают все, кто сейчас на сцене', 'ku-dir-btn'));
+          course.append(known);
+        }
+        fold.append(course);
       }
       // the signs: only the chosen ones are on view, the rest hide in a list
       if (data.signs) {
@@ -2588,10 +2741,19 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
     const scrolls = {};
     for (const scroller of document.querySelectorAll('#ku-dock .ku-dk-inner')) scrolls[scroller.dataset.dock] = scroller.scrollTop;
     const dockNodes = [];
-    for (const id of ['canon', 'records', 'scene']) {
+    // While she types in a drawer it is not built anew: the caret, the place in the text and the stretched field stay as they are.
+    const writing = document.activeElement?.matches?.('textarea, input[type="text"]') ? document.activeElement.closest('#ku-dock .ku-dk-drawer') : null;
+    // «Близость»: a drawer above the canon while the scene is intimate (or a stage is running)
+    if (view.dice) {
+      const head = chipButton('', 'dir-pane', { pane: 'dicebar' }, 'Кубик близости: стадия, участники, варианты', 'ku-tile');
+      head.append(tileGlyph('ku-tile-ico', '', '🎲'), node('span', 'ku-tile-name', 'Близость'), node('span', 'ku-tile-val', view.dice.stage?.label || ''));
+      dockHeads.dicebar = head;
+    }
+    for (const id of ['dicebar', 'canon', 'records', 'scene']) {
       const head = dockHeads[id];
       if (!head) continue;
       const opened = Boolean(dockOpen[id]);
+      if (opened && writing?.dataset.dock === id && writing.dataset.chat === String(view.chatId ?? '')) { dockNodes.push(writing); continue; }
       head.classList.add('ku-dk-head');
       head.setAttribute('aria-expanded', String(opened));
       head.setAttribute('aria-pressed', String(opened));
@@ -2600,12 +2762,13 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
       const drawerInner = node('div', 'ku-dk-inner');
       drawerInner.dataset.dock = id;
       if (opened) {
-        try { drawerInner.append(id === 'scene' ? frameMenu(director) : extraPaneBody(extraPanes.get(id))); } catch (error) { console.error('[Kulisy] A drawer of the dock failed.', error); }
+        try { drawerInner.append(id === 'scene' ? frameMenu(director) : id === 'dicebar' ? diceBar(view) : extraPaneBody(extraPanes.get(id))); } catch (error) { console.error('[Kulisy] A drawer of the dock failed.', error); }
       }
       const drawerBody = node('div', 'ku-dk-body');
       drawerBody.append(drawerInner);
       const drawer = node('section', `ku-dk-drawer${opened ? ' open' : ''}`);
       drawer.dataset.dock = id;
+      drawer.dataset.chat = String(view.chatId ?? '');
       drawer.append(head, drawerBody);
       dockNodes.push(drawer);
     }
@@ -2621,10 +2784,28 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
         node('div', view.location ? 'ku-dk-place' : 'ku-dk-place empty', view.location ? `📍 ${view.location}` : '📍 место не задано'));
       dockNodes.push(card);
     }
+    if (view.cycle?.pregnant && view.cycle.course) {
+      // pregnancy that is known: the day, the week and what is happening now, right under the place (not in the story, only for the eyes)
+      const course = view.cycle.course;
+      const now = course.list?.find(item => item.now);
+      const note = chipButton('', 'dir-pane', { pane: 'time' }, 'Симптомы по дням: открыть женский календарь', 'ku-dk-preg');
+      note.append(node('b', 'ku-dk-preg-head', `🤰 День ${course.days} · ${course.week}-я нед.`));
+      if (now?.ru) note.append(node('div', 'ku-dk-preg-ru', now.ru));
+      if (now?.seenRu) note.append(node('div', 'ku-dk-preg-seen', `со стороны: ${now.seenRu}`));
+      dockNodes.push(note);
+    }
+    // under the dock: what the model gets, with every block and its tokens
+    {
+      const sent = chipButton('', 'studio', { tab: 'prompt' }, 'Что получает модель: все блоки Закулисья и сколько в них токенов', 'ku-dk-preg ku-dk-sent');
+      sent.append(node('b', 'ku-dk-preg-head', '🧮 Что получает модель'), node('div', 'ku-dk-preg-ru ku-dk-sent-nums', view.tokenLine || ''));
+      if (view.tokenTitle) sent.title = view.tokenTitle;
+      dockNodes.push(sent);
+    }
     hud.render({
       show: true, cast: castBar, dock: dockNodes, left: [], right: [stack(hudRight, 'ku-hud-pages'), stack(hudModes, 'ku-hud-modes')], popover, popAt: ui.popAt, popTitle,
       book: { open: bookOpen && Boolean(bookItem), body: bookOpen && bookItem ? extraPaneBody(bookItem) : null, title: '📖 Хроника' },
     });
+    startNudge.update(view.startCheck ?? []);
     // what she scrolled and was typing in a drawer stays where it was
     const putScrollsBack = () => { for (const scroller of document.querySelectorAll('#ku-dock .ku-dk-inner')) if (scrolls[scroller.dataset.dock]) scroller.scrollTop = scrolls[scroller.dataset.dock]; };
     putScrollsBack();
@@ -2995,6 +3176,7 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('contextmenu', onContext, true);
       document.removeEventListener('keydown', onHotkey, true);
+      startNudge.unmount();
       hud.unmount();
       document.getElementById(CHIPS_ID)?.remove();
       document.getElementById('ku-scene-tech')?.remove();

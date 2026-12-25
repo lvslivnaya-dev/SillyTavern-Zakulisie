@@ -43,8 +43,9 @@ export function knowersHere(state, item, pair, present) {
 }
 
 /** Fallback: one of those who know it is here → relevant, the more of them the better; newer facts first. */
-export function mentionScorer(state, sceneText) {
-  const present = mentionedEntities(state, sceneText);
+export function mentionScorer(state, sceneText, onStage = []) {
+  // who is on the scene counts as present even if the last posts do not name them
+  const present = new Set([...mentionedEntities(state, sceneText), ...onStage]);
   return (item, pair) => {
     const { here, total } = knowersHere(state, item, pair, present);
     if (!here) return 0;
@@ -61,8 +62,8 @@ export function mentionScorer(state, sceneText) {
  */
 const PRESENCE_BONUS = 0.03;
 
-export function semanticScorer(state, sceneText, similarity, threshold = 0) {
-  const present = mentionedEntities(state, sceneText);
+export function semanticScorer(state, sceneText, similarity, threshold = 0, onStage = []) {
+  const present = new Set([...mentionedEntities(state, sceneText), ...onStage]);
   return (item, pair) => {
     const value = similarity(item);
     if (value == null || value < threshold) return 0;

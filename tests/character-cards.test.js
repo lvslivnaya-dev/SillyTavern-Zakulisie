@@ -212,6 +212,9 @@ test('the narrator gets the sections its rules allow: always / entrance / pair /
   const intim = planCards({ ...base, mode: 'intim' });
   assert.equal(verdicts(intim.report)['Интим (NSFW)'], 'force');
   assert.equal(verdicts(intim.report).Навыки, 'drop');
+  // Who stays out gets no intimate sheet; who only watches keeps it (may react and touch themselves).
+  const watching = planCards({ ...base, mode: 'intim', calmIds: [base.presentIds[0]] });
+  assert.equal(verdicts(watching.report)['Интим (NSFW)'], 'drop', 'someone who is out does not get the intimate section');
 
   // «Pair»: the relationships go when the other one is in play.
   const two = planCards({ ...base, state: attach(chat(['mikey', 'sanzu']), library, card), presentIds: ['mikey', 'sanzu'] });

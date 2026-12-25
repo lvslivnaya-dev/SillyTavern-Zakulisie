@@ -74,7 +74,9 @@ export function createHud({ onClosePopover, bind }) {
     if (hidden) return;
     // the one-shot buttons (kick-button.js) stand left of the input: the dock ends where they begin
     const column = byId(IDS.left) ?? byId('ku-kick');
-    const edge = column?.offsetWidth ? box.left - column.offsetWidth - 6 : box.left;
+    // a wrapped column may be wider than it says: the leftmost button is what counts
+    const lefts = [...(column?.children ?? [])].map(child => child.getBoundingClientRect()).filter(rect => rect.width).map(rect => rect.left - 6);
+    const edge = column?.offsetWidth ? Math.min(box.left - column.offsetWidth - 6, ...lefts) : box.left;
     const width = Math.max(210, Math.min(340, edge - 16));
     dock.style.width = `${width}px`;
     dock.style.left = `${Math.max(6, edge - width - 8)}px`;
@@ -88,11 +90,18 @@ export function createHud({ onClosePopover, bind }) {
     if (!nodes?.length) { dock?.remove(); return; }
     const target = dock ?? ensureBody(IDS.dock, 'ku-dock');
     if (!dock) bind?.(target);
-    target.replaceChildren(...nodes);
+    // a drawer she is typing in comes back as the same element: it stays in place, so it never loses the focus
+    const kept = nodes.find(node => node.parentElement === target);
+    if (!kept) { target.replaceChildren(...nodes); return; }
+    for (const child of [...target.children]) if (child !== kept) child.remove();
+    const at = nodes.indexOf(kept);
+    for (const node of nodes.slice(0, at)) target.insertBefore(node, kept);
+    target.append(...nodes.slice(at + 1));
   }
 
   const placeSoon = () => { if (placing) return; placing = globalThis.requestAnimationFrame?.(() => { placing = null; place(); }) ?? null; if (placing == null) place(); };
   window.addEventListener('resize', placeSoon);
+  window.addEventListener('ku:kick-placed', placeSoon);
   try { if (typeof ResizeObserver === 'function' && byId('send_form')) new ResizeObserver(placeSoon).observe(byId('send_form')); } catch { /* the columns are placed at every draw anyway */ }
 
   function renderCast(node) {
@@ -176,7 +185,8 @@ export function createHud({ onClosePopover, bind }) {
     }
     const content = book.querySelector('.ku-book-body');
     // typing in the window is never interrupted by a redraw: the new page is put in when the field is let go
-    if (content.contains(document.activeElement) && document.activeElement !== content) return;
+    // (only a field she types in: a ticked box or a pressed button keeps the focus too, and then the window never showed what she pressed)
+    if (content.contains(document.activeElement) && document.activeElement !== content && document.activeElement.matches?.('textarea, select, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"])')) return;
     const scroll = content.scrollTop;
     content.replaceChildren(body);
     content.scrollTop = scroll;
@@ -210,6 +220,7 @@ export function createHud({ onClosePopover, bind }) {
     },
     unmount() {
       window.removeEventListener('resize', placeSoon);
+      window.removeEventListener('ku:kick-placed', placeSoon);
       document.removeEventListener('pointerdown', onOutside, true);
       document.removeEventListener('keydown', onEscape, true);
       removeAll();

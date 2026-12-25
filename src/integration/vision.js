@@ -96,15 +96,21 @@ Include what does not change from scene to scene: the face (shape, eyes and thei
 Leave out everything that changes: clothes, shoes, bags, jewellery that is taken off, make-up, glasses if they look like an accessory, the pose, a single moment's expression or mood, the background, lighting.
 Describe only what the picture shows. Do not invent a personality, a past or a name.
 Never write about the voice, speech, sounds or manner of talking here: the voice is a separate part and only when it is asked for.`;
-const VOICE_RULES = `After the appearance, put a line with only ${PERSONA_VOICE_MARK} and then 2 to 3 sentences about the VOICE, and nothing else after them. Say only how the voice SOUNDS (pitch, timbre, texture such as husky, soft or clear, usual tempo and volume). ${NO_VOICE_EFFECT} The picture cannot tell the voice, so build it from the look of the character and from the user's wishes, and stay general where nothing is known.
+const VOICE_RULES = `After the appearance, put a line with only ${PERSONA_VOICE_MARK} and then 2 to 3 sentences about the VOICE, and nothing else after them. Say only how the voice SOUNDS PHYSICALLY: pitch, timbre, texture (husky, soft, clear, nasal), and only if the character clearly has one, a distinctive trait such as a burr or a lisp. Nothing about rhythm, tempo, speed, pace, volume or manner of talking. ${NO_VOICE_EFFECT} The picture cannot tell the voice, so build it from the look of the character and from the user's wishes, and stay general where nothing is known.
 Do NOT describe behaviour or personality, do NOT make up how the voice changes with each emotion or situation, and do NOT give catchphrases, favourite words, speech quirks, manner of talking, example lines or quotes. The voice must not be repeated in the appearance part.`;
 
 /** The request for the model (the picture goes as a separate part). */
-export function personaLookPrompt({ wishes = '', voice = false, voiceWishes = '', name = '' } = {}) {
+const PLACEHOLDER_NAME = /^(?:нов(?:ая|ый|ое)\s+(?:персон\w*|персонаж\w*|карточк\w*)|без\s+названия|без\s+имени)(?:\s*\(?\d+\)?)?$/i;
+
+export function personaLookPrompt({ wishes = '', voice = false, voiceWishes = '', name = '', gender = '' } = {}) {
   const clip = text => String(text ?? '').trim().slice(0, 1200);
   const parts = [LOOK_RULES];
   if (voice) parts.push(VOICE_RULES);
-  if (name) parts.push(`The character is called «${name}»; use the name only where it reads naturally, otherwise pronouns.`);
+  const real = String(name ?? '').trim();
+  if (real && !PLACEHOLDER_NAME.test(real)) parts.push(`The character is called «${real}»; use the name only where it reads naturally, otherwise pronouns.`);
+  else parts.push('The character has no name yet: use pronouns only, and never write «новая персона», «у новой персоны» or any placeholder instead of a name.');
+  if (gender === 'female' || gender === 'male') parts.push(`The sex of the character is set by the user: ${gender === 'female' ? 'female. Write she/her («она»), and give the build and the voice of a woman' : 'male. Write he/him («он»), and give the build and the voice of a man'}, whatever the picture seems to say (it may be an androgynous picture).`);
+  else parts.push('The sex of the character is not set. If the picture is androgynous, do not guess: describe the build neutrally and avoid gendered words where you can, unless the user\'s wishes say it.');
   if (clip(wishes)) parts.push(`The user's wishes about the appearance. They are facts about the character and win over the picture and over the rules above:\n${clip(wishes)}`);
   if (voice && clip(voiceWishes)) parts.push(`The user's wishes about the voice:\n${clip(voiceWishes)}`);
   parts.push('Answer with the Russian text only: no preface, no markup.');

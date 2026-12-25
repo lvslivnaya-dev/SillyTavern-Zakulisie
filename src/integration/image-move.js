@@ -5,7 +5,7 @@
  * Copy first, save the new paths, delete the old files last: if anything breaks midway,
  * every card still points at a file that exists.
  */
-import { isTreeImage, storageOf } from './wardrobe-images.js';
+import { TREE_PREFIX, isTreeImage, storageOf } from './wardrobe-images.js';
 import { treeDirFor } from './wardrobe-inbox.js';
 
 /** How many pictures each storage holds: { server, folder }. */
@@ -27,6 +27,56 @@ function allImages(wardrobe, library) {
 function needsMove({ path, card }, to) {
   if (to === 'server') return storageOf(path) === 'folder';
   return card ? !isTreeImage(path) : storageOf(path) === 'server';
+}
+
+const OLD_SHELF = new RegExp(`^${TREE_PREFIX}(?:Персона|Персонажи)/`, 'i');
+
+/**
+ * Pictures still lying in the old folders «Гардероб/Персона» and «Гардероб/Персонажи» go to «<пол>/<раздел>» of their card,
+ * and the cards follow them. A run cut short is finished by the next one: a file already moved, whose new path was not
+ * saved, is found by its name in the new place.
+ * deps: { getWardrobe(), setWardrobe(next), list() → [{ public }], move(path, dir) → new path, log?(level, text, error) }
+ */
+export async function tidyOldShelves(deps) {
+  const old = new Map();
+  for (const card of deps.getWardrobe()?.cards ?? []) {
+    const image = String(card.image ?? '').replace(/^\/+/, '');
+    if (OLD_SHELF.test(image) && !old.has(card.image)) old.set(card.image, { card, clean: image });
+  }
+  if (!old.size) return { moved: 0, failed: 0 };
+  const present = new Set((await deps.list()).map(file => String(file.public)));
+  const taken = new Set((deps.getWardrobe().cards ?? []).map(card => String(card.image ?? '').replace(/^\/+/, '')));
+  let renamed = new Map();
+  let moved = 0;
+  let failed = 0;
+  const save = () => {
+    if (!renamed.size) return;
+    const wardrobe = structuredClone(deps.getWardrobe());
+    for (const card of wardrobe.cards) if (renamed.has(card.image)) card.image = renamed.get(card.image);
+    deps.setWardrobe(wardrobe);
+    renamed = new Map();
+  };
+  for (const [image, { card, clean }] of old) {
+    const dir = treeDirFor(card);
+    try {
+      let next = '';
+      if (present.has(clean)) next = await deps.move(clean, dir);
+      else {
+        const there = `${TREE_PREFIX}${dir}/${clean.split('/').at(-1)}`;
+        if (present.has(there) && !taken.has(there)) next = there;
+      }
+      if (!next) { failed += 1; continue; }
+      renamed.set(image, next);
+      taken.add(next);
+      moved += 1;
+      if (renamed.size >= 20) save();
+    } catch (error) {
+      failed += 1;
+      deps.log?.('warn', `Картинка не переложилась из старой папки: ${clean}`, error);
+    }
+  }
+  save();
+  return { moved, failed };
 }
 
 /**

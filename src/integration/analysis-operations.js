@@ -309,6 +309,25 @@ export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCha
     const knownBy = [...new Set((item.knownBy ?? []).map(resolveId).filter(Boolean))];
     if (allowedHeadcanons.has(key)) headcanons.push({ key, text: item.text, ...(knownBy.length ? { knownBy } : {}) });
   }
+  const tastes = [];
+  for (const item of result.tastes ?? []) {
+    const ids = [...new Set(item.participantIds.map(resolveId).filter(Boolean))];
+    if (!ids.length || ids.length !== item.participantIds.length) continue;
+    const key = [...ids].sort().join('|');
+    if (allowedHeadcanons.has(key)) tastes.push({ key, text: item.text, kind: item.kind, aware: item.aware });
+  }
+  const renames = [];
+  for (const item of result.renames ?? []) { const id = resolveId(item.id); if (id && allowedHeadcanons.has(id)) renames.push({ id, name: item.name, why: item.why }); }
+  const statuses = [];
+  for (const item of result.statuses ?? []) {
+    const a = resolveId(item.a);
+    const b = resolveId(item.b);
+    if (a && b && a !== b && (allowedHeadcanons.has(a) || allowedHeadcanons.has(b))) statuses.push({ a, b, kind: item.kind });
+  }
+  const wants = [];
+  const wantDone = [];
+  for (const item of result.wants ?? []) { const id = resolveId(item.id); if (id && allowedHeadcanons.has(id)) wants.push({ id, text: item.text }); }
+  for (const item of result.wantDone ?? []) { const id = resolveId(item.id); if (id && allowedHeadcanons.has(id)) wantDone.push({ id, why: item.why }); }
   const records = recordProposals(next, result);
   // The chroniclers: same metadata, so a swipe takes scene, events, learning, time,
   // clothes and things back too. Order: place → clock → who is on stage → the rest,
@@ -344,5 +363,5 @@ export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCha
   const quests = world ? [...questProposals(world, api), ...stageProposals(world, api), ...lookProposals(world, api)] : [];
   // Where everyone is and what the absent are up to: not journaled, they live in the note of the reply.
   const named = lines => (lines ?? []).map(line => ({ ...line, entityId: resolveId(line.entityId) })).filter(line => line.entityId);
-  return { state: next, operations, headcanons, records, leaks, deaths, reveals, secrets, slips, quests, sceneMoves, ledger: resolveLedger(world?.ledger, resolveId), positions: named(world?.positions), offstage: named(world?.offstage), thoughts: named(world?.thoughts).filter(line => line.entityId !== next.ui?.personaId) };
+  return { state: next, operations, headcanons, tastes, renames, statuses, wants, wantDone, records, leaks, deaths, reveals, secrets, slips, quests, sceneMoves, ledger: resolveLedger(world?.ledger, resolveId), positions: named(world?.positions), offstage: named(world?.offstage), thoughts: named(world?.thoughts).filter(line => line.entityId !== next.ui?.personaId) };
 }

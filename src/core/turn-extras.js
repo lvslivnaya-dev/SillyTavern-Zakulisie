@@ -158,10 +158,12 @@ export function wishPrompt(wish) {
 
 // ---- One-shot buttons above the input field -------------------------------
 
-/** Buttons that act for ONE next generation (reply, swipe, regeneration). `check` also sends the continuity block. */
+/** Buttons that act for ONE next generation (except «push», which stays until pressed again) (reply, swipe, regeneration). `check` also sends the continuity block. */
 export const ONE_SHOTS = Object.freeze([
   { id: 'kick', icon: '🤬', label: '🤬 Обматюкать', check: true, title: 'Жёсткое «ты прохлопала факты, перечитай прошлый ответ, ничего не меняй» плюс сверка: кто где стоит и что у кого в руках.',
     text: 'The previous version of this reply was careless: it ignored the facts of the last reply. Re-read the last reply and the player\'s post slowly before you write, and keep every fact: who stands where, what is in whose hands (the same object, never swapped for another), what was said. Nobody moves unless the text shows them moving. Do not reuse gestures or items from older scenes. Write it again, carefully.' },
+  { id: 'push', hold: true, icon: '👊', label: '👊 Дать пизды', title: 'Рассказчик больше не ждёт согласия: герой действует сам, не спрашивает разрешения и не кончает ответ вопросом. Держится включённой во всех ответах, пока не нажмёшь ещё раз.',
+    text: 'Stop waiting for consent. In this reply the character does not ask permission, does not check whether the user\'s character is ready, and does not end the reply on a question or a pause for an answer: they act on their own desire right now, in their own manner and at their own pace, and the scene moves on through their actions. Still write nothing for the user\'s character: no words, no thoughts, no reactions.' },
   { id: 'places', icon: '📍', label: '📍 Расставь по местам', check: true, title: 'Без выговора: перед ответом напомнить, чем кончился прошлый ответ, кто где стоит и что у кого в руках.',
     text: 'Before you write, settle the facts of the last reply: who stands where and what is in whose hands. Keep all of it exactly; nobody changes place or swaps an object unless the text shows it.' },
   { id: 'advance', icon: '⏭', label: '⏭ Продвинь сцену', title: 'Один ответ, в котором что-то реально происходит: решение, шаг, слово, меняющее ситуацию. Без топтания на месте.',

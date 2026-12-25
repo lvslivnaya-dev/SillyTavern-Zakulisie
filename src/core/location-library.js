@@ -33,7 +33,7 @@ import { NAME_CASES, syncNameWords } from './name-library.js';
 import { ITEM_IMPORTANCE } from './world.js';
 import { cleanImagePath } from './wardrobe.js';
 import { makeSection, normalizeSections, personaTemplateSections, sectionsFromParts, templateSections } from './character-cards.js';
-import { cleanRecords } from './persona-card.js';
+import { cleanLooks, cleanRecords } from './persona-card.js';
 
 export const LIBRARY_VERSION = 1;
 export const LIBRARY_LIMITS = Object.freeze({
@@ -290,7 +290,7 @@ function characterEntry(id, folderId, name, raw) {
     // the record of «Народы и расы» of the card's world
     ...(cleanText(raw?.raceId, 80) ? { raceId: cleanText(raw.raceId, 80) } : {}),
     ...(raw?.persona !== true && cleanNarrators(raw?.narrators).length ? { narrators: cleanNarrators(raw.narrators) } : {}),
-    ...(raw?.persona === true ? { persona: true, ...(cleanText(raw.avatar, 200) ? { avatar: cleanText(raw.avatar, 200) } : {}), ...(cleanRecords(raw.records).length ? { records: cleanRecords(raw.records) } : {}) } : {}),
+    ...(raw?.persona === true ? { persona: true, ...(cleanText(raw.avatar, 200) ? { avatar: cleanText(raw.avatar, 200) } : {}), ...(cleanRecords(raw.records).length ? { records: cleanRecords(raw.records) } : {}), ...(cleanLooks(raw.looks) ? { looks: cleanLooks(raw.looks) } : {}) } : {}),
     sections: raw?.persona === true ? withPersonaSections(normalizeSections(raw?.sections)) : normalizeSections(raw?.sections),
     ...(raw?.lang === 'en' ? { lang: 'en' } : {}),
     ...(cleanText(raw?.nameId, 80) ? { nameId: cleanText(raw.nameId, 80) } : {}),
@@ -588,6 +588,7 @@ function applyCharacterFields(next, card, fields) {
   if (card.persona) {
     if (fields.avatar !== undefined) { const avatar = cleanText(fields.avatar, 200); if (avatar) card.avatar = avatar; else delete card.avatar; }
     if (fields.records !== undefined) { const records = cleanRecords(fields.records); if (records.length) card.records = records; else delete card.records; }
+    if (fields.looks !== undefined) { const looks = cleanLooks(fields.looks); if (looks) card.looks = looks; else delete card.looks; }
   }
   if (fields.worldId !== undefined) { const worldId = cleanText(fields.worldId, 80); if (worldId) card.worldId = worldId; else { delete card.worldId; delete card.active; } }
   if (fields.active !== undefined) { if (fields.active === true && card.persona && card.worldId) card.active = true; else delete card.active; }

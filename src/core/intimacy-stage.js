@@ -89,12 +89,12 @@ export const STAGE_RULE = '- intimacy stage: write only that stage, one step of 
 
 /** The groups of the dice that a roll includes at a stage (the mode «по стадии»); `null` = all. */
 const STAGE_GROUPS = Object.freeze({
-  spark: ['initiative', 'start', 'mood'],
-  touch: ['initiative', 'start', 'mood', 'pace'],
-  kiss: ['initiative', 'mood', 'pace', 'setting'],
-  undress: ['initiative', 'act', 'pace', 'setting', 'mood', 'conditions'],
+  spark: ['initiative', 'start'],
+  touch: ['initiative', 'touches'],
+  kiss: ['initiative', 'kisses', 'kiss-where'],
+  undress: ['initiative', 'clothes', 'foreplay', 'foreplay-with'],
   act: ['initiative', 'act', 'pace', 'setting', 'mood', 'conditions', 'twist'],
-  after: ['mood', 'twist'],
+  after: ['initiative', 'mood', 'twist'],
 });
 
 /**
@@ -103,10 +103,13 @@ const STAGE_GROUPS = Object.freeze({
  */
 export function groupsForRoll(mode, stageId, allIds) {
   const known = stageOf(stageId)?.id;
-  const base = known ? STAGE_GROUPS[known] : mode === 'stage' ? STAGE_GROUPS.spark : null;
-  const ids = base ? allIds.filter(id => base.includes(id)) : allIds;
-  // «Начало» is no longer rolled (2026-12-13): the drawer does not show it
-  return ids.filter(id => id !== 'start');
+  // no stage: the groups of the act itself (those the dice had before the stages had groups of their own), or the spark in the mode «по стадии»
+  return allIds.filter(id => groupsAt(known || (mode === 'stage' ? 'spark' : 'act')).includes(id));
+}
+
+/** The groups a stage shows and rolls; an unknown stage (or none) is the act itself. */
+export function groupsAt(stageId) {
+  return STAGE_GROUPS[stageOf(stageId)?.id] ?? STAGE_GROUPS.act;
 }
 
 /**

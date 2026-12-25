@@ -31,3 +31,16 @@ test('a reply written anew sees the story without what the old variant left', ()
   assert.equal(stateBeforeRedone(state, [...swipe, { is_user: true }]), state);
   assert.deepEqual(names(state), ['Early', 'Hand', 'Redone'], 'the story itself is not changed');
 });
+
+test('forgetOldAttempts drops what another text of a reply left, keeps hand work and the reply as it stands', async () => {
+  const { forgetOldAttempts } = await import('../src/core/swipes.js');
+  const add = (name, tx, index) => createOperation('entity.upsert', { name }, { transactionId: tx, ...(index == null ? {} : { messageId: String(index), messageIndex: index }) });
+  const state = applyOperations(createDefaultState(), [add('Hand', 'manual:1'), add('Old', 'message:1:old', 1), add('Now', 'message:1:now', 1), add('Gone', 'message:5:x', 5)]);
+  const chat = [{}, { extra: { kulisyV1: { transactionId: 'message:1:now' } }, swipe_id: 1, swipe_info: [{ extra: { kulisyV1: {}, kulisyWhere: {}, keep: 1 } }, { extra: { kulisyV1: {} } }] }];
+  const out = forgetOldAttempts(state, chat);
+  assert.deepEqual(Object.values(out.state.entities).map(item => item.name).sort(), ['Hand', 'Now']);
+  assert.equal(out.attempts, 2);
+  assert.equal(out.notes, 2);
+  assert.deepEqual(chat[1].swipe_info[0].extra, { keep: 1 });
+  assert.ok(chat[1].swipe_info[1].extra.kulisyV1, 'the swipe on screen keeps its note');
+});

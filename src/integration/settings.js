@@ -19,6 +19,8 @@ export const KULISY_BUILD = '0.2.0';
 export const CALENDAR_PROMPT_KEY = 'kulisy-calendar';
 /** The user's stage directions («пнуть» a character) for the coming reply only. */
 export const DIRECTION_PROMPT_KEY = 'kulisy-direction';
+/** What happened between the characters («Между ними · Было»): the canon the reply must not contradict, read last. */
+export const PAST_PROMPT_KEY = 'kulisy-past';
 /** Spelling and case forms of names (the name library), next to the scene block. */
 export const NAMES_PROMPT_KEY = 'kulisy-names';
 export const BIRTHDAYS_PROMPT_KEY = 'kulisy-birthdays';
@@ -70,6 +72,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sendBirthdays: true,
   autoHeadcanons: true,
   headcanonLimit: 8,
+  // Long sessions: a check of the heroes against their cards every N replies, a «rhythm» plaque after N replies in one place, and «В прошлый раз» after a pause of N hours (0 = off).
+  driftEvery: 12,
+  rhythmEvery: 30,
+  recapHours: 6,
   // One volume for everything that is added to a request, in tokens (core/budget.js). The separate limits in
   // characters below are kept only so that an older version still finds them.
   promptBudget: BUDGET_DEFAULT,

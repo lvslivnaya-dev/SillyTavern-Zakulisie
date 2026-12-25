@@ -88,6 +88,15 @@ test('a typed date and the drop-down calendar with the dice of a calendar of its
     assert.equal(bar.querySelector('[data-ku-field="pick-year"]').value, '4136');
     bar.querySelector('[data-ku-action="dir-pick-day"][data-iso="4136-01-07"]').click();
     await wait();
+    assert.deepEqual(days, [], 'a day picked on the little calendar waits for «Сохранить»');
+    bar.querySelector('[data-what="date"]').click();
+    await wait();
+    assert.deepEqual(days, [], 'the dice of a date only fill the field, the day does not change');
+    bar.querySelector('[data-ku-action="dir-pick-open"]').click();
+    bar.querySelector('[data-ku-action="dir-pick-day"][data-iso="4136-01-07"]').click();
+    bar.querySelector('[data-ku-action="dir-clock-save"]').click();
+    await wait();
+    await wait();
     assert.deepEqual(days, ['4136-01-07']);
     bar.querySelector('[data-what="all"]').click();
     await wait();

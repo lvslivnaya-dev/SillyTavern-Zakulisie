@@ -77,10 +77,13 @@ test('the chronicle pane in the manual mode: chapters and arcs, the window of a 
   assert.equal(host.querySelector('[data-ku-field="chron-from"]').value, '31', 'goes on after the last chapter');
   assert.equal(host.querySelector('[data-ku-field="chron-to"]').value, '70');
   assert.doesNotMatch(host.textContent, /Сжать сейчас|Подготовить сводку|Что было в сцене/);
-  // a chapter: the window opens at the top and the model reads at once
+  // a chapter: the window opens at the top and waits for «Написать», so the size can be picked first
   press('Глава');
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(calls.at(-1), ['onChronicleChapterDraft', { from: 31, to: 70 }]);
+  assert.equal(calls.length, 0, 'the model is not asked yet');
+  [...dom.window.document.querySelector('.ku-cw').querySelectorAll('button')].find(item => item.textContent === 'Написать').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls.at(-1), ['onChronicleChapterDraft', { from: 31, to: 70, volume: 'normal' }]);
   const win = dom.window.document.querySelector('.ku-cw');
   assert.ok(win, 'the window is there');
   assert.equal(win.querySelector('.ku-cw-text').value, 'Текст новой главы.');
@@ -90,17 +93,24 @@ test('the chronicle pane in the manual mode: chapters and arcs, the window of a 
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls.at(-1), ['onChronicleDraftAccept', { text: 'Текст новой главы.', title: 'Ссора' }]);
   assert.equal(dom.window.document.querySelector('.ku-cw'), null, 'closed after saving');
-  // an arc: tick the chapters, «Арка»
-  assert.ok([...host.querySelectorAll('button')].find(item => item.textContent === 'Арка').disabled, 'needs two chapters');
-  press('Отметить все главы шторки для арки');
-  press('Арка (2)');
+  // no arcs by hand any more: no «Арка», no ticks on chapters
+  assert.ok(![...host.querySelectorAll('button')].some(item => /^Арка/.test(item.textContent)), 'there is no «Арка» button');
+  assert.equal(host.querySelectorAll('.ku-ch-card input[type=checkbox]').length, 0, 'chapters have no ticks');
+  // «✂ В записи» is on a chapter: its text is read into short records
+  const sawSplit = [];
+  press('✂ В записи');
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(calls.at(-1), ['onChronicleArcDraft', { ids: ['c1', 'c2'] }]);
-  const arcWin = dom.window.document.querySelector('.ku-cw');
-  assert.equal(arcWin.querySelector('.ku-cw-text').value, 'Текст арки.');
-  [...arcWin.querySelectorAll('button')].find(item => item.textContent === 'Сохранить').click();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(calls.at(-1), ['onChronicleArcSave', { ids: ['c1', 'c2'], text: 'Текст арки.', title: 'Большая арка' }]);
+  sawSplit.push(...calls.filter(item => item[0] === 'onArcSplitRead'));
+  assert.equal(sawSplit.length, 1, 'the window asks for the records of the chapter');
+  dom.window.document.querySelector('.ku-as [aria-label="Закрыть"], .ku-as .ku-lg-del')?.click();
+  // the same chronicle as cards: only the names; a press opens the record
+  press('Карточки');
+  assert.equal(host.querySelectorAll('.ku-ch-tile').length, 2);
+  assert.doesNotMatch(host.querySelector('.ku-ch-tiles').textContent, /Текст/, 'a card shows only the name');
+  host.querySelector('.ku-ch-tile').click();
+  assert.ok(dom.window.document.querySelector('.ku-cw'), 'the record opens in the window');
+  dom.window.document.querySelector('.ku-cw .ku-lg-del').click();
+  press('Список');
   // chapters in an arc leave the drawer, the arc stays; deleting the arc keeps the chapters
   summaries = [{ ...chapter('c1', 1, 'Первая глава'), parentId: 'a1' }, { ...chapter('c2', 2, 'Вторая глава'), parentId: 'a1' }, { id: 'a1', level: 1, seq: 1, text: 'Текст арки.', title: 'Большая арка', childIds: ['c1', 'c2'] }];
   pane.render(host);
@@ -110,8 +120,8 @@ test('the chronicle pane in the manual mode: chapters and arcs, the window of a 
   press('Точно удалить?');
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls.at(-1), ['onChronicleUnfold', { id: 'a1' }]);
-  // 15 free chapters: the reminder
+  // many chapters: no reminder to gather an arc any more
   summaries = Array.from({ length: 15 }, (_, index) => chapter(`k${index}`, index + 1, `Глава номер ${index + 1}`));
   pane.render(host);
-  assert.match(host.textContent, /пора собрать арку/);
+  assert.doesNotMatch(host.textContent, /пора собрать арку/);
 });

@@ -18,6 +18,7 @@
  *   POST /tree/upload { image, format, dir, filename } → { path }
  *   POST /tree/move { path, dir }          → { path } (the card moved to another section)
  *   POST /tree/delete { path }
+ *   POST /tree/tidy                        → remove the empty old folders «Гардероб/Персона», «Гардероб/Персонажи»
  * The library tree «Библиотека/<Вещи|Места>/<папки библиотеки>/картинка.jpg» works the same way: the same /tree/… routes
  * with `tree: 'library'` (body, or ?tree= for GET), and GET /library/<path in the tree> for the pictures.
  *
@@ -471,6 +472,27 @@ export function createHandlers({ platform = process.platform, browse = browseWin
       }
     },
 
+    /** The old folders «Персона»/«Персонажи»: what is empty in them goes; a folder with any file stays. */
+    async treeTidy(request, response) {
+      try {
+        const current = await readyFolder(request);
+        if (!current.ready) return fail(response, 409, current.error);
+        let removed = 0;
+        const prune = async dir => {
+          let entries;
+          try { entries = await fsp.readdir(dir, { withFileTypes: true }); }
+          catch { return; }
+          for (const entry of entries) if (entry.isDirectory()) await prune(path.join(dir, entry.name));
+          try { await fsp.rmdir(dir); removed += 1; }
+          catch { /* not empty, or held open: it stays */ }
+        };
+        for (const name of ['Персона', 'Персонажи']) await prune(path.join(current.folder, TREES.wardrobe.root, name));
+        response.send({ ok: true, removed });
+      } catch (error) {
+        fail(response, 500, error?.message ?? String(error));
+      }
+    },
+
     async file(request, response) {
       try {
         const parsed = parseRelative(`${request.params?.sub}/${request.params?.name}`);
@@ -502,6 +524,7 @@ export async function init(router) {
   router.post('/tree/upload', handlers.treeUpload);
   router.post('/tree/move', handlers.treeMove);
   router.post('/tree/delete', handlers.treeDelete);
+  router.post('/tree/tidy', handlers.treeTidy);
   router.use('/wardrobe', handlers.treeFile);
   router.use('/library', handlers.libraryFile);
   console.log(`[${PLUGIN_ID}] ${VERSION}: pictures of «Кулисы» can be kept in a folder on this computer.`);
