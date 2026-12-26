@@ -7,7 +7,7 @@
  *   time → place → outfits → important things → conditions → features of the place
  *   → ordinary things → the library description of the place → of the things.
  */
-import { HEAT_RULE, STAGE_RULE, activeConditions, currentLocation, heatLine, isDead, locationPath, presentIds, stageLine, weatherLine } from '../core/index.js';
+import { HEAT_RULE, STAGE_RULE, activeConditions, currentLocation, dressLine, heatLine, isDead, locationPath, presentIds, stageLine, weatherLine } from '../core/index.js';
 import { conditionUntil } from '../core/state-view.js';
 import { freshMakeovers, makeoverText } from '../core/makeover.js';
 import { effectiveLocation } from './location-links.js';
@@ -111,7 +111,7 @@ export function sceneLines(state, { library = null, reminders = [], wardrobe = n
     add(1, `time: ${parts.join(', ')}${clock.flashback ? ' — a FLASHBACK is being narrated; the present clock is paused' : ''}`);
   }
   // Outdoor weather (core/weather.js weatherFor); a flashback tells about another time.
-  if (weather && !clock.flashback) add(2, weatherLine(weather), { weather: true });
+  if (weather && !clock.flashback) { add(2, weatherLine(weather), { weather: true }); add(2, dressLine(weather), { weather: true }); }
   // How charged the whole scene is (core/heat.js); not while a flashback is told.
   if (!clock.flashback) add(2, heatLine(state.world?.heat), { heat: true });
   // The stage of an intimate scene (core/intimacy-stage.js): set by the user, so it goes whatever the scene type says now.

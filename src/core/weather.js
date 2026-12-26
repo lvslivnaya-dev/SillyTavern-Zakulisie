@@ -421,6 +421,26 @@ export function weatherLine(weather) {
   return `weather: ${WEATHER_KINDS[weather.kind].en}${temp}${weather.text ? ` — ${weather.text}` : ''}${change}${alert}`;
 }
 
+/**
+ * What to wear for this weather, as a line for the scene block ('' when the weather says too little).
+ * The model keeps putting jackets and coats on in July: a number and a plain order work better than «dress for it».
+ */
+export function dressLine(weather) {
+  if (!weather || !WEATHER_KINDS[weather.kind]) return '';
+  const temp = weather.temp;
+  const hot = weather.kind === 'heat' || (temp != null && temp >= 24);
+  const warm = temp != null && temp >= 17 && temp < 24;
+  const cool = temp != null && temp >= 8 && temp < 17;
+  const cold = (temp != null && temp < 8) || weather.kind === 'snow';
+  let advice = '';
+  if (hot) advice = 'hot: light summer clothes only. No jackets, coats, scarves or heavy layers: they are left off, carried over the arm or stay at home. A canon uniform or suit is worn loosened (collar open, sleeves rolled, jacket off), and people feel the heat.';
+  else if (warm) advice = 'warm: light clothes, a jacket only if the character has a reason (the evening, a canon uniform); no winter clothes.';
+  else if (cool) advice = 'cool: a jacket, sweater or light coat is normal.';
+  else if (cold) advice = 'cold: warm clothes (a coat, a hat, gloves, boots); going out underdressed is noticed.';
+  if (weather.kind === 'rain' || weather.kind === 'storm') advice += (advice ? ' ' : '') + 'Wet: an umbrella or something waterproof if they go out.';
+  return advice ? `dress for the weather: ${advice} Outfits written on cards are a starting point: the weather wins over them.` : '';
+}
+
 /** «🌧 14°» for the drawer. */
 export function weatherBadge(weather) {
   if (!weather || !WEATHER_KINDS[weather.kind]) return '';

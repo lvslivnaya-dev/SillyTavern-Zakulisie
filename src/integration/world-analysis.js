@@ -423,6 +423,8 @@ export function materializeWeather(world, api) {
   const current = state.world?.weather;
   if (current?.lock || clock.flashback) return;
   const day = clock.day || 0;
+  // Days painted by hand are the user's word, like a lock: the reply's own weather does not rewrite them.
+  if (day && (state.ui?.weatherPlan?.scenarios ?? []).some(item => item.manual && day >= item.startDay && day < item.startDay + item.days)) return;
   if (current && (current.day === day || !day) && current.kind === proposed.kind
     && (proposed.temp == null || proposed.temp === current.temp) && (!proposed.text || proposed.text === current.text)) return;
   const keepTemp = current && current.day === day && current.kind === proposed.kind ? current.temp : null;

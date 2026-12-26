@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyOperation, createDefaultState, createOperation, validateState } from '../src/core/index.js';
 import {
   BUILTIN_CLIMATES, BUILTIN_SCENARIOS, addScenario, cleanWeather, findClimate, forecastDay, normalizeClimate, normalizePlan, removeScenario, scenarioFrom,
-  weatherBadge, weatherFor, weatherLine, weekForecast,
+  dressLine, paintWeather, weatherBadge, weatherFor, weatherLine, weekForecast,
 } from '../src/core/weather.js';
 import { materializeWeather, parseWorld } from '../src/integration/world-analysis.js';
 import { buildScenePrompt } from '../src/integration/world-prompt.js';
@@ -147,4 +147,25 @@ test('a climate from the model must have twelve months', () => {
   assert.equal(parseClimate({ name: 'Мой', months }, 'c1').months.length, 12);
   assert.throws(() => parseClimate({ name: 'Мой', months: months.slice(0, 5) }, 'c1'), /двенадцать/);
   assert.throws(() => parseClimate({ name: 'Мой', months: months.map(item => ({ ...item, kinds: {} })) }, 'c1'));
+});
+
+test('days painted by hand are not rewritten by the chronicler', () => {
+  const parsed = { kind: 'clear', temp: 29, text: 'ясно, душно' };
+  const run = state => { const ops = []; materializeWeather({ weather: parsed }, { state: () => state, add: (type, payload) => ops.push({ type, payload }) }); return ops; };
+  const state = withClock(1);
+  assert.equal(run(state).length, 1, 'nothing painted: the chronicler may set the weather');
+  const painted = { ...state, ui: { ...state.ui, weatherPlan: paintWeather(null, { startDay: 1, days: 1, kind: 'cloudy', temp: 22 }) } };
+  assert.deepEqual(run(painted), [], 'day 1 is painted by hand: the reply does not rewrite it');
+  const later = { ...painted, world: { ...painted.world, clock: { ...painted.world.clock, day: 2 } } };
+  assert.equal(run(later).length, 1, 'an unpainted day is still the chronicler\'s');
+});
+
+test('the scene says what to wear in this weather', () => {
+  assert.match(dressLine({ kind: 'clear', temp: 29 }), /No jackets, coats/);
+  assert.match(dressLine({ kind: 'heat' }), /No jackets, coats/);
+  assert.match(dressLine({ kind: 'cloudy', temp: 12 }), /jacket, sweater/);
+  assert.match(dressLine({ kind: 'snow', temp: -3 }), /warm clothes/);
+  assert.match(dressLine({ kind: 'rain', temp: 12 }), /umbrella/);
+  assert.equal(dressLine({ kind: 'clear' }), '', 'no temperature, nothing to say');
+  assert.equal(dressLine(null), '');
 });

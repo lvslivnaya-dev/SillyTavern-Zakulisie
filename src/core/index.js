@@ -69,7 +69,7 @@ export { MEDIA_LIMITS, MEDIA_SERVICES, addMediaItem, emptyMedia, normalizeMedia,
 export { DICE_GROUPS, DICE_LIMITS, describeGroups, diceCue, normalizeDice, optionsOf, recordDice, rollDice, togglePick, updateDice, viewGroups } from './intimacy-dice.js';
 export {
   BUILTIN_CLIMATES, BUILTIN_SCENARIOS, MONTH_NAMES, WEATHER_KINDS, WEATHER_KIND_IDS, WEATHER_LIMITS,
-  addScenario, cleanWeather, findClimate, forecastDay, normalizeClimate, normalizeClimates, normalizePlan, removeScenario, scenarioFrom, weatherBadge, weatherFor, weatherLine, weekForecast,
+  addScenario, cleanWeather, findClimate, forecastDay, normalizeClimate, normalizeClimates, normalizePlan, removeScenario, scenarioFrom, dressLine, weatherBadge, weatherFor, weatherLine, weekForecast,
 } from './weather.js';
 export { INTIMACY_STAGES, STAGE_IDS, STAGE_RULE, aheadGroups, cleanStage, groupsAt, groupsForRoll, nextStage, stageIndex, stageLine, stageOf, stageStepProposal } from './intimacy-stage.js';
 export { HEAT_LEVELS, HEAT_MAX_DROP, HEAT_RULE, cleanHeat, heatFromReply, heatLevel, heatLine, nextHeat } from './heat.js';
