@@ -32,7 +32,7 @@ import { cleanStreets } from './worlds-maps.js';
 export const WORLDS_VERSION = 1;
 export const WORLDS_LIMITS = Object.freeze({
   worlds: 50, entries: 6000, name: 120, alias: 60, aliases: 12, sections: 40, title: 80, text: 12000, keys: 20, key: 160, knows: 20, know: 60,
-  links: 30000, members: 6000, edges: 6000, hazards: 12, tags: 20, tag: 40, description: 600, folders: 200, attached: 40,
+  notes: 3000, note: 30000, links: 30000, members: 6000, edges: 6000, hazards: 12, tags: 20, tag: 40, description: 600, folders: 200, attached: 40,
 });
 
 export const WORLD_KINDS = Object.freeze(['original', 'fandom']);
@@ -56,6 +56,32 @@ export const SECTION_KINDS = Object.freeze(['essence', 'text']);
 export const EDGE_KINDS = Object.freeze(['road', 'drive', 'foot', 'sea', 'pass']);
 export const EDGE_SOURCES = Object.freeze(['manual', 'map']);
 export const ESSENCE_TITLE = 'Базовая информация';
+
+/**
+ * The notebook of a world: the entries of a lorebook that was loaded into it, as they were written (title, keys, text).
+ * `entryId` is the card an entry became; an entry that could not be moved has none. It is a reading aid only: nothing in it goes to the model.
+ */
+export function cleanNotebook(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const seen = new Set();
+  const notes = [];
+  for (const item of Array.isArray(raw.notes) ? raw.notes : []) {
+    const id = cleanText(item?.id, 120);
+    const title = cleanText(item?.title, WORLDS_LIMITS.name);
+    if (!id || !title || seen.has(id) || notes.length >= WORLDS_LIMITS.notes) continue;
+    seen.add(id);
+    notes.push({
+      id,
+      title,
+      keys: cleanList(item.keys, 60, WORLDS_LIMITS.key),
+      secondary: cleanList(item.secondary, 60, WORLDS_LIMITS.key),
+      text: cleanProse(item.text, WORLDS_LIMITS.note),
+      ...(item.entryId ? { entryId: String(item.entryId) } : {}),
+    });
+  }
+  if (!notes.length) return null;
+  return { name: cleanText(raw.name, WORLDS_LIMITS.name), file: cleanText(raw.file, 160), notes };
+}
 
 export function emptyWorlds() {
   return { version: WORLDS_VERSION, worlds: [], entries: [], links: [], members: [], edges: [], maps: [], mapTemplates: [], worldFolders: [], furnitureTemplates: [] };
@@ -286,6 +312,7 @@ export function normalizeWorlds(input) {
       ...(cleanText(raw.calendarId, 80) ? { calendarId: cleanText(raw.calendarId, 80) } : {}),
       ...(Object.keys(normalizePassport(raw.passport)).length ? { passport: normalizePassport(raw.passport) } : {}),
       ...(raw.archived ? { archived: true } : {}),
+      ...(cleanNotebook(raw.notebook) ? { notebook: cleanNotebook(raw.notebook) } : {}),
       ...(Array.isArray(raw.modes) ? { modes: cleanModes(raw.modes) } : {}),
     });
   }
@@ -411,6 +438,10 @@ export function updateWorld(data, worldId, changes = {}) {
   }
   if ('narrators' in changes) world.narrators = cleanNarrators(changes.narrators);
   if ('archived' in changes) { if (changes.archived) world.archived = true; else delete world.archived; }
+  if ('notebook' in changes) {
+    const notebook = cleanNotebook(changes.notebook);
+    if (notebook) world.notebook = notebook; else delete world.notebook;
+  }
   if ('au' in changes) {
     if (auIsEmpty(changes.au)) delete world.au; else world.au = normalizeAu(changes.au);
   }

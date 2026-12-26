@@ -102,10 +102,10 @@ test('directories: a library folder gets a folder on the computer only on the sh
   library = addFolder(library, { name: 'Кафе: плохое?' }).library;
   library = addLibraryCharacter(library, { name: 'Рика', persona: true }).library;
   const terrace = library.folders.find(folder => folder.name === 'Терраса');
-  assert.deepEqual(libraryDirectories(library), ['Места', 'Вещи'], 'empty folders make no folders on the computer');
+  assert.deepEqual(libraryDirectories(library), ['Места'], 'empty folders make no folders on the computer; things have no shelf here any more');
   library = addLocation(library, { name: 'Вечерняя терраса', folderId: terrace.id }).library;
   library = addLibraryItem(library, { name: 'Плед', folderId: cafe.id }).library;
-  assert.deepEqual(libraryDirectories(library), ['Места', 'Места/Кафе', 'Места/Кафе/Терраса', 'Вещи', 'Вещи/Кафе']);
+  assert.deepEqual(libraryDirectories(library), ['Места', 'Места/Кафе', 'Места/Кафе/Терраса']);
   assert.deepEqual(newLibraryFiles([{ public: `${TREE}Места/a.png` }, { public: `${TREE}Места/b.png` }], { locations: [{ image: `/${TREE}Места/a.png` }], items: [] }).map(file => file.public), [`${TREE}Места/b.png`]);
 });
 

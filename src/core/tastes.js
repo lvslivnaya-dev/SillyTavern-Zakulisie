@@ -113,12 +113,16 @@ export function mergeTastes(tastes, fromId, intoId) {
 
 /* ------------------------------------------------ templates: a set of tastes kept under a name, for any person or pair, in any chat */
 
-export const MAX_TASTE_SETS = 40;
+export const MAX_TASTE_SETS = 300;
 
-/** A template from items of one subject: only what is worth carrying over (text, kind, how well it is known). Empty set → null. */
+/** A template keeps only the words of the tastes (same text once). Kind and how well it is known are chosen when it is put into someone. Empty set → null. */
 export function tasteTemplate(name, items) {
   const clean = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-  const list = (items ?? []).map(item => ({ text: normalize(item.text), kind: item.kind, aware: item.aware ?? 'known' })).filter(item => item.text);
+  const list = [];
+  for (const item of items ?? []) {
+    const text = normalize(item?.text);
+    if (text && !list.some(old => same(old.text, text))) list.push({ text });
+  }
   if (!clean || !list.length) return null;
   return { id: uniqueId('tasteset'), name: clean, items: list };
 }
@@ -131,12 +135,12 @@ export function putTasteSet(sets, template) {
   return all.slice(-MAX_TASTE_SETS);
 }
 
-/** Pours a template into one subject; what is already there is kept, repeats are skipped. Returns { tastes, added }. */
-export function applyTasteSet(state, key, template) {
+/** Pours a template into one subject with the chosen kind and awareness; what is already there is kept, repeats are skipped. Returns { tastes, added }. */
+export function applyTasteSet(state, key, template, { kind = 'like', aware = 'known' } = {}) {
   let tastes = clone(state.ui?.tastes);
   let added = 0;
   for (const item of template?.items ?? []) {
-    const result = addTaste({ ...state, ui: { ...state.ui, tastes } }, key, item);
+    const result = addTaste({ ...state, ui: { ...state.ui, tastes } }, key, { text: item.text, kind, aware });
     tastes = result.tastes;
     added += result.added;
   }

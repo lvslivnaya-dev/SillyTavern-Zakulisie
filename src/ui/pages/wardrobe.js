@@ -214,7 +214,6 @@ export function createWardrobePages(ctx) {
       const label = [WARDROBE_GENDERS[place.gender], SECTION[place.category]].filter(Boolean).join(' · ') || 'без раздела';
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
-    if (inbox.things) counts.set('Вещи', inbox.things);
     const parts = [...counts].map(([label, count]) => `${label} — ${count}`);
     return parts.length > 8 ? `${parts.slice(0, 8).join('; ')}; и ещё в ${parts.length - 8} разд.` : parts.join('; ');
   }
@@ -376,7 +375,7 @@ export function createWardrobePages(ctx) {
     ]);
     fold.open = chatThingsOpen;
     fold.addEventListener('toggle', () => { chatThingsOpen = fold.open; });
-    pane.append(fold, ctx.renderLibrary('items'));
+    pane.append(fold);
     return pane;
   }
 
@@ -675,10 +674,7 @@ export function createWardrobePages(ctx) {
     const looksCount = wardrobe().looks.length;
     const looksNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-things${looksTab ? ' on' : ''}`, 'aria-current': looksTab ? 'true' : null, title: 'Готовые образы: что в них входит видно по картинкам. Здесь же образ собирается и надевается.' }, [element('span', { text: 'Образы' }), element('i', { text: String(looksCount) })]);
     looksNode.addEventListener('click', () => { section = LOOKS; render(); });
-    const thingsCount = (snapshot().locationLibrary?.items ?? []).length + (world().items ?? []).filter(item => !item.libraryId).length;
-    const thingsNode = element('button', { type: 'button', className: `ku-wsb ku-wsb-things${things ? ' on' : ''}`, 'aria-current': things ? 'true' : null, title: 'Старая библиотека предметов и то, что есть только в этом чате. Новые предметы заводите карточками в разделах «Оружие», «Техника», «Предметы»: их надевают на героя, как одежду' }, [element('span', { text: 'Старые вещи' }), ...fresh(snapshot().inbox?.things ?? 0), element('i', { text: String(thingsCount) })]);
-    thingsNode.addEventListener('click', () => { section = THINGS; render(); });
-    sections.append(looksNode, thingsNode);
+    sections.append(looksNode);
     body.append(sections);
     if (things) { body.append(renderThings()); view.append(body); return view; }
     if (looksTab) { body.append(renderLooksTab()); view.append(body); return view; }

@@ -1227,3 +1227,81 @@ test('questionnaires are loaded from the shelf of a world: no way back to the fo
     }
   } finally { studio.destroy(); }
 });
+
+test('a classic lorebook is loaded from the toolbar: the list is shown first, then the ticked entries become cards with their keys', async () => {
+  const { root, encyclopedia } = harness();
+  await firstWorld(root);
+  byText(root, '📚 Лорбук').click();
+  await flush();
+  const input = root.querySelector('input[aria-label="Файл лорбука"]');
+  const book = { entries: {
+    0: { uid: 0, key: ['Аспенвич'], comment: 'Город Аспенвич', content: 'Город на кромке вечной зимы.' },
+    1: { uid: 1, key: ['чай', 'обряд'], comment: 'Чайные обряды', content: 'Чай подают гостям первым.' },
+    2: { uid: 2, key: ['Война Трёх Королей'], comment: 'Война Трёх Королей', content: 'Длилась девять лет.' },
+  } };
+  Object.defineProperty(input, 'files', { value: [{ name: 'мир.json', text: async () => JSON.stringify(book) }] });
+  input.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await flush(); await flush();
+  assert.equal(root.querySelectorAll('.ke-lb-row').length, 3);
+  assert.equal(encyclopedia.data.entries.length, 0, 'nothing is added before the button');
+  // the person turns one entry off and changes the rule of another
+  const rows = [...root.querySelectorAll('.ke-lb-row')];
+  const off = rows[2].querySelector('input[type=checkbox]');
+  off.checked = false;
+  off.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const rule = rows[0].querySelector('.ke-lb-rule');
+  rule.value = 'always';
+  rule.dispatchEvent(new window.Event('change', { bubbles: true }));
+  byText(root, 'Добавить в мир «Тарантрис»').click();
+  await flush(); await flush();
+  const names = encyclopedia.data.entries.map(entry => entry.name).sort();
+  assert.deepEqual(names, ['Город Аспенвич', 'Чайные обряды']);
+  const city = encyclopedia.data.entries.find(entry => entry.name === 'Город Аспенвич');
+  assert.equal(city.sections[0].when, 'always');
+  assert.deepEqual(city.sections[0].keys, ['Аспенвич']);
+  assert.equal(encyclopedia.data.entries.find(entry => entry.name === 'Чайные обряды').sections[0].when, 'keys');
+  assert.equal(root.querySelector('.ke-lorebook'), null, 'the page is closed after the import');
+});
+
+test('the notebook of a world with a lorebook: every entry is there, the moved ones are muted, a click copies', async () => {
+  const { root, encyclopedia } = harness();
+  await firstWorld(root);
+  byText(root, '📚 Лорбук').click();
+  await flush();
+  const input = root.querySelector('input[aria-label="Файл лорбука"]');
+  const book = { name: 'Мой лорбук', entries: [
+    { uid: 0, key: ['Аспенвич'], comment: 'Город Аспенвич', content: 'Город на кромке вечной зимы.' },
+    { uid: 1, key: ['Рин'], comment: 'Рин', content: 'Name: Рин\nAge: 19' },
+  ] };
+  Object.defineProperty(input, 'files', { value: [{ name: 'мир.json', text: async () => JSON.stringify(book) }] });
+  input.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await flush(); await flush();
+  byText(root, 'Добавить в мир «Тарантрис»').click();
+  await flush(); await flush();
+  const world = encyclopedia.data.worlds[0];
+  assert.equal(world.notebook.notes.length, 2, 'both entries are in the notebook, the person too');
+  assert.equal(world.notebook.name, 'Мой лорбук');
+  const panel = root.querySelector('.ke-notebook');
+  assert.ok(panel, 'the panel opens beside the page after the import');
+  assert.ok(root.querySelector('.ke-withnotes .ke-nb-main'), 'the page stays, narrower');
+  const notes = [...panel.querySelectorAll('.ke-nb-note')];
+  assert.equal(notes.length, 2);
+  assert.equal(notes.filter(node => node.classList.contains('moved')).length, 1, 'only the entry that became a card is muted');
+  assert.match(notes.find(node => !node.classList.contains('moved')).textContent, /Рин/);
+  // the button of the header and the list mode
+  const toggle = [...root.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') ?? '').startsWith('Блокнот'));
+  assert.ok(toggle, 'the header has the notebook button');
+  byText(panel, '☰').click();
+  await flush();
+  assert.ok(root.querySelector('.ke-nb-list.list'));
+  // a click on the text copies it
+  let copied = '';
+  Object.defineProperty(globalThis.navigator ?? (globalThis.navigator = {}), 'clipboard', { configurable: true, value: { writeText: async text => { copied = text; } } });
+  root.querySelector('.ke-nb-text').click();
+  await flush();
+  assert.match(copied, /Город на кромке|Name: Рин/);
+  // the panel closes
+  byText(root.querySelector('.ke-notebook'), '✕').click();
+  await flush();
+  assert.equal(root.querySelector('.ke-notebook'), null);
+});

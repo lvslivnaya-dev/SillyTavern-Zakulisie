@@ -182,7 +182,7 @@ test('things and chronicle pages render with their controls', async () => {
   // The chat's things have no page of their own: they sit folded in «Гардероб → Вещи».
   const items = open('wardrobe');
   try {
-    [...items.shadow.querySelectorAll('.ku-wsb')].find(node => node.textContent.startsWith('Старые вещи')).click();
+    items.studio.show('items');
     assert.deepEqual(items.errors, []);
     assert.match(items.shadow.textContent, /пистолет/);
     items.shadow.querySelector('button[aria-label="Удалить"]').click();

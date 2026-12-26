@@ -71,22 +71,38 @@ const WINDOW_STYLE = `.ku-bw{display:grid;gap:8px;max-width:760px}.ku-bw .ku-lg-
  * @param deps { panes, rerender(), view() → { enabled, state, present: Set, personaId, review, bonds, cards: Map(entityId → cardId) },
  *   call(op, payload), chatKey(), openStudio(), notify(text, danger) }
  */
-export function createBetween({ panes, rerender, view, call, chatKey, openStudio, notify }) {
+export function createBetween({ panes, rerender, view, call, chatKey, openStudio, openTemplates, notify }) {
   const ui = { tab: 'pairs', canon: 'open', mode: '', key: '', who: new Set(), text: '', edit: '', drafts: {}, adding: false, more: false, search: '', folded: readFolds(), kind: 'place', everyone: true };
   ui.faceEdit = '';
   ui.faceWho = '';
   ui.heights = {};
+  ui.setPick = {};
   let lastChat = '';
   let windowBox = null;
 
   const redraw = () => { rerender(); if (windowBox?.isConnected) renderInto(windowBox, 'window'); };
 
+  let lastContainer = null;
+  /** Scroll positions of the container and everything above it, by depth: a redraw rebuilds the page and would throw the reader to the top. */
+  const scrollChain = () => {
+    const chain = [];
+    for (let element = lastContainer; element; element = element.parentElement) chain.push(element);
+    return chain;
+  };
+  const keepScroll = () => {
+    const saved = scrollChain().map(element => element.scrollTop);
+    return () => scrollChain().forEach((element, index) => { if (saved[index] && element.scrollTop !== saved[index]) element.scrollTop = saved[index]; });
+  };
+
+  const redrawKeep = () => { const restore = keepScroll(); redraw(); restore(); };
+
   async function run(op, payload, done) {
+    const restore = keepScroll();
     try {
       await call(op, payload);
       if (done) notify?.(done);
       return true;
-    } catch (error) { notify?.(error?.message || String(error), true); return false; } finally { redraw(); }
+    } catch (error) { notify?.(error?.message || String(error), true); return false; } finally { redraw(); restore(); }
   }
 
   const nameOf = (data, id) => data.state.entities?.[id]?.name ?? id;
@@ -223,15 +239,34 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
     element.dataset.kuField = `btw-${field}`;
     element.setAttribute('aria-label', placeholder);
     element.addEventListener('input', () => { ui.drafts[field] = element.value; });
-    // a field she stretched by its corner stays that tall when the page is drawn again
+    // the field grows with the text; a height she stretched by its corner is kept when the page is drawn again, and the text never gets shorter than it
     if (rows) {
       if (ui.heights[field]) element.style.height = ui.heights[field];
+      const fit = () => {
+        if (!element.isConnected || !element.scrollHeight) return;
+        const stretched = Number.parseFloat(ui.heights[field]) || 0;
+        element.style.height = 'auto';
+        const need = element.scrollHeight + 2;
+        element.style.height = `${Math.max(need, stretched)}px`;
+      };
+      element.addEventListener('input', fit);
       element.addEventListener('pointerup', () => { if (element.style.height) ui.heights[field] = element.style.height; });
+      (globalThis.requestAnimationFrame ?? setTimeout)(fit);
     }
     return element;
   }
 
   const taken = field => { const value = String(ui.drafts[field] ?? '').trim(); delete ui.drafts[field]; return value; };
+
+  function selectOf(options, current, onPick, title) {
+    const select = node('select', 'text_pole');
+    select.title = title;
+    select.setAttribute('aria-label', title);
+    for (const [id, name] of Object.entries(options)) { const option = node('option', null, name); option.value = id; select.append(option); }
+    select.value = current;
+    select.addEventListener('change', () => onPick(select.value));
+    return select;
+  }
 
   function row(...children) {
     const element = node('div', 'ku-lg-acts');
@@ -280,6 +315,7 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
     const chosen = [...ui.who].filter(id => data.state.entities?.[id]);
     page.append(node('div', 'ku-lg-note', 'Что нравится, не нравится и недопустимо. Выберите одного человека, пару или компанию. Модель видит это в любой сцене, где они вместе, и это одна из причин, почему может завязаться близость.'));
     page.append(peopleToggles(data, ui.who, (id, on) => { if (on) ui.who.add(id); else ui.who.delete(id); }));
+    if (openTemplates) page.append(row(button('⚙ Шаблоны', '', () => openTemplates('tastes'), 'Свои наборы вкусов и варианты кубика близости')));
     if (!chosen.length) {
       const all = listTastes(data.state);
       page.append(box(`Уже записано · ${all.length}`, ...(all.length ? all.map(subject => button(`${subject.label} · ${subject.items.length}`, '', () => { ui.who = new Set(subject.ids); redraw(); })) : [node('div', 'ku-lg-note', 'Пока пусто.')])));
@@ -303,18 +339,27 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
     }
     ui.tasteKind ??= 'like';
     ui.tasteAware ??= 'known';
+    const kindRows = () => [
+      row(...Object.entries(TASTE_KINDS).map(([id, name]) => button(name, ui.tasteKind === id ? 'ku-lg-main' : '', () => { ui.tasteKind = id; redrawKeep(); }))),
+      row(...Object.entries(TASTE_AWARE).map(([id, name]) => button(name, ui.tasteAware === id ? 'ku-lg-main' : '', () => { ui.tasteAware = id; redrawKeep(); }))),
+    ];
     page.append(box('Добавить',
       input('taste', '', 'Например: когда его держат за запястья'),
-      row(...Object.entries(TASTE_KINDS).map(([id, name]) => button(name, ui.tasteKind === id ? 'ku-lg-main' : '', () => { ui.tasteKind = id; redraw(); }))),
-      row(...Object.entries(TASTE_AWARE).map(([id, name]) => button(name, ui.tasteAware === id ? 'ku-lg-main' : '', () => { ui.tasteAware = id; redraw(); }))),
+      ...kindRows(),
       row(button('＋ Добавить', 'ku-lg-main', () => { const text = taken('taste'); if (text) run('onTaste', { action: 'add', key, text, kind: ui.tasteKind, aware: ui.tasteAware }); }))));
-    const sets = data.tasteSets ?? [];
-    page.append(box(`Шаблоны вкусов · ${sets.length}`,
-      node('div', 'ku-lg-note', 'Набор вкусов под именем, не привязанный к чату: сохраните его с выбранного героя или пары и вставьте кому угодно, в том числе в другом чате. Уже записанное не затрается.'),
+    const seen = new Set(mine.map(item => String(item.text).replace(/\s+/g, ' ').trim().toLocaleLowerCase('ru-RU')));
+    const done = set => set.items.length > 0 && set.items.every(item => seen.has(String(item.text).replace(/\s+/g, ' ').trim().toLocaleLowerCase('ru-RU')));
+    const allSets = data.tasteSets ?? [];
+    const sets = allSets.filter(set => !done(set));
+    page.append(box(`Шаблоны вкусов · ${sets.length}${allSets.length > sets.length ? ` (уже вставлено: ${allSets.length - sets.length})` : ''}`,
+      node('div', 'ku-lg-note', 'У каждого шаблона свой выбор: вид и знание, потом «Применить»; вставленный шаблон из списка уходит. Набор вкусов под именем, не привязанный к чату: сохраните его с выбранного героя или пары и вставьте кому угодно, в том числе в другом чате. Уже записанное не затрается.'),
       ...sets.map(set => {
         const element = node('div', 'ku-rc-fact');
-        element.append(node('div', 'ku-lg-text', `${set.name} · ${set.items.length}`), row(
-          button('Применить к: ' + names, 'ku-lg-main', () => run('onTaste', { action: 'applySet', key, id: set.id }, 'Вкусы добавлены.'), set.items.map(item => item.text).join('; ')),
+        const pick = (ui.setPick[set.id] ??= { kind: 'like', aware: 'known' });
+        element.append(node('div', 'ku-lg-text', set.items.length === 1 ? set.items[0].text : `Набор «${set.name}» · ${set.items.length}`), ...(set.items.length > 1 ? [node('div', 'ku-lg-note', set.items.map(item => item.text).join('; '))] : []), row(
+          selectOf(TASTE_KINDS, pick.kind, id => { pick.kind = id; }, 'Вид'),
+          selectOf(TASTE_AWARE, pick.aware, id => { pick.aware = id; }, 'Знает ли о себе'),
+          button('Применить к: ' + names, 'ku-lg-main', () => run('onTaste', { action: 'applySet', key, id: set.id, kind: pick.kind, aware: pick.aware }, 'Вкусы добавлены.'), set.items.map(item => item.text).join('; ')),
           button('🗑', 'ku-lg-del', () => run('onTaste', { action: 'removeSet', id: set.id }))));
         return element;
       }),
@@ -745,6 +790,7 @@ export function createBetween({ panes, rerender, view, call, chatKey, openStudio
 
   function renderInto(container, mode = 'pairs') {
     const inWindow = mode === 'window';
+    lastContainer = container;
     container.replaceChildren();
     const page = node('div', inWindow ? 'ku-bw' : 'ku-lg-page ku-rc-page');
     if (inWindow) { windowBox = container; container.append(node('style', null, WINDOW_STYLE)); }

@@ -28,7 +28,7 @@ const SHELVES = lookup(Object.entries(WARDROBE_SHELVES), SHELF_ALIASES);
 const GENDERS = lookup(Object.entries(WARDROBE_GENDERS), GENDER_ALIASES);
 const CATEGORIES = lookup(WARDROBE_CATEGORIES);
 
-/** Pictures of the library's things (not clothes) live in their own folder of the tree: «Гардероб/Вещи». */
+/** The old folder «Гардероб/Вещи» of the things library: no longer made; its pictures became cards of «Предметы» and the empty folder is removed. */
 export const THINGS_DIR = 'Вещи';
 
 /**
@@ -41,7 +41,7 @@ export function inboxDirectories() {
 
 /** Every possible folder of the tree, relative to «Гардероб». */
 export function allInboxDirectories() {
-  const dirs = [THINGS_DIR];
+  const dirs = [];
   for (const gender of Object.values(WARDROBE_GENDERS)) {
     for (const [, section] of WARDROBE_CATEGORIES) dirs.push(`${gender}/${section}`);
   }

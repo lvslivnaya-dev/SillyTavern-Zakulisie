@@ -20,6 +20,8 @@ import { renderPlanCard } from './encyclopedia-plan.js';
 import { cardChoices, personaGone } from '../../core/world-cards.js';
 import { createWorldAuPane } from './encyclopedia-au.js';
 import { createInboxPanel } from './encyclopedia-inbox.js';
+import { LOREBOOK_STYLE, createLorebookPane } from './encyclopedia-lorebook.js';
+import { NOTEBOOK_STYLE, createNotebookPane } from './encyclopedia-notebook.js';
 import { createWorldPassportPane } from './encyclopedia-passport.js';
 import { IMPORTANCE } from '../../core/world-passport.js';
 import { RESOURCE_FIELD, RESOURCE_KINDS, pictureKey, resourceKinds } from '../../core/resource-kinds.js';
@@ -411,7 +413,12 @@ export function createEncyclopediaPages(ctx) {
     passport.setAttribute('aria-pressed', String(s.showAu));
     const tagLists = button('', 'icon', openTags, 'Теги: списки тегов каждой подкатегории, создать и удалить');
     tagLists.append(icon('hash'));
-    return { middle, tools: [tagLists, passport] };
+    // a world that got a lorebook has its notebook: every entry as it was written, in a panel at the side
+    const notes = world.notebook?.notes?.length
+      ? button('', `icon ke-passbtn${s.notebookOpen ? ' on' : ''}`, () => { s.notebookOpen = !s.notebookOpen; ctx.render(); }, 'Блокнот: все записи загруженного лорбука, перенесённые приглушены')
+      : null;
+    if (notes) { notes.append(icon('notebook')); notes.setAttribute('aria-pressed', String(Boolean(s.notebookOpen))); }
+    return { middle, tools: [...(notes ? [notes] : []), tagLists, passport] };
   }
   if (ctx.headerExtras) ctx.headerExtras.encyclopedia = headerExtras;
 
@@ -439,6 +446,7 @@ export function createEncyclopediaPages(ctx) {
       ...(s.showAu || s.mapOpen ? [searchTool('world')] : []),
       ...renderTranslateAll(data),
       element('span', { className: 'ku-push' }),
+      ...(s.showAu || s.mapOpen ? [] : [button('📚 Лорбук', 'btn small', () => { s.lorebook = true; s.openId = ''; ctx.render(); }, 'Загрузить лорбук из классической таверны в этот мир: записи сами разложатся по категориям')]),
       ...adding,
     ]);
   }
@@ -1770,6 +1778,8 @@ export function createEncyclopediaPages(ctx) {
   // ---- Page ----------------------------------------------------------------------------------
 
   const inbox = createInboxPanel({ ctx, exchange: () => enc()?.exchange ?? null, attempt, setStatus });
+  const lorebook = createLorebookPane({ ctx, enc, attempt, setStatus, typeLabels: TYPE_LABELS, ruleLabels: RULE_LABELS, afterImport: () => { s.notebookOpen = true; } });
+  const notebook = createNotebookPane({ ctx, enc, setStatus });
   const passportPane = createWorldPassportPane({ ctx, enc, attempt, setStatus, au: auPane });
 
   // ---- Search of the whole encyclopedia ------------------------------------------------------
@@ -1841,7 +1851,16 @@ export function createEncyclopediaPages(ctx) {
     ]);
   }
 
+  /** The page, and beside it the notebook of the world when it has one and is open: the page narrows, the panel slides in. */
   function renderEncyclopedia() {
+    const view = renderEncyclopediaMain();
+    const api = enc();
+    const world = s.notebookOpen && api?.status === 'ready' && s.worldId && !s.lorebook ? api.data?.worlds.find(item => item.id === s.worldId) : null;
+    if (!world?.notebook?.notes?.length) return view;
+    return element('div', { className: 'ke-withnotes' }, [element('div', { className: 'ke-nb-main' }, [view]), notebook.render(world, () => { s.notebookOpen = false; ctx.render(); })]);
+  }
+
+  function renderEncyclopediaMain() {
     const view = element('div', { className: 'ke-page' });
     const api = enc();
     if (!api) { view.append(notice('Энциклопедия недоступна', 'Окно не подключено к хранилищу.')); return view; }
@@ -1885,6 +1904,11 @@ export function createEncyclopediaPages(ctx) {
       return view;
     }
     api.setActiveWorld?.(s.worldId);
+    if (s.lorebook) {
+      const target = data.worlds.find(item => item.id === s.worldId);
+      if (target) { view.append(lorebook.render(target, () => { s.lorebook = false; ctx.render(); })); return view; }
+      s.lorebook = false;
+    }
     let plan = null;
     try { plan = api.plan(); } catch (error) { console.warn('[Zakulisie] The plan of the encyclopedia could not be made.', error); }
     view.append(renderToolbar(data));
@@ -1908,6 +1932,10 @@ export function createEncyclopediaPages(ctx) {
   function resetEncyclopedia() {
     Object.assign(s, { archive: '', worldId: '', openId: '', sectionId: '', query: '', shown: PAGE, renaming: false, picking: false, picked: new Set(), people: '', showAu: false, addInside: '', cardTab: 'sections', moveOpen: '', shelfPicked: new Set(), shelfTarget: '', everywhere: false, allQuery: '', mapOpen: false, showTags: false });
     s.tags.clear(); s.allTags.clear();
+    s.lorebook = false;
+    s.notebookOpen = false;
+    lorebook.reset();
+    notebook.reset();
     people.reset();
     worlds.reset();
   }
@@ -1915,7 +1943,7 @@ export function createEncyclopediaPages(ctx) {
   return { renderEncyclopedia, resetEncyclopedia };
 }
 
-export const ENCYCLOPEDIA_STYLE = `
+export const ENCYCLOPEDIA_STYLE = `${LOREBOOK_STYLE}${NOTEBOOK_STYLE}
 .ke-plan{display:flex;flex-direction:column;gap:10px;min-width:0}
 .ke-plan-make select,.ke-plan-tools select{width:auto;flex:0 0 auto}
 .ke-plan-tools input{width:auto;flex:1 1 220px}

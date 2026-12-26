@@ -4,12 +4,13 @@ import { addTaste, applyTasteSet, putTasteSet, tasteTemplate } from '../src/core
 
 const state = { ui: {}, entities: { a: { name: 'А' }, b: { name: 'Б' } } };
 
-test('a template keeps text, kind and awareness, and refuses an empty one', () => {
+test('a template keeps only the words (once), and refuses an empty one', () => {
   let tastes = addTaste(state, 'a', { text: 'когда держат за запястья', kind: 'like', aware: 'hidden' }).tastes;
   tastes = addTaste({ ...state, ui: { tastes } }, 'a', { text: 'унижение', kind: 'limit' }).tastes;
   const template = tasteTemplate('  Покорный ', tastes.a.items);
   assert.equal(template.name, 'Покорный');
-  assert.deepEqual(template.items.map(item => [item.text, item.kind, item.aware]), [['когда держат за запястья', 'like', 'hidden'], ['унижение', 'limit', 'known']]);
+  assert.deepEqual(template.items, [{ text: 'когда держат за запястья' }, { text: 'унижение' }]);
+  assert.equal(tasteTemplate('Д', [{ text: 'а' }, { text: ' А ' }]).items.length, 1);
   assert.equal(tasteTemplate('', tastes.a.items), null);
   assert.equal(tasteTemplate('x', []), null);
 });
@@ -32,4 +33,11 @@ test('applying a template adds to another subject and skips what is already ther
   assert.equal(second.added, 0);
   assert.equal(first.tastes.b.items.length, 2);
   assert.equal(state.ui.tastes, undefined);
+});
+
+test('kind and awareness are chosen when a template is put in', () => {
+  const template = tasteTemplate('Т', [{ text: 'шея' }, { text: 'крик' }]);
+  const result = applyTasteSet(state, 'b', template, { kind: 'limit', aware: 'hidden' });
+  assert.deepEqual(result.tastes.b.items.map(item => [item.text, item.kind, item.aware]), [['шея', 'limit', 'hidden'], ['крик', 'limit', 'hidden']]);
+  assert.deepEqual(applyTasteSet(state, 'b', template).tastes.b.items.map(item => [item.kind, item.aware]), [['like', 'known'], ['like', 'known']]);
 });

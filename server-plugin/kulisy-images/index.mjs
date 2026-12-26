@@ -472,7 +472,7 @@ export function createHandlers({ platform = process.platform, browse = browseWin
       }
     },
 
-    /** The old folders «Персона»/«Персонажи»: what is empty in them goes; a folder with any file stays. */
+    /** The old folders («Гардероб/Персона», «Персонажи», «Вещи» and «Библиотека/Вещи»): what is empty in them goes; a folder with any file stays. */
     async treeTidy(request, response) {
       try {
         const current = await readyFolder(request);
@@ -486,7 +486,8 @@ export function createHandlers({ platform = process.platform, browse = browseWin
           try { await fsp.rmdir(dir); removed += 1; }
           catch { /* not empty, or held open: it stays */ }
         };
-        for (const name of ['Персона', 'Персонажи']) await prune(path.join(current.folder, TREES.wardrobe.root, name));
+        for (const name of ['Персона', 'Персонажи', 'Вещи']) await prune(path.join(current.folder, TREES.wardrobe.root, name));
+        await prune(path.join(current.folder, TREES.library.root, 'Вещи'));
         response.send({ ok: true, removed });
       } catch (error) {
         fail(response, 500, error?.message ?? String(error));

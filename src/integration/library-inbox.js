@@ -28,14 +28,14 @@ const SEGMENT = /^[\p{L}\p{N}][\p{L}\p{N} _.()-]{0,59}$/u;
 const usable = name => SEGMENT.test(name) && !/^\.+$/.test(name) && !name.endsWith('.');
 
 /**
- * The folders of the tree for this library: 'Места', 'Места/Кафе', 'Места/Кафе/Терраса', … and the same for 'Вещи'.
+ * The folders of the tree for this library: 'Места', 'Места/Кафе', 'Места/Кафе/Терраса', … (things are cards of the wardrobe now: no 'Вещи' shelf).
  * A folder is made on a shelf only when something of that kind lies in it (or deeper): a place in «Кафе» makes «Места/Кафе»,
  * not «Вещи/Кафе» too. Empty library folders have no folder on the computer until there is something to put in.
  */
 export function libraryDirectories(library) {
   const dirs = [];
   const folders = (library?.folders ?? []).filter(folder => !folder.persona);
-  const kinds = { 'Места': library?.locations ?? [], 'Вещи': library?.items ?? [] };
+  const kinds = { 'Места': library?.locations ?? [] };
   for (const [label, entries] of Object.entries(kinds)) {
     dirs.push(label);
     // the folders that hold something of this kind, with all the folders above them

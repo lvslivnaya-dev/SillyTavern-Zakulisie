@@ -186,11 +186,10 @@ test('«Сейчас в сцене»: who is on stage with what they wear; a cli
     assert.equal(shadow.querySelector('.ku-sort select').value, 'character', 'the order «По персонажу» is on');
     shadow.querySelector('.ku-schip').click();
     assert.equal(shadow.querySelector('.ku-schip').getAttribute('aria-pressed'), 'false');
-    const things = [...shadow.querySelectorAll('.ku-wsb')].find(node => node.textContent.startsWith('Старые вещи'));
-    assert.ok(things, 'the section «Старые вещи» is in the list');
-    things.click();
-    assert.ok(shadow.querySelector('.ku-wsb-things.on'));
-    assert.ok(shadow.querySelector('.ku-lib'), 'the things of the library are listed');
+    assert.equal([...shadow.querySelectorAll('.ku-wsb')].some(node => node.textContent.startsWith('Старые вещи')), false, 'the old things library has no tab any more');
+    studio.show('items');
+    assert.match(shadow.textContent, /Вещи в этом чате/, 'what the heroes hold now is still reachable (from the scene)');
+    assert.equal(shadow.querySelector('.ku-lib'), null, 'the old library of things is not listed');
     assert.equal(byText('Собрать образ'), undefined, 'the clothes toolbar is not shown on «Вещи»');
   } finally { studio.destroy(); }
 });

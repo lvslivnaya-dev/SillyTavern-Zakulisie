@@ -57,6 +57,7 @@ const PATHS = {
   castle: '<path d="M4 20V6h3v3h3V6h4v3h3V6h3v14zM10 20v-5h4v5"/>',
   map: '<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18"/>',
+  notebook: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5v17M12.5 8h3.5M12.5 12h3.5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   quillbook: '<path d="M4 18V5a2 2 0 0 1 2-2h8v13H6a2 2 0 0 0 0 4h10v-3"/><path d="M22 3c-4 1-6 4-6 9l-1 4 2-4c3-1 5-4 5-9z"/>',

@@ -166,7 +166,7 @@ function chipButton(text, action, data = {}, title = '', className = 'ku-dir-btn
  *                  secrets: [{ eventId, label, text }] }
  * eventIdeas() → [text]: today's calendar events, offered as ready scene events.
  */
-export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceRole, onDiceAuto, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onFork, onWish, onIdea, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onNudgeOff, onCalendarSave, onCalendarRemove, onCalendarToday,
+export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceRole, onDiceAuto, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onFork, onWish, onIdea, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onNudgeOff, onCalendarSave, onCalendarRemove, onCalendarToday,
   onCue, onRemoveCue, onKickNow, onToggleOpen, onRoll, onSecret, onCastLook, onCompanion, onFavorite, onNotes, onPlan, describe, eventIdeas }) {
   // The panel's own state: what is selected and typed survives every re-render.
   const fresh = () => ({ diceWho: '', diceOpen: '', pop: '', popAt: null, popPane: '', stageNote: null, diceAdd: '', diceDraft: '', clock: null, selected: '', pane: '', wait: 0, draft: '', eventDraft: '', sceneDraft: '', noteDraft: '', noteEvery: 0, frameMore: false, noteFold: {}, noteEdit: null, planAmount: 1, planUnit: 'day', planWithin: false, planText: '', planGenre: '', wxFrom: 0, wxDays: 1, wxTemp: '', wxText: '', placeDraft: '', placeId: '', skip: 'none', sceneCast: [], songFind: '', calDay: '', calForm: null, story: false, steps: [''] });
@@ -445,6 +445,7 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
       case 'dir-quest-push': Promise.resolve(onQuestPush?.({ questId: data.questId })).then(() => rerender()); return true;
       case 'dir-quest-new': questFocus.fresh = { push: data.push === 'yes' }; onOpenStudio?.('quests'); return true;
       case 'dir-dice-send': Promise.resolve(onDiceSend?.()).then(() => rerender()); return true;
+      case 'dir-dice-templates': onTemplates?.('dice'); return true;
       case 'dir-dice-clear': Promise.resolve(onDiceClear?.()).then(() => rerender()); return true;
       case 'dir-dice-add-open': ui.diceAdd = ui.diceAdd === data.group ? '' : data.group; ui.diceDraft = ''; rerender(); return true;
       case 'dir-dice-add-save': {
@@ -1611,7 +1612,8 @@ export function mountChatOverlay({ onWhere, onConditionOff, onCycle, onHeight, o
     const auto = chipButton(dice.autoEach ? '☑ авто' : '☐ авто', 'dir-dice-auto', {}, 'Каждый ответ в сцене близости новый бросок: место остаётся, закрепленное остаётся', `ku-db-auto${dice.autoEach ? ' on' : ''}`);
     auto.setAttribute('aria-pressed', String(Boolean(dice.autoEach)));
     foot.append(chipButton(dice.picks.length ? '🎲 Перебросить' : '🎲 Бросить', 'dir-dice-roll', {}, 'Бросить заново всё, кроме закреплённого', 'ku-db-roll'),
-      chipButton(dice.sent ? '✓' : '▶', 'dir-dice-send', {}, dice.sent ? 'Отправлено: действует на следующий ответ' : 'Отправить выбранное на следующий ответ', 'ku-db-send'), auto);
+      chipButton(dice.sent ? '✓' : '▶', 'dir-dice-send', {}, dice.sent ? 'Отправлено: действует на следующий ответ' : 'Отправить выбранное на следующий ответ', 'ku-db-send'), auto,
+      chipButton('⚙', 'dir-dice-templates', {}, 'Шаблоны: свои варианты кубика и наборы вкусов', 'ku-db-tpl'));
     bar.append(foot);
     return bar;
   }

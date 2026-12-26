@@ -157,6 +157,7 @@ import { generateClimate, generateWeatherDays } from './src/integration/weather-
 import { generateCalendarTemplate, generateHolidays } from './src/integration/calendar-generation.js';
 import { buildScenePrompt, looksFit, sceneShortage, LOOKS_RANGE } from './src/integration/world-prompt.js';
 import { createTokenCounter } from './src/integration/token-counter.js';
+import { createTemplatesWindow } from './src/integration/templates-window.js';
 import { createBudget, normalizeBudget } from './src/core/budget.js';
 import { placesForChronicle, rulesForChronicle } from './src/core/worlds-facts.js';
 import { liveData } from './src/core/worlds.js';
@@ -182,7 +183,7 @@ import {
   LIBRARY_IMAGE_FOLDER, browseImageFolder, copyImageTo, deleteWardrobeImage, folderStorageStatus, isTreeImage, listInbox, moveTreeImage, prepareInbox, removeOldShelfFolders,
   setImageFolder, storedImageForModel, fileToDataUrl, shrinkDataUrl, VISION_MAX_SIDE, treeDirOf, uploadToTree, uploadWardrobeImage, uploadFullImage, imageUrl,
 } from './src/integration/wardrobe-images.js';
-import { inboxDirectories, newThingFiles, newTreeFiles, placeFromPath, THINGS_DIR, treeDirFor } from './src/integration/wardrobe-inbox.js';
+import { inboxDirectories, newTreeFiles, placeFromPath, treeDirFor } from './src/integration/wardrobe-inbox.js';
 import { libraryDirectories, newLibraryFiles } from './src/integration/library-inbox.js';
 import { countImages, moveImages, tidyOldShelves } from './src/integration/image-move.js';
 import { TEST_IMAGE, TEST_PROMPT, askAboutImage, listVisionChoices, visionSettings } from './src/integration/vision.js';
@@ -696,6 +697,7 @@ async function initKulisy() {
   let heroPick = '';
   let lengthPick = '';
   let kickNote = '';
+  let noteTimer = 0;
   /** The interceptor raises it when a main generation starts; the first request that follows takes the changed length limit. */
   let lengthPending = false;
   const shotsActive = () => [...armedShots].some(id => id !== 'push') || Boolean(heroPick) || Boolean(lengthPick);
@@ -724,7 +726,12 @@ async function initKulisy() {
     onToggle: id => { if (armedShots.has(id)) armedShots.delete(id); else armedShots.add(id); afterShotChange(); },
     onHero: id => { heroPick = id; afterShotChange(); },
     onLength: id => { lengthPick = id; afterShotChange(); },
-    onNote: text => { kickNote = String(text ?? '').slice(0, 500); afterShotChange(); },
+    // typing: the words are kept at once, the prompt is rebuilt once she stops (not on every letter: that froze the page)
+    onNote: text => {
+      kickNote = String(text ?? '').slice(0, 500);
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => { try { refreshPrompt(); } catch (error) { console.warn('[Zakulisie] The prompt was not rebuilt after the note.', error); } }, 700);
+    },
     heroOptions: () => presentIds(state).filter(id => state.entities?.[id]?.name && id !== state.ui?.personaId).map(id => [id, state.entities[id].name]),
   });
   function releaseKick() { lengthPending = false; if (!shotsActive()) return; for (const id of [...armedShots]) if (id !== 'push') armedShots.delete(id); heroPick = ''; lengthPick = ''; kickNote = ''; afterShotChange(); }
@@ -3685,10 +3692,20 @@ ${replyText}` });
       const library = locationLibrary.get();
       if (!(library?.items ?? []).length) return;
       const moved = itemsToCards(wardrobeStore.get(), library, settings.itemsInWardrobe ?? []);
-      if (!moved.moved.length) return;
+      if (!moved.moved.length) {
+        // taken earlier, the old records still lie in the library: they go now
+        const taken = new Set((settings.itemsInWardrobe ?? []).map(String));
+        if ((library.items ?? []).some(item => taken.has(String(item.id)))) locationLibrary.set({ ...library, items: library.items.filter(item => !taken.has(String(item.id))) });
+        return;
+      }
       wardrobeStore.set(moved.wardrobe);
       settings.itemsInWardrobe = [...(settings.itemsInWardrobe ?? []), ...moved.moved];
+      // the old records go: the things live as cards of «Предметы» now (their pictures are carried there by the folder tidy below)
+      const gone = new Set(settings.itemsInWardrobe.map(String));
+      locationLibrary.set({ ...library, items: (library.items ?? []).filter(item => !gone.has(String(item.id))) });
       context.saveSettingsDebounced();
+      // the pictures lie in the old «Вещи» folder: after the check that may be running, tidy them into the sections
+      Promise.resolve(inboxChecking).catch(() => {}).finally(() => { try { refreshInbox(); } catch { /* the next focus will do it */ } });
       logEvent('info', `Вещи из библиотеки стали карточками гардероба: ${moved.moved.length}`);
     } catch (error) { logEvent('warn', 'Вещи библиотеки не перенесены в гардероб', error); }
   }
@@ -4589,8 +4606,8 @@ ${replyText}` });
       ? state.operations.filter(operation => operation.messageId === String(messageIndex)).map(operation => ({ id: operation.id, text: changeLabel(operation) })) : [];
     const found = message.extra?.[IDEA_EXTRA];
     const idea = found?.about && state.entities[found.entityId] ? { ...found, name: state.entities[found.entityId].name } : null;
-    // a swipe is offered for a reply that answers a post (not for the greeting)
-    const canSwipe = messageIndex > 0 && typeof SillyTavern.getContext().swipe?.right === 'function';
+    // a swipe is offered under the last reply, the opening post of the chat too
+    const canSwipe = typeof SillyTavern.getContext().swipe?.right === 'function';
     return speed || changes.length || idea || canSwipe ? { messageIndex, speed, changes, idea, canSwipe } : null;
   }
 
@@ -5030,9 +5047,9 @@ ${replyText}` });
     },
     notify: text => globalThis.toastr?.success?.(text, 'Закулисье'),
     // Pictures of places and things: the same server folder rules and the same picture model as the wardrobe.
-    // In the folder, a thing's picture goes to «Гардероб/Вещи»; places and the rest stay in the library folder.
+    // In the folder, a thing's picture goes to «Гардероб/Унисекс/Предметы»; places and the rest stay in the library folder.
     upload: (dataUrl, name, kind) => (settings.imageStorage === 'folder' && kind === 'items'
-      ? uploadToTree(SillyTavern.getContext(), dataUrl, THINGS_DIR, name)
+      ? uploadToTree(SillyTavern.getContext(), dataUrl, treeDirFor({ gender: 'unisex', category: 'things' }), name)
       : uploadWardrobeImage(SillyTavern.getContext(), dataUrl, name, LIBRARY_IMAGE_FOLDER, settings.imageStorage)),
     removeImage: path => deleteWardrobeImage(SillyTavern.getContext(), path),
     imageForModel: path => storedImageForModel(path),
@@ -5276,7 +5293,7 @@ ${replyText}` });
           }
           const listed = await listInbox();
           const clothes = newTreeFiles(listed, wardrobeStore.get().cards);
-          const things = newThingFiles(listed, locationLibrary.get().items);
+          const things = [];
           // where the new pictures lie: the wardrobe page tells the sections and badges them
           const places = clothes.map(file => { const { shelf, gender, category } = placeFromPath(file.path); return { shelf, gender, category }; });
           next = { available: true, count: clothes.length + things.length, places, things: things.length, reason: '' };
@@ -5328,9 +5345,9 @@ ${replyText}` });
     isTreeImage,
     treeDirOf,
     inbox: { list: () => listInbox() },
-    // Pictures of «Гардероб/Вещи» become things of the library.
+    // The old folder «Гардероб/Вещи» is gone: nothing waits there any more.
     things: {
-      pending: files => newThingFiles(files, locationLibrary.get().items),
+      pending: () => [],
       import: (files, options) => libraryCallbacks.onLibraryImportThings({ files, ...options }),
     },
     removeImage: path => deleteWardrobeImage(SillyTavern.getContext(), path),
@@ -6112,6 +6129,17 @@ ${replyText}` });
       refreshPrompt();
       notify();
     },
+    onTemplatesView: () => ({
+      groups: describeGroups(settings.intimacyDice),
+      sets: (settings.tasteSets ?? []).map(set => ({ id: set.id, name: set.name, items: (set.items ?? []).map(item => ({ text: item.text })) })),
+    }),
+    onTasteSetMake: ({ name, items }) => {
+      const template = tasteTemplate(name, items);
+      if (!template) throw new Error('Нужно имя набора и хотя бы один вкус.');
+      settings.tasteSets = putTasteSet(settings.tasteSets, template);
+      SillyTavern.getContext().saveSettingsDebounced();
+      notify();
+    },
     onTaste: async ({ action, ids, key: given, id, text, kind, aware, name }) => {
       if (action === 'removeSet') {
         settings.tasteSets = (settings.tasteSets ?? []).filter(set => set.id !== id);
@@ -6133,7 +6161,7 @@ ${replyText}` });
       if (action === 'applySet') {
         const template = (settings.tasteSets ?? []).find(set => set.id === id);
         if (!template) throw new Error('Шаблон не найден.');
-        const result = applyTasteSet(state, key, template);
+        const result = applyTasteSet(state, key, template, { kind, aware });
         if (!result.added) throw new Error('Всё из шаблона уже записано.');
         tastes = result.tastes;
       } else if (action === 'add') {
@@ -8127,7 +8155,10 @@ ${replyText}` });
   }
 
   const LEAK_ACTIONS = { swipe: 'onLeakSwipe', knows: 'onLeakKnows', dismiss: 'onLeakDismiss' };
+  // «Шаблоны»: the ready phrases of the intimacy dice and the saved sets of tastes, one window for the dock and for the page «Вкусы»
+  const templatesWindow = createTemplatesWindow({ call: (op, payload) => callbacks[op](payload), notify: (text, danger) => drawerNotify(text, danger) });
   const chatOverlay = mountChatOverlay({
+    onTemplates: tab => templatesWindow.open(tab),
     onStage: payload => Promise.resolve(worldCallbacks.onSetStage(payload)).then(() => diceResend()).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onDiceRelease: ({ group, option }) => diceRelease(group, option),
     onWhere: payload => editWhereabouts(payload).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
@@ -8482,6 +8513,7 @@ ${replyText}` });
     call: (op, payload) => callbacks[op](payload),
     chatKey: () => SillyTavern.getContext().getCurrentChatId?.() ?? '',
     openStudio: () => openStudioTab('headcanons'),
+    openTemplates: tab => templatesWindow.open(tab),
     notify: drawerNotify,
   });
   extraPaneHooks.plaque = () => { between.renderPlaque(); maybeReview(); };

@@ -29,10 +29,10 @@ function needsMove({ path, card }, to) {
   return card ? !isTreeImage(path) : storageOf(path) === 'server';
 }
 
-const OLD_SHELF = new RegExp(`^${TREE_PREFIX}(?:Персона|Персонажи)/`, 'i');
+const OLD_SHELF = new RegExp(`^${TREE_PREFIX}(?:Персона|Персонажи|Вещи)/`, 'i');
 
 /**
- * Pictures still lying in the old folders «Гардероб/Персона» and «Гардероб/Персонажи» go to «<пол>/<раздел>» of their card,
+ * Pictures still lying in the old folders «Гардероб/Персона», «Гардероб/Персонажи» and «Гардероб/Вещи» go to «<пол>/<раздел>» of their card,
  * and the cards follow them. A run cut short is finished by the next one: a file already moved, whose new path was not
  * saved, is found by its name in the new place.
  * deps: { getWardrobe(), setWardrobe(next), list() → [{ public }], move(path, dir) → new path, log?(level, text, error) }
