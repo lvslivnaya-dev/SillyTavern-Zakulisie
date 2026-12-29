@@ -244,7 +244,7 @@ test('director: «🎬 Новый кадр» collects text, time, place and cast
   } finally { overlay.unmount(); }
 });
 
-test('the scene type stands right of the input as three icons, and the window head does not repeat it', async () => {
+test('the scene type is three icons in the strip under the dock, and the window head does not repeat it', async () => {
   const modes = [];
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onSceneMode: mode => { modes.push(mode); } });
   try {
@@ -252,7 +252,7 @@ test('the scene type stands right of the input as three icons, and the window he
     const bar = withDock(document.getElementById('ku-scene-chips'));
     assert.equal(bar.querySelector('.ku-dir-mode'), null, 'no card of the kind of scene in the drawer: it is beside the input');
     assert.equal(tileOf(bar, 'Тип'), undefined, 'no tile of its own');
-    const buttons = [...document.querySelectorAll('#ku-hud-right [data-ku-action="dir-mode"]')];
+    const buttons = [...document.querySelectorAll('#ku-modes [data-ku-action="dir-mode"]')];
     assert.deepEqual(buttons.map(item => item.textContent), ['☕', '⚔', '🔥'], 'icons without words');
     assert.deepEqual(buttons.map(item => item.getAttribute('aria-pressed')), ['false', 'false', 'true']);
     assert.match(buttons[1].title, /Бой/);
@@ -434,15 +434,15 @@ test('a quest guess goes under the reply with Add / No, and answers carry the hi
   } finally { overlay.unmount(); }
 });
 
-test('the heat is a thin scale right of the input; the right button opens the menu that nudges, sets, locks and resets it', async () => {
+test('the heat is a thin scale in the strip under the dock; the right button opens the menu that nudges, sets, locks and resets it', async () => {
   const calls = [];
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onHeat: payload => { calls.push(payload); } });
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   try {
     overlay.render(view({ heat: { value: 72, label: 'накалено', lock: false, why: 'ссора' }, director: { open: true } }));
     assert.equal(document.getElementById('ku-scene-chips').querySelector('.ku-dir-heat'), null, 'no heat card in the drawer');
-    const meter = document.querySelector('#ku-hud-right .ku-heat-meter');
-    assert.equal(meter.querySelector('.ku-heat-fill-v').style.height, '72%');
+    const meter = document.querySelector('#ku-modes .ku-heat-meter');
+    assert.equal(meter.querySelector('.ku-heat-fill-h').style.width, '72%');
     assert.match(meter.title, /72 · накалено/);
     assert.equal(document.getElementById('ku-pop'), null, 'closed until the right button');
     meter.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 60 }));

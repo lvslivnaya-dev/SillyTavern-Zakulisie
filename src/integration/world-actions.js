@@ -226,7 +226,7 @@ export function createWorldCallbacks(deps) {
 
     // ---- Slips: the four answers -------------------------------------------
     onSlipSwipe: async ({ messageIndex, slipIndex }) => {
-      slipOf(messageIndex, slipIndex);
+      const slip = slipOf(messageIndex, slipIndex);
       await deps.swipe(messageIndex);
     },
     onSlipEdit: ({ messageIndex }) => deps.editMessage(messageIndex),

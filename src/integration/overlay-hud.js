@@ -4,10 +4,11 @@
  *   - the one-shot buttons left of the input field (kick-button.js) and two columns right of it: the pages (chronicle book, secrets, quests, settings)
  *     and the kind of scene with the heat meter,
  *   - the dock at the left wall: the scene card (time, date, weather, place) with the drawers glued above it (a new frame, between them, canon),
+ *     and under it a strip of the same width: the kind of scene (calm, fight, intimate) and the heat meter,
  *   - one popover (a hero's menu, the heat menu) and the chronicle window that stays until the book is pressed again.
  * All text is set with textContent; actions are the data-ku-action buttons that chat-overlay.js already handles.
  */
-const IDS = { cast: 'ku-cast', left: 'ku-hud-left', right: 'ku-hud-right', dock: 'ku-dock', pop: 'ku-pop', book: 'ku-book' };
+const IDS = { cast: 'ku-cast', left: 'ku-hud-left', right: 'ku-hud-right', dock: 'ku-dock', modes: 'ku-modes', pop: 'ku-pop', book: 'ku-book' };
 const BOOK_KEY = 'zakulisie-book-geometry';
 
 function el(tag, className, text) {
@@ -71,6 +72,8 @@ export function createHud({ onClosePopover, bind }) {
     const box = form.getBoundingClientRect();
     const hidden = box.width === 0 || box.height === 0;
     dock.style.visibility = hidden ? 'hidden' : 'visible';
+    const hiddenStrip = byId(IDS.modes);
+    if (hidden && hiddenStrip) hiddenStrip.style.visibility = 'hidden';
     if (hidden) return;
     // the one-shot buttons (kick-button.js) stand left of the input: the dock ends where they begin
     const column = byId(IDS.left) ?? byId('ku-kick');
@@ -81,8 +84,18 @@ export function createHud({ onClosePopover, bind }) {
     dock.style.width = `${width}px`;
     dock.style.left = `${Math.max(6, edge - width - 8)}px`;
     const bottom = Math.max(4, window.innerHeight - box.bottom + 2);
-    dock.style.bottom = `${bottom}px`;
-    dock.style.setProperty('--ku-dock-room', `${Math.max(160, window.innerHeight - bottom - 280)}px`);
+    // the strip of the scene kind and the heat stands right under the dock, level with the input's bottom edge; the dock rises above it
+    const strip = byId(IDS.modes);
+    let lift = 0;
+    if (strip) {
+      strip.style.width = `${width}px`;
+      strip.style.left = dock.style.left;
+      strip.style.bottom = `${bottom}px`;
+      strip.style.visibility = 'visible';
+      lift = (strip.offsetHeight || 46) + 6;
+    }
+    dock.style.bottom = `${bottom + lift}px`;
+    dock.style.setProperty('--ku-dock-room', `${Math.max(160, window.innerHeight - bottom - lift - 280)}px`);
   }
 
   function renderDock(nodes) {
@@ -118,6 +131,15 @@ export function createHud({ onClosePopover, bind }) {
     const column = byId(id);
     if (!nodes?.length) { column?.remove(); return; }
     const target = column ?? ensureBody(id, 'ku-hud-column');
+    target.replaceChildren(...nodes);
+  }
+
+  /** The strip under the dock: built once, placed by placeDock (hidden until it has a place). */
+  function renderModes(nodes) {
+    const strip = byId(IDS.modes);
+    if (!nodes?.length) { strip?.remove(); return; }
+    let target = strip;
+    if (!target) { target = ensureBody(IDS.modes, 'ku-modes'); target.style.visibility = 'hidden'; }
     target.replaceChildren(...nodes);
   }
 
@@ -207,11 +229,12 @@ export function createHud({ onClosePopover, bind }) {
   }
 
   return {
-    render({ show, cast, left, right, dock, popover, popAt, popTitle, book }) {
+    render({ show, cast, left, right, dock, modes, popover, popAt, popTitle, book }) {
       if (!show) { removeAll(); return; }
       renderCast(cast);
       renderColumn(IDS.left, left);
       renderColumn(IDS.right, right);
+      renderModes(modes);
       renderDock(dock);
       renderPopover(popover, popAt, popTitle);
       renderBook(book ?? { open: false });

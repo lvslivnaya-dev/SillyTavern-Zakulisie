@@ -2682,7 +2682,7 @@ export function mountChatOverlay({ onIntim, onTemplates, onWhere, onConditionOff
       tile.classList.add('ku-hud-btn');
       hudRight.push(tile);
     }
-    // the right side stands in two columns: the pages (book, secrets, quests, settings) and the kind of scene with the heat meter
+    // the pages (book, secrets, quests, settings) stand in the right column; the kind of scene and the heat meter lie in a strip under the dock
     const hudModes = [];
     for (const [id, label] of Object.entries(MODE_LABEL)) {
       const button = chipButton(MODE_MARK[id], 'dir-mode', { mode: id }, `${label}: ${MODE_HINT[id]}`, `ku-hud-btn${mode === id ? ' on' : ''}`);
@@ -2696,8 +2696,8 @@ export function mountChatOverlay({ onIntim, onTemplates, onWhere, onConditionOff
       meter.title = `Накал ${heat.value} · ${heat.label}${heat.lock ? ' · держится' : ''} — правая кнопка: поправить`;
       meter.setAttribute('role', 'img');
       meter.setAttribute('aria-label', `Накал ${heat.value} из 100`);
-      const fill = node('div', 'ku-heat-fill-v');
-      fill.style.height = `${Math.max(0, Math.min(100, heat.value))}%`;
+      const fill = node('div', 'ku-heat-fill-h');
+      fill.style.width = `${Math.max(0, Math.min(100, heat.value))}%`;
       meter.append(fill);
       hudModes.push(meter, node('span', 'ku-heat-num', String(heat.value)));
     }
@@ -2777,7 +2777,7 @@ export function mountChatOverlay({ onIntim, onTemplates, onWhere, onConditionOff
       dockNodes.push(sent);
     }
     hud.render({
-      show: true, cast: castBar, dock: dockNodes, left: [], right: [stack(hudRight, 'ku-hud-pages'), stack(hudModes, 'ku-hud-modes')], popover, popAt: ui.popAt, popTitle,
+      show: true, cast: castBar, dock: dockNodes, left: [], right: [stack(hudRight, 'ku-hud-pages')], modes: hudModes, popover, popAt: ui.popAt, popTitle,
       book: { open: bookOpen && Boolean(bookItem), body: bookOpen && bookItem ? extraPaneBody(bookItem) : null, title: '📖 Хроника' },
     });
     startNudge.update(view.startCheck ?? []);

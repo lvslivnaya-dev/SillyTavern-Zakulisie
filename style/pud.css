@@ -5698,7 +5698,7 @@ body.pud-on .pud-peek-dockbtn:last-child:nth-child(odd) { grid-column: 1 / -1; j
 /* вокруг чата: красные приметы в цвет темы Пудреницы */
 body.pud-on #ku-cast .ku-chip.away::after { background: var(--pud-danger); }
 body.pud-on .ku-hud-ribbon { background: var(--pud-danger); }
-body.pud-on .ku-heat-fill-v { background: linear-gradient(0deg, var(--pud-rose2), var(--pud-danger)); }
+body.pud-on .ku-heat-fill-h { background: linear-gradient(90deg, var(--pud-rose2), var(--pud-danger)); }
 
 /* окна вокруг чата (герой, накал, хроника, выговор) — как окна Пудреницы */
 body.pud-on .ku-win {
@@ -5731,6 +5731,7 @@ body.pud-on #ku-scene-chips.ku-hub-mode .ku-panel .ku-dir-btn.on, body.pud-on #k
 
 /* док у левой стены: окно Пудреницы со шторками и карточкой сцены */
 body.pud-on #ku-dock { color: var(--pud-ink); font-family: var(--pud-f-ui); background: var(--ku-window-tint); backdrop-filter: var(--pud-blur); -webkit-backdrop-filter: var(--pud-blur); border: 1px solid var(--pud-rim); border-radius: 28px; box-shadow: var(--pud-shadow), inset 0 1px 0 rgb(var(--pud-card-rgb) / 0.9); }
+body.pud-on #ku-modes { color: var(--pud-ink); font-family: var(--pud-f-ui); background: var(--ku-window-tint); backdrop-filter: var(--pud-blur); -webkit-backdrop-filter: var(--pud-blur); border: 1px solid var(--pud-rim); border-radius: 22px; box-shadow: var(--pud-shadow), inset 0 1px 0 rgb(var(--pud-card-rgb) / 0.9); }
 body.pud-on #ku-dock .ku-dk-drawer { border-bottom: 1px solid var(--pud-line2); }
 body.pud-on #ku-dock .ku-tile.ku-dk-head { color: var(--pud-ink); }
 body.pud-on #ku-dock .ku-tile.ku-dk-head:hover { background: var(--pud-rose3); }

@@ -74,3 +74,18 @@ test('time: a stated «спустя два часа» is added to the previous t
   assert.equal(over.time, '01:00');
   assert.equal(over.advanceDays, 1, 'midnight crossed by the stated amount is a new day');
 });
+
+test('«📖 Сверь с карточками»: fullGate sends every section of those on stage, only the intimate one keeps its rule', async () => {
+  const { fullGate, DEFAULT_GATE } = await import('../src/integration/lore-gate.js');
+  const gate = fullGate(undefined);
+  for (const id of Object.keys(DEFAULT_GATE.sections)) {
+    assert.equal(gate.sections[id].when, id === 'nsfw' ? DEFAULT_GATE.sections.nsfw.when : 'always', id);
+  }
+  assert.equal(DEFAULT_GATE.sections.relationships.when, 'pair', 'the stored rules stay as they were');
+  const { ONE_SHOTS, oneShotPrompt } = await import('../src/core/turn-extras.js');
+  assert.ok(ONE_SHOTS.some(shot => shot.id === 'cards' && !shot.hold));
+  const prompt = oneShotPrompt(['cards']);
+  assert.match(prompt, /character cards/);
+  assert.match(prompt, /silently/);
+  assert.match(prompt, /Never mention the check/);
+});

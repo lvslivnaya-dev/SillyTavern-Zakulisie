@@ -33,17 +33,3 @@ test('«в прошлый раз»: пауза считается по часа�
   assert.deepEqual(parts.map(part => part.title), ['Где вы остановились', 'Кто рядом', 'Последняя реплика', 'Чего они хотят', 'Что висит в воздухе']);
   assert.deepEqual(recapOf({ state }), []);
 });
-
-import { parseDrifts } from '../src/integration/drift-check.js';
-
-test('сверка: берёт только известных героев, без повторов и пустых, не больше трёх', () => {
-  const ids = new Set(['a', 'b']);
-  const raw = JSON.stringify({ drifts: [
-    { id: 'a', note: 'стал мягче', fix: 'He is sharp and guarded.' },
-    { id: 'a', note: 'дубль', fix: 'x' },
-    { id: 'zzz', note: 'чужой', fix: 'x' },
-    { id: 'b', note: '', fix: 'x' },
-  ] });
-  assert.deepEqual(parseDrifts(raw, ids), [{ id: 'a', note: 'стал мягче', fix: 'He is sharp and guarded.' }]);
-  assert.deepEqual(parseDrifts('{"drifts":[]}', ids), []);
-});

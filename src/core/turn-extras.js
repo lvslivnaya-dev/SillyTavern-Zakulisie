@@ -147,16 +147,13 @@ export const ONE_SHOTS = Object.freeze([
     text: 'Stop waiting for consent. In this reply the character does not ask permission, does not check whether the user\'s character is ready, and does not end the reply on a question or a pause for an answer: they act on their own desire right now, in their own manner and at their own pace, and the scene moves on through their actions. Still write nothing for the user\'s character: no words, no thoughts, no reactions.' },
   { id: 'places', icon: '📍', label: '📍 Расставь по местам', check: true, title: 'Без выговора: перед ответом напомнить, чем кончился прошлый ответ, кто где стоит и что у кого в руках.',
     text: 'Before you write, settle the facts of the last reply: who stands where and what is in whose hands. Keep all of it exactly; nobody changes place or swaps an object unless the text shows it.' },
+  { id: 'cards', icon: '📖', label: '📖 Сверь с карточками', title: 'Ультиматум: модель перечитывает карточки всех, кто в сцене (на этот ответ уходят все их разделы, кроме интимного вне близости), пишет ответ, сверяет его с карточками и, если что-то не так, молча исправляет. Отправляется уже исправленный текст.',
+    text: 'Before you write, slowly and to the very end read the character cards of everyone in the scene: character, voice, manner, habits, relationships, skills. Then write the reply and, before you send it, check it against each card, line by line: does every word, gesture, reaction and way of addressing people fit THIS person as their card describes, and not just the mood of the scene? Is anything the card makes essential missing, or anything the card rules out present? If something is off, rewrite it silently and send only the corrected final text; if everything fits, send it as it is. Never mention the check, the cards or any correction in the reply.' },
   { id: 'advance', icon: '⏭', label: '⏭ Продвинь сцену', title: 'Один ответ, в котором что-то реально происходит: решение, шаг, слово, меняющее ситуацию. Без топтания на месте.',
     text: 'Move the scene forward in this reply: someone decides, goes, says something that changes the situation, or something happens. Do not stand still, do not restate the last moment, do not stall with description.' },
   { id: 'fresh', icon: 'struck', label: 'Не повторяйся', title: 'Один ответ без жестов, оборотов, сравнений и предметов из последних ответов.',
     text: 'Do not reuse phrases, gestures, comparisons, sentence openings or objects from the last three replies. Find new ones; if a gesture was just used, give the character a different one.' },
 ]);
-
-/** The character who must make the first move; {name} is filled in. */
-/** The hero is not in the scene yet: the same shot, but first he has to come in in a way the place allows. */
-export const HERO_ENTERS_SHOT = 'In this reply {name} comes into the scene on their own initiative: they arrive, call, or turn up in a way the place and the story allow (no teleporting, no standing there out of nowhere), and make the first move in character. The card of {name} below tells who they are; the other characters notice the arrival and react to it.';
-export const HERO_SHOT = 'In this reply {name} makes the first move on their own initiative: acts or speaks before anyone prompts them, in character, instead of only reacting to what happens.';
 
 /** How the response length of the preset is changed for one generation. */
 export const LENGTH_MODES = Object.freeze([
@@ -166,14 +163,23 @@ export const LENGTH_MODES = Object.freeze([
 ]);
 
 /** What the narrator is told for the armed one-shots; '' when none. */
-export function oneShotPrompt(ids, { hero = '', heroEnters = false, lengthMode = '', note = '' } = {}) {
+export function oneShotPrompt(ids, { lengthMode = '', note = '' } = {}) {
   const lines = [];
   for (const shot of ONE_SHOTS) if (ids.includes(shot.id)) lines.push(shot.text);
   if (ids.includes('kick') && String(note ?? '').trim()) lines.push(`The player explains what exactly went wrong, in their own words: «${clip(note, 500)}». Fix exactly that.`);
-  if (hero) lines.push((heroEnters ? HERO_ENTERS_SHOT : HERO_SHOT).replace(/\{name\}/g, clip(hero, 80)));
   const length = LENGTH_MODES.find(mode => mode.id === lengthMode);
   if (length) lines.push(length.text);
   return lines.length ? `[FOR THIS REPLY ONLY — the user asked, and it is not kept for the next ones]\n${lines.join('\n')}` : '';
+}
+
+/** A frame (story) has its own length in characters: «Длина» stretches or shrinks that range for one generation. */
+export function scaleFrameLength(length, factor) {
+  const min = Number(length?.min);
+  const max = Number(length?.max);
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(factor) || factor <= 0) return length;
+  const scaledMax = Math.min(60000, Math.max(200, Math.round(max * factor)));
+  const scaledMin = Math.min(scaledMax, Math.max(0, Math.round(min * factor)));
+  return { ...length, min: scaledMin, max: scaledMax };
 }
 
 /**

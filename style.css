@@ -1026,8 +1026,8 @@ body {
 #ku-cast .ku-cast-empty, #ku-cast .ku-cast-busy { font-size: 12px; opacity: .6; }
 
 .ku-hud-column { position: fixed; z-index: 1994; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-/* the one-shot column at the left: more buttons than the field is tall go into one more row, outward */
-#ku-kick { flex-wrap: wrap-reverse; justify-content: flex-end; align-content: flex-start; }
+/* the one-shot column at the left: a fixed grid: two columns of four equal cells */
+#ku-kick { display: grid; grid-template-columns: repeat(2, 36px); justify-content: center; justify-items: center; gap: 6px; }
 .ku-hud-btn { position: relative; display: grid; place-items: center; width: 36px; height: 36px; min-height: 0; margin: 0; padding: 0; border-radius: 12px; border: 1px solid var(--SmartThemeBorderColor); background: var(--SmartThemeBlurTintColor); color: var(--SmartThemeBodyColor); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
 .ku-hud-btn[hidden] { display: none; }
 .ku-hud-btn:hover { border-color: var(--SmartThemeQuoteColor); }
@@ -1035,10 +1035,19 @@ body {
 .ku-hud-btn .ku-tile-name, .ku-hud-btn .ku-tile-val { display: none; }
 .ku-hud-btn .ku-tile-ico { font-size: 18px; line-height: 1; }
 .ku-hud-ribbon { position: absolute; right: 5px; top: -3px; width: 8px; height: 15px; background: var(--SmartThemeQuoteColor); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%); }
-.ku-heat-meter { position: relative; width: 12px; height: 92px; flex: 0 1 92px; min-height: 30px; border-radius: 8px; border: 1px solid var(--SmartThemeBorderColor); background: color-mix(in srgb, var(--SmartThemeBodyColor) 12%, transparent); overflow: hidden; cursor: context-menu; }
-.ku-heat-fill-v { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(0deg, var(--SmartThemeQuoteColor), var(--SmartThemeUnderlineColor)); transition: height .25s; }
+.ku-heat-meter { position: relative; flex: 1 1 auto; min-width: 0; height: 12px; border-radius: 999px; border: 1px solid var(--SmartThemeBorderColor); background: color-mix(in srgb, var(--SmartThemeBodyColor) 12%, transparent); overflow: hidden; cursor: context-menu; }
+.ku-heat-fill-h { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, var(--SmartThemeQuoteColor), var(--SmartThemeUnderlineColor)); transition: width .25s; }
 .ku-heat-meter.locked { box-shadow: 0 0 0 2px var(--SmartThemeQuoteColor); }
-.ku-heat-num { font-size: 10px; line-height: 1; opacity: .7; }
+.ku-heat-num { flex: none; min-width: 2.2ch; font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; text-align: right; opacity: .8; }
+/* under the dock: the kind of scene and the heat meter in one strip, the same glass as the dock */
+#ku-modes {
+  position: fixed; z-index: 1993; display: flex; align-items: center; gap: 8px; box-sizing: border-box; padding: 6px 12px 6px 8px;
+  color: var(--SmartThemeBodyColor); border-radius: 18px; border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor) 18%, transparent);
+  background: color-mix(in srgb, var(--ku-window-tint, var(--SmartThemeBlurTintColor)) 94%, var(--SmartThemeBodyColor) 6%);
+  backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)); box-shadow: 0 14px 44px var(--SmartThemeShadowColor);
+}
+#ku-modes .ku-hud-btn { flex: none; width: 34px; height: 34px; border-radius: 12px; }
+#ku-modes .ku-heat-meter { margin-left: 4px; }
 
 /* the drawer without its rail: only the little buttons of Закулисье stay, as a floating column */
 #ku-scene-chips.ku-hub-mode .ku-rail2 { position: fixed; left: 8px; top: 110px; width: auto; flex: none; z-index: 1992; }

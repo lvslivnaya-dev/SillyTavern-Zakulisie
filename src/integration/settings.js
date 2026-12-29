@@ -72,8 +72,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sendBirthdays: true,
   autoHeadcanons: true,
   headcanonLimit: 8,
-  // Long sessions: a check of the heroes against their cards every N replies, a «rhythm» plaque after N replies in one place, and «В прошлый раз» after a pause of N hours (0 = off).
-  driftEvery: 12,
+  // Long sessions: a «rhythm» plaque after N replies in one place, and «В прошлый раз» after a pause of N hours (0 = off).
   rhythmEvery: 30,
   recapHours: 6,
   // One volume for everything that is added to a request, in tokens (core/budget.js). The separate limits in
@@ -104,6 +103,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // «Углубить характер»: off = as the writing of cards, main = the chat's model, profile, custom.
   deepModel: { mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 6000, noThinking: false },
   whereModel: { mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 2000, noThinking: true },
+  // «Сверка с карточкой»: the reply against the cards of those on stage, a request of its own. off = not checked; every = every N-th reply.
   sendQuests: true,
   // Library character cards (card-prompt.js): send their sections.
   sendCards: true,

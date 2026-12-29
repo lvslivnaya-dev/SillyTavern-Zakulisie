@@ -22,6 +22,13 @@ export const GATE_SECTIONS = Object.freeze({
   other: { label: 'Остальные разделы (биография, публичная информация…)', match: null },
 });
 
+/** «📖 Сверь с карточками»: for one reply every section of those on stage goes; only the intimate one keeps its own rule (close scenes). */
+export function fullGate(raw) {
+  const gate = normalizeGate(raw);
+  for (const [id, rule] of Object.entries(gate.sections)) if (id !== 'nsfw') gate.sections[id] = { ...rule, when: 'always' };
+  return gate;
+}
+
 /** When a section of someone ON STAGE is sent. */
 export const GATE_WHEN = Object.freeze({
   always: 'всегда, пока на сцене',

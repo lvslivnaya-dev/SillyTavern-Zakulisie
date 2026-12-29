@@ -3,7 +3,7 @@ import { updateLibraryItem, updateLocation } from './src/core/location-library.j
 import { updateCard, updateLook } from './src/core/wardrobe.js';
 import { initPudrenitsa } from './src/pud/start.js';
 import { addToAlbum, mergeChatAlbum, normalizeAlbumBook, removeFromAlbum, updateAlbumItem } from './src/core/album.js';
-import { applyLengthFactor, LENGTH_MODES, oneShotPrompt, buildContinuityBlock, buildThoughtsBlock, buildWhereabouts, cooledDown, initiativeIdeas, offstageNow, positionsNow, pruneThoughts, replySpeed, thoughtPages, wishPrompt } from './src/core/turn-extras.js';
+import { applyLengthFactor, scaleFrameLength, LENGTH_MODES, oneShotPrompt, buildContinuityBlock, buildThoughtsBlock, buildWhereabouts, cooledDown, initiativeIdeas, offstageNow, positionsNow, pruneThoughts, replySpeed, thoughtPages, wishPrompt } from './src/core/turn-extras.js';
 import { formerHasHistory, releaseFormerPersonas, replyAfter, trimHandMarks, withHandMarks, withPlayerPosts } from './src/integration/scene-presence.js';
 import { watchSpaces } from './src/integration/chat-spaces.js';
 import { STORY_LIMITS, applyLength, charsLabel, storyChars, trimStory } from './src/core/story.js';
@@ -225,7 +225,6 @@ import { WANT_RULE, setWant, wantLines } from './src/core/wants.js';
 import { startCheck } from './src/core/start-check.js';
 import { rhythmDue, sameSceneRun } from './src/core/rhythm.js';
 import { pauseLong, recapOf } from './src/core/recap.js';
-import { checkDrift } from './src/integration/drift-check.js';
 import { BOND_KINDS, STANDING_RULE, addStatus, renameWithMemory, standingLines, updateStatus } from './src/core/standing.js';
 import { TASTE_AWARE, TASTE_KINDS, addTaste, applyTasteSet, changeTasteSet, listTastes, putTasteSet, renameTasteSet, tasteIds, tasteKey, tasteLines, tasteTemplate, updateTastes } from './src/core/tastes.js';
 import { betweenLines, groupKey, newHook, newPast, updateCard as updateBetween, moveTop, updateWorldNotes, worldLines, mergeChanges, postsText, reviewDue, reviewEvery } from './src/core/between.js';
@@ -254,7 +253,7 @@ import { canonSheets } from './src/integration/canon-sheets.js';
 
 /** After the headcanon lines: only those named in the brackets know a fact; whoever was not part of it must not talk as if they were. */
 const HEADCANON_RULE = 'headcanon rule: a headcanon is known only to the people named in its brackets. Whoever else is in the scene was not part of it: they do not know where it came from and do not refer to it as if they had been there.';
-import { normalizeGate } from './src/integration/lore-gate.js';
+import { fullGate, normalizeGate } from './src/integration/lore-gate.js';
 import { autoSecrets, bornAt, duplicateBuckets } from './src/core/secret-tools.js';
 import { describeBlocks } from './src/integration/prompt-overview.js';
 import { classifyAutoSecrets, composeSecret, foldEvents } from './src/integration/secret-compose.js';
@@ -703,18 +702,24 @@ async function initKulisy() {
   const hintAnswered = () => { settings.autoHintSeen = true; SillyTavern.getContext().saveSettingsDebounced(); };
 /** The one-shot buttons above the input field: armed for ONE next generation; released when the reply arrives or the writing is stopped. */
   const armedShots = new Set();
-  let heroPick = '';
   let lengthPick = '';
   let kickNote = '';
   let noteTimer = 0;
   /** The interceptor raises it when a main generation starts; the first request that follows takes the changed length limit. */
   let lengthPending = false;
-  const shotsActive = () => [...armedShots].some(id => id !== 'push') || Boolean(heroPick) || Boolean(lengthPick);
+  const shotsActive = () => [...armedShots].some(id => id !== 'push') || Boolean(lengthPick);
   const afterShotChange = () => { refreshPrompt(); showAutoHint(); };
+  let forgetWaiting = false;
   /** «Забыть прошлые попытки»: what old swipes left in the story and in the other swipes' notes goes; the frame and the rest stay. */
   async function forgetAttemptsNow() {
     try {
-      if (isGenerationActive()) { globalThis.toastr?.info?.('Сейчас идёт генерация — попробуй, когда ответ придёт.', 'Закулисье'); return; }
+      if (forgetWaiting) return;
+      if (isGenerationActive()) {
+        // pressed in the middle of a swipe: not a refusal, the clearing waits until the text is written and then goes through
+        forgetWaiting = true;
+        globalThis.toastr?.info?.('Ответ ещё пишется. Сотру прошлые попытки, как только он допишется.', 'Закулисье');
+        try { await waitForGenerationEnd(); await new Promise(resolve => setTimeout(resolve, 800)); } finally { forgetWaiting = false; }
+      }
       const ctx = SillyTavern.getContext();
       const out = forgetOldAttempts(state, ctx.chat ?? [], { noteKey: MESSAGE_EXTRA_KEY });
       if (!out.attempts && !out.notes) {
@@ -733,7 +738,6 @@ async function initKulisy() {
   const oneShotButtons = mountOneShots({
     onForget: forgetAttemptsNow,
     onToggle: id => { if (armedShots.has(id)) armedShots.delete(id); else armedShots.add(id); afterShotChange(); },
-    onHero: id => { heroPick = id; afterShotChange(); },
     onLength: id => { lengthPick = id; afterShotChange(); },
     // typing: the words are kept at once, the prompt is rebuilt once she stops (not on every letter: that froze the page)
     onNote: text => {
@@ -741,9 +745,8 @@ async function initKulisy() {
       clearTimeout(noteTimer);
       noteTimer = setTimeout(() => { try { refreshPrompt(); } catch (error) { console.warn('[Zakulisie] The prompt was not rebuilt after the note.', error); } }, 700);
     },
-    heroOptions: () => presentIds(state).filter(id => state.entities?.[id]?.name && id !== state.ui?.personaId).map(id => [id, state.entities[id].name]),
   });
-  function releaseKick() { lengthPending = false; if (!shotsActive()) return; for (const id of [...armedShots]) if (id !== 'push') armedShots.delete(id); heroPick = ''; lengthPick = ''; kickNote = ''; afterShotChange(); }
+  function releaseKick() { lengthPending = false; if (!shotsActive()) return; for (const id of [...armedShots]) if (id !== 'push') armedShots.delete(id); lengthPick = ''; kickNote = ''; afterShotChange(); }
 
   const autoHint = mountAutoHint({
     onEnable: () => { Promise.resolve(changeSettings({ settings: { autoTrack: true } })).catch(error => logEvent('warn', 'Проверка ответов не включилась', error)); },
@@ -754,7 +757,7 @@ async function initKulisy() {
     try {
       // switched on once, by any road: the person knows about it
       if (settings.autoAnalyze && !settings.autoHintSeen) hintAnswered();
-      oneShotButtons.update({ show: Boolean(settings.enabled && SillyTavern.getContext().getCurrentChatId?.()), armed: armedShots, hero: heroPick, length: lengthPick, note: kickNote });
+      oneShotButtons.update({ show: Boolean(settings.enabled && SillyTavern.getContext().getCurrentChatId?.()), armed: armedShots, length: lengthPick, note: kickNote });
       autoHint.update(Boolean(settings.enabled && !settings.autoAnalyze && !settings.autoHintSeen && SillyTavern.getContext().getCurrentChatId?.()));
     } catch (error) {
       console.warn('[Kulisy] The hint about the check of replies failed.', error);
@@ -1187,7 +1190,7 @@ async function initKulisy() {
       const personaId = state.ui?.personaId || '';
       const byEntity = cardsByEntity(state, locationLibrary.get());
       const out = new Set(Object.entries(diceNow?.roles ?? {}).filter(([, role]) => role === 'out').map(([id]) => id));
-      const here = [...new Set([...presentIds(state), ...calledIds(), ...(heroPick ? [heroPick] : [])])]
+      const here = [...new Set([...presentIds(state), ...calledIds()])]
         .filter(id => state.entities?.[id] && id !== personaId && !out.has(id) && !isMinor(byEntity.get(id)));
       const people = here.map(id => ({ name: state.entities[id].name, text: [orientationLine(orientationOf(state, id, byEntity.get(id))), intimText(state, id, byEntity.get(id))].filter(Boolean).join('\n') }));
       const lines = settings.sendTastes === false ? [] : tasteLines(state, new Set([...here, personaId].filter(Boolean)), { maxCharacters: 4000 });
@@ -1676,7 +1679,7 @@ async function initKulisy() {
     // Stage directions («пнуть»): only the cues in force for this reply.
     promptParts.direction = '';
     try {
-      promptParts.direction = settings.enabled ? [buildDirectionPrompt(state, directionState(), { presentIds: presentIds(state), introOf: id => introOf(cardsByEntity(state, locationLibrary.get()).get(id)) }), wishPrompt(swipeWish), oneShotPrompt([...armedShots], { hero: heroPick && state.entities?.[heroPick]?.name, heroEnters: Boolean(heroPick) && !presentIds(state).includes(heroPick), lengthMode: lengthPick, note: kickNote })].filter(Boolean).join('\n\n') : '';
+      promptParts.direction = settings.enabled ? [buildDirectionPrompt(state, directionState(), { presentIds: presentIds(state), introOf: id => introOf(cardsByEntity(state, locationLibrary.get()).get(id)) }), wishPrompt(swipeWish), oneShotPrompt([...armedShots], { lengthMode: lengthPick, note: kickNote })].filter(Boolean).join('\n\n') : '';
       updateDirectionPrompt(ctx, promptParts.direction);
     } catch (error) { console.error('[Kulisy] Direction prompt failed.', error); }
     directionTokens = budget.spend(promptParts.direction);
@@ -1838,8 +1841,8 @@ ${replyText}` });
     try {
       if (settings.enabled && settings.sendCards !== false) {
         const planned = planCards({
-          state, library: locationLibrary.get(), config: settings.loreGate,
-          presentIds: [...presentIds(state), ...calledIds(), ...(heroPick && state.entities?.[heroPick] ? [heroPick] : [])],
+          state, library: locationLibrary.get(), config: armedShots.has('cards') ? fullGate(settings.loreGate) : settings.loreGate,
+          presentIds: [...presentIds(state), ...calledIds()],
           mode: state.world?.clock?.mode ?? 'calm',
           calmIds: (() => { try { return Object.entries(diceNow.roles ?? {}).filter(([, role]) => role === 'out').map(([id]) => id); } catch { return []; } })(),
           turn: (ctx.chat ?? []).filter(message => message?.is_user && !message.is_system).length,
@@ -4187,7 +4190,7 @@ ${replyText}` });
     return hints;
   }
 
-  /** Long-session proposals for the plaque of this reply: the story stood still (rhythm) and a hero drifted from their card. */
+  /** Long-session proposals for the plaque of this reply: the story stood still (rhythm). */
   async function longSessionHints(next, messageIndex, ctx) {
     const hints = [];
     const chat = (ctx.chat ?? []).slice(0, messageIndex + 1);
@@ -4196,17 +4199,6 @@ ${replyText}` });
       const run = sameSceneRun(chat, stamp, WHERE_MARKER);
       if (rhythmDue(run, settings.rhythmEvery)) hints.push({ id: uniqueId('hint'), kind: 'rhythm', count: run, place: stamp?.place ?? '' });
     } catch (error) { logEvent('warn', 'Ритм сцены не посчитан', error); }
-    try {
-      const every = Math.floor(Number(settings.driftEvery) || 0);
-      const replies = chat.filter(message => message && !message.is_user && !message.is_system).length;
-      if (every > 0 && replies > 0 && replies % every === 0) {
-        const heroes = presentIds(next).filter(id => id !== next.ui?.personaId);
-        const library = locationLibrary.get();
-        const cards = [...cardsByEntity(next, library).values(), ...(chatBoundWorld() ? cardsOfWorld(library, chatBoundWorld(), false) : [])];
-        const found = heroes.length ? await checkDrift(routedContext(ctx, settings, 'discovery'), next, cards, chat, heroes) : [];
-        for (const item of found) hints.push({ id: uniqueId('hint'), kind: 'drift', entityId: item.id, note: item.note, fix: item.fix });
-      }
-    } catch (error) { logEvent('warn', 'Сверка с карточкой не сработала', error); }
     return hints;
   }
 
@@ -4232,9 +4224,6 @@ ${replyText}` });
       } else if (hint.kind === 'want-done') {
         if (!state.entities[hint.entityId] || !state.ui?.wants?.[hint.entityId]) continue;
         hints.push({ messageIndex, id: hint.id, icon: 'fa-flag-checkered', title: `Цель ${state.entities[hint.entityId].name} достигнута?`, detail: `«${hint.old}»${hint.why ? ` ${hint.why}` : ''}`, confirm: 'Убрать цель', confirmTitle: 'Убрать цель героя; новую можно записать в «Каноне»' });
-      } else if (hint.kind === 'drift') {
-        if (!state.entities[hint.entityId]) continue;
-        hints.push({ messageIndex, id: hint.id, icon: 'fa-user-secret', title: `${state.entities[hint.entityId].name} уходит от карточки?`, detail: hint.note, confirm: 'Напомнить рассказчику', confirmTitle: 'В следующем ответе рассказчику уйдёт напоминание, каким герой должен быть' });
       } else if (hint.kind === 'rhythm') {
         hints.push({ messageIndex, id: hint.id, icon: 'fa-hourglass-half', title: `Ритм: ${hint.count} ответов подряд${hint.place ? ` в «${hint.place}»` : ''} без перемен.`, detail: 'Можно сдвинуть историю: пусть в следующем ответе что-нибудь случится.', confirm: 'Что-нибудь случится', confirmTitle: 'Событие на усмотрение рассказчика, как в «Новом кадре»' });
       } else if (hint.kind === 'taste') {
@@ -4318,10 +4307,6 @@ ${replyText}` });
       next.ui ??= {};
       next.ui.wants = setWant(state, hint.entityId, hint.kind === 'want' ? hint.text : '');
       await commit(next, true);
-      refreshPrompt();
-    } else if (hint.kind === 'drift') {
-      await forgetQuestHint(messageIndex, hint.id);
-      reminders.add(`character reminder for ${state.entities[hint.entityId]?.name ?? ''}: ${hint.fix}`);
       refreshPrompt();
     } else if (hint.kind === 'rhythm') {
       await forgetQuestHint(messageIndex, hint.id);
@@ -7639,6 +7624,8 @@ ${replyText}` });
   // «📏 Длина» for one generation: only the main request that follows the interceptor is changed, never the analyses of the extension
   const changeLength = request => {
     if (!lengthPending) return;
+    // a frame (story) has its own length in characters: the factor goes into it (below), not into the token limit that the frame raises anyway
+    if (settings.enabled && storyTurn && request?.type !== 'quiet' && Array.isArray(request?.messages)) return;
     lengthPending = false;
     try {
       const factor = LENGTH_MODES.find(mode => mode.id === lengthPick)?.factor;
@@ -7649,8 +7636,14 @@ ${replyText}` });
   listen(events.TEXT_COMPLETION_SETTINGS_READY, changeLength);
   // a reply without a post: Gemini refuses a request that ends with its own turn
   listen(events.CHAT_COMPLETION_SETTINGS_READY, request => {
-    if (settings.enabled && storyTurn && request?.type !== 'quiet' && applyLength(request, storyTurn.length, { have: storyTurn.have })) {
-      consoleLog.add('event', `Рассказ: объём ${storyTurn.length.min}–${storyTurn.length.max} знаков вместо объёма пресета`);
+    if (settings.enabled && storyTurn && request?.type !== 'quiet') {
+      let length = storyTurn.length;
+      if (lengthPending) {
+        lengthPending = false;
+        const factor = LENGTH_MODES.find(mode => mode.id === lengthPick)?.factor;
+        if (factor) length = scaleFrameLength(length, factor);
+      }
+      if (applyLength(request, length, { have: storyTurn.have })) consoleLog.add('event', `Рассказ: объём ${length.min}–${length.max} знаков вместо объёма пресета${length !== storyTurn.length ? ' (с поправкой «Длины»)' : ''}`);
     }
     if (settings.enabled && continueSeam && request?.type === 'continue' && Array.isArray(request.messages)) {
       try { request.messages.push({ role: 'system', content: continueInstruction(continueSeam.tail) }); }

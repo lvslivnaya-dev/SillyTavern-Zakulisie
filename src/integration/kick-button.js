@@ -1,6 +1,6 @@
 /**
  * The column of one-shot buttons left of the input field, icons only: «🤬 Обматюкать» (with a window for a word of her own),
- * «📍 Расставь по местам», «⏭ Продвинь сцену», «не повторяйся» (a struck-through word), «🎬 Он сам» (a choice of who makes the first move)
+ * «📍 Расставь по местам», «📖 Сверь с карточками», «⏭ Продвинь сцену», «не повторяйся» (a struck-through word)
  * and «📏 Длина» (how the length limit of the preset is changed). Everything pressed is armed for ONE next generation
  * (a reply, a swipe, a regeneration); index.js releases it afterwards. The nodes live in SillyTavern's DOM; all text is set with textContent.
  */
@@ -25,13 +25,11 @@ function fillSelect(select, first, options, value) {
 }
 
 /**
- * onToggle(id) flips a button; onHero(id) / onLength(id) choose from the lists ('' clears); onNote(text) keeps her own words for «Обматюкать»;
- * heroOptions() gives [[id, name], ...] of whoever is on stage right now.
- * update({ show, armed: Set, hero, length, note }) draws the state.
+ * onToggle(id) flips a button; onLength(id) chooses from the list ('' clears); onNote(text) keeps her own words for «Обматюкать».
+ * update({ show, armed: Set, length, note }) draws the state.
  */
-export function mountOneShots({ onToggle, onHero, onLength, onNote, onForget, heroOptions }) {
-  const options = () => { try { return heroOptions?.() ?? []; } catch { return []; } };
-  let last = { hero: '', length: '', note: '' };
+export function mountOneShots({ onToggle, onLength, onNote, onForget }) {
+  let last = { length: '', note: '' };
   let armedNow = new Set();
 
   // ---- the column stands outside the input form, on its left, level with its bottom edge
@@ -44,7 +42,6 @@ export function mountOneShots({ onToggle, onHero, onLength, onNote, onForget, he
     const hidden = box.width === 0 || box.height === 0;
     column.style.visibility = hidden ? 'hidden' : 'visible';
     if (hidden) return;
-    column.style.maxHeight = `${Math.round(box.height)}px`;
     const width = column.offsetWidth || 36;
     column.style.left = `${Math.max(4, box.left - width - 6)}px`;
     column.style.bottom = `${Math.max(4, window.innerHeight - box.bottom + 2)}px`;
@@ -72,10 +69,9 @@ export function mountOneShots({ onToggle, onHero, onLength, onNote, onForget, he
     // the faces are put in a moment later than the plate: once more on the next frame
     if (!repeat) globalThis.requestAnimationFrame?.(() => placeStatus(true));
   }
-  function drawStatus({ armed, hero, length }) {
+  function drawStatus({ armed, length }) {
     const chips = [];
     for (const shot of ONE_SHOTS) if (armed.has(shot.id)) chips.push({ text: shot.label, hold: Boolean(shot.hold), release: () => onToggle(shot.id) });
-    if (hero) chips.push({ text: `🎬 Он сам: ${options().find(([id]) => id === hero)?.[1] ?? ''}`.trim(), hold: false, release: () => onHero('') });
     const mode = LENGTH_MODES.find(item => item.id === length);
     if (mode) chips.push({ text: `📏 ${mode.label}`, hold: false, release: () => onLength('') });
     let plate = document.getElementById(STATUS_ID);
@@ -180,13 +176,10 @@ export function mountOneShots({ onToggle, onHero, onLength, onNote, onForget, he
       return button;
     };
     for (const shot of ONE_SHOTS) if (!shot.hold) column.append(makeShot(shot));
-    const hero = pick('hero', '🎬', 'Он сам: кто в следующем ответе делает первый шаг сам, а не только реагирует.');
-    hero.select.addEventListener('mousedown', () => fillSelect(hero.select, 'Никто', options(), last.hero));
-    hero.select.addEventListener('change', () => onHero(hero.select.value));
     const length = pick('length', '📏', 'Длина: один ответ с другим пределом длины. Число токенов из пресета умножается, минимум снимается; сам пресет не меняется.');
     fillSelect(length.select, 'По пресету', LENGTH_MODES.map(mode => [mode.id, mode.label]), '');
     length.select.addEventListener('change', () => onLength(length.select.value));
-    column.append(hero.wrap, length.wrap);
+    column.append(length.wrap);
     // not a switch: one press clears what the earlier swipes left behind (the frame and the rest stay)
     const forget = node('button', 'ku-hud-btn ku-shot ku-shot-forget');
     forget.type = 'button';
@@ -195,20 +188,19 @@ export function mountOneShots({ onToggle, onHero, onLength, onNote, onForget, he
     forget.append(node('span', 'ku-shot-ico', '🧹'));
     forget.addEventListener('click', () => onForget?.());
     column.append(forget);
-    // below the line: what stays switched on until it is pressed again
-    const held = ONE_SHOTS.filter(shot => shot.hold);
-    if (held.length) { column.append(node('div', 'ku-shot-sep')); for (const shot of held) column.append(makeShot(shot)); }
+    // the last cell: what stays switched on until it is pressed again
+    for (const shot of ONE_SHOTS.filter(item => item.hold)) column.append(makeShot(shot));
     return column;
   }
 
   const remove = () => { document.getElementById(COLUMN_ID)?.remove(); document.getElementById(STATUS_ID)?.remove(); closeNote(); };
 
   return {
-    update({ show = false, armed = new Set(), hero = '', length = '', note = '' } = {}) {
+    update({ show = false, armed = new Set(), length = '', note = '' } = {}) {
       if (!show || !document.getElementById('send_form')) { remove(); return; }
       let column = document.getElementById(COLUMN_ID);
       if (!column) { column = build(); document.body.append(column); }
-      last = { hero, length, note };
+      last = { length, note };
       armedNow = new Set(armed);
       for (const button of column.querySelectorAll('button[data-shot]')) {
         const on = armed.has(button.dataset.shot);
@@ -216,19 +208,13 @@ export function mountOneShots({ onToggle, onHero, onLength, onNote, onForget, he
         button.classList.toggle('ku-shot-armed', on);
         button.setAttribute('aria-pressed', String(on));
       }
-      const heroSelect = column.querySelector('select[data-pick="hero"]');
-      fillSelect(heroSelect, 'Никто', options(), hero);
-      const heroWrap = heroSelect.parentElement;
-      heroWrap.classList.toggle('on', Boolean(heroSelect.value));
-      heroWrap.classList.toggle('ku-shot-armed', Boolean(heroSelect.value));
-      heroWrap.title = heroSelect.value ? `Он сам: первый шаг в следующем ответе делает ${heroSelect.selectedOptions[0]?.textContent ?? ''}` : heroWrap.title;
       const lengthSelect = column.querySelector('select[data-pick="length"]');
       lengthSelect.value = LENGTH_MODES.some(mode => mode.id === length) ? length : '';
       const lengthWrap = lengthSelect.parentElement;
       lengthWrap.classList.toggle('on', Boolean(lengthSelect.value));
       lengthWrap.classList.toggle('ku-shot-armed', Boolean(lengthSelect.value));
-      column.classList.toggle('ku-kick-armed', armed.size > 0 || Boolean(hero) || Boolean(length));
-      drawStatus({ armed: armedNow, hero, length });
+      column.classList.toggle('ku-kick-armed', armed.size > 0 || Boolean(length));
+      drawStatus({ armed: armedNow, length });
       place();
       placeSoon();
     },

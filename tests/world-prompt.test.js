@@ -44,13 +44,15 @@ test('kick button: a strip above the chat, armed and disarmed by one button', as
 test('one-shots: the prompt names what is armed; the length limit is multiplied and the minimum dropped', async () => {
   const { oneShotPrompt, applyLengthFactor, ONE_SHOTS } = await import('../src/core/turn-extras.js');
   assert.equal(oneShotPrompt([]), '');
-  assert.match(oneShotPrompt([], { hero: 'Махито', heroEnters: true }), /comes into the scene/);
-  assert.doesNotMatch(oneShotPrompt([], { hero: 'Ран' }), /comes into the scene/);
-  const text = oneShotPrompt(['advance', 'fresh'], { hero: 'Ран', lengthMode: 'free' });
+  const text = oneShotPrompt(['advance', 'fresh'], { lengthMode: 'free' });
   assert.match(text, /FOR THIS REPLY ONLY/);
-  assert.match(text, /Ран makes the first move/);
   assert.match(text, /length limit is lifted/);
   assert.ok(ONE_SHOTS.every(shot => shot.label && shot.text && shot.title));
+  const { scaleFrameLength } = await import('../src/core/turn-extras.js');
+  assert.deepEqual(scaleFrameLength({ min: 3000, max: 6000 }, 0.5), { min: 1500, max: 3000 }, '«Короче» shrinks the range of a frame');
+  assert.deepEqual(scaleFrameLength({ min: 3000, max: 6000 }, 4), { min: 12000, max: 24000 }, '«Без потолка» stretches it');
+  assert.equal(scaleFrameLength({ min: 3000, max: 60000 }, 4).max, 60000, 'never past the ceiling');
+  assert.deepEqual(scaleFrameLength({ min: 'x' }, 2), { min: 'x' }, 'no range: left as it is');
   const chat = { max_tokens: 1000, max_completion_tokens: 1000, min_length: 200 };
   assert.deepEqual(applyLengthFactor(chat, 4), ['max_tokens', 'max_completion_tokens', 'min_length']);
   assert.equal(chat.max_tokens, 4000);

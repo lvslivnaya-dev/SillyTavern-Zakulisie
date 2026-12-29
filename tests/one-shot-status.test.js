@@ -1,4 +1,4 @@
-/** Колонка одноразовых кнопок: «держится» стоит под чертой, плашка «Взведено» над полем, стрелка начала чата. */
+/** Колонка одноразовых кнопок: «держится» стоит последней в сетке, плашка «Взведено» над полем, стрелка начала чата. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -12,22 +12,24 @@ globalThis.Option = dom.window.Option;
 const { mountOneShots } = await import('../src/integration/kick-button.js');
 const { mountStartNudge } = await import('../src/integration/start-nudge.js');
 
-test('«держится» отделена чертой, на плашке «Взведено» у каждой кнопки своя подпись, чип снимает', () => {
+test('«держится» — последняя ячейка сетки, на плашке «Взведено» у каждой кнопки своя подпись, чип снимает', () => {
   const told = [];
-  const shots = mountOneShots({ onToggle: id => told.push(id), onHero: () => {}, onLength: () => {}, onNote: () => {}, heroOptions: () => [] });
-  shots.update({ show: true, armed: new Set(['advance', 'push']), hero: '', length: '', note: '' });
+  const shots = mountOneShots({ onToggle: id => told.push(id), onLength: () => {}, onNote: () => {} });
+  shots.update({ show: true, armed: new Set(['advance', 'push']), length: '', note: '' });
   const column = document.getElementById('ku-kick');
   const push = column.querySelector('[data-shot="push"]');
   assert.ok(push.classList.contains('ku-shot-hold') && push.classList.contains('ku-shot-armed'));
-  assert.ok(column.querySelector('.ku-shot-sep'), 'the line before the held buttons');
-  assert.ok(column.querySelector('.ku-shot-sep').compareDocumentPosition(push) & 4, 'the held button is after the line');
+  assert.equal(column.querySelector('.ku-shot-sep'), null, 'no line: the buttons stand in an even grid');
+  assert.equal(column.querySelector('[data-pick="hero"]'), null, '«Он сам» is gone');
+  assert.equal(column.children.length, 8, 'eight cells: two columns of four');
+  assert.equal(column.lastElementChild, push, 'the held button is the last cell');
   const chips = [...document.querySelectorAll('#ku-kick-status .ku-kick-chip')];
   assert.equal(chips.length, 2);
   assert.ok(chips.some(chip => chip.classList.contains('hold') && chip.textContent.includes('держится')));
   assert.ok(chips.some(chip => chip.textContent.includes('на один ответ')));
   chips.find(chip => chip.classList.contains('hold')).click();
   assert.deepEqual(told, ['push']);
-  shots.update({ show: true, armed: new Set(), hero: '', length: '', note: '' });
+  shots.update({ show: true, armed: new Set(), length: '', note: '' });
   assert.equal(document.getElementById('ku-kick-status'), null, 'nothing armed: no plate');
   shots.unmount();
 });
