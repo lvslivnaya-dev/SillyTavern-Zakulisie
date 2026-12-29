@@ -16,7 +16,8 @@ export const GATE_SECTIONS = Object.freeze({
   voice: { label: 'Голос', match: /^(voice|speech|голос|речь)/i },
   visual: { label: 'Внешность', match: /^(visual|appearance|looks|внешн)/i },
   relationships: { label: 'Отношения', match: /^(relationship|relations|отношен|связи)/i },
-  skills: { label: 'Навыки', match: /^(skill|abilit|combat|power|навык|способност|умени)/i },
+  skills: { label: 'Навыки: боевые', match: /^(skill|abilit|combat|power|навык|способност|умени|боев)/i },
+  daily: { label: 'Навыки: бытовые', match: /^(daily|everyday|household|бытов)/i },
   nsfw: { label: 'Интим (NSFW)', match: /(nsfw|intima|sexual|18\+|интим|близост)/i },
   other: { label: 'Остальные разделы (биография, публичная информация…)', match: null },
 });
@@ -56,6 +57,7 @@ export const DEFAULT_GATE = Object.freeze({
     visual: { when: 'always', absent: 'never' },
     relationships: { when: 'pair', absent: 'never' },
     skills: { when: 'fight', absent: 'never' },
+    daily: { when: 'always', absent: 'never' },
     nsfw: { when: 'intim', absent: 'never' },
     other: { when: 'keys', absent: 'keys' },
   }),
@@ -200,7 +202,7 @@ export function buildAround(people, present, named, inReply, extraNames = () => 
 // A card translated into English calls «Зарил» «Zaril», and the model spells one name differently («Lewi», «Lewy», «Lui»): both sides are brought to one rough form.
 const LATIN = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'j', з: 'z', и: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'iu', я: 'ia' };
 
-function roughName(word) {
+export function roughName(word) {
   return [...word].map(char => LATIN[char] ?? char).join('')
     .replace(/sch/g, 'sh').replace(/zh|gh/g, 'j').replace(/age$/, 'aj').replace(/ph/g, 'f').replace(/c(?!h)/g, 'k')
     .replace(/y/g, 'i').replace(/ew|ou|iu/g, 'u').replace(/ie/g, 'i').replace(/(.)\1+/g, '$1').replace(/(?<=..[^aeiou])e$/, '');

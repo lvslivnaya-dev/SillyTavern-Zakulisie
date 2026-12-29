@@ -1486,6 +1486,10 @@ body.pud-on optgroup {
   body.pud-on select:not([multiple]):not([size]):not(#extensions_settings *, #extensions_settings2 *, .pud-exslot *, #gp-settings-drawer *, [id^="gp-"])::picker(select) {
     appearance: base-select;
   }
+  /* у такого списка своя стрелка: стрелка таверны фоном была бы второй */
+  body.pud-on select:not([multiple]):not([size]):not(#extensions_settings *, #extensions_settings2 *, .pud-exslot *, #gp-settings-drawer *, [id^="gp-"]) {
+    background-image: none;
+  }
   body.pud-on select:not([multiple]):not([size]):not(#extensions_settings *, #extensions_settings2 *, .pud-exslot *, #gp-settings-drawer *, [id^="gp-"])::picker(select) {
     padding: 6px;
     border: 1px solid var(--pud-rim);
@@ -2045,7 +2049,12 @@ body.pud-on #pud-home .pud-pola:hover {
 body.pud-on #pud-home .pud-pola.on {
   box-shadow: 0 0 0 2px var(--pud-rose), 0 12px 24px -14px rgb(var(--pud-shade-rgb) / 0.8);
 }
-/* картинка забирает место, что осталось от имени: длинное имя в две строки делает её ниже, а карточку не растягивает */
+/* картинки все одного размера: подпись под ними всегда одной высоты (имя в две строки и дата), длинное имя обрезается */
+body.pud-on #pud-home .pud-pola-cap {
+  flex: none;
+  height: calc(2.4em + 30px);
+  overflow: hidden;
+}
 body.pud-on #pud-home .pud-pola-ph {
   flex: 1;
   min-height: 60px;
@@ -2076,8 +2085,13 @@ body.pud-on #pud-home .pud-pola-name {
   color: var(--pud-ink);
   overflow-wrap: break-word;
   hyphens: manual;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 body.pud-on #pud-home .pud-pola-date {
+  display: block;
   margin: 2px 4px 0;
   font-size: 0.78em;
   color: var(--pud-tech);
@@ -4326,6 +4340,27 @@ body.pud-on #send_form.pud-walking .pud-film-reel { animation: pud-film-spin 1.1
 }
 
 body.pud-on .pud-native-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* стрелка «в самый низ» у бегунка чата: видна, пока чат пролистан наверх */
+body.pud-on #pud-to-bottom {
+  position: absolute;
+  right: 14px;
+  z-index: 30;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--SmartThemeBorderColor);
+  background: var(--SmartThemeBlurTintColor);
+  color: var(--SmartThemeBodyColor);
+  font-size: 16px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgb(var(--pud-shade-rgb) / 0.6);
+}
+body.pud-on #pud-to-bottom[hidden] { display: none; }
+body.pud-on #pud-to-bottom:hover { color: var(--SmartThemeQuoteColor); }
 
 /* карточка полки: на узкой «Открыть» занимает свою строку, пять значков не вылезают за край */
 body.pud-on #pud-home .pud-pola { container-type: inline-size; }

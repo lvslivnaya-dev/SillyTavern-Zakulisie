@@ -295,6 +295,26 @@ export function createWardrobeCallbacks(deps) {
       return cards.length;
     },
 
+    /**
+     * Wipe the wardrobe: every card and look, every character's closet, whoever wears them in the open chat, and every picture of the
+     * wardrobe's folders. No questions asked (the button says what it does). → { cards, failed }.
+     */
+    onWardrobeClear: async () => {
+      const { cards } = store.get();
+      const ids = new Set(cards.map(card => card.id));
+      store.set(emptyWardrobe());
+      await deps.clearClosets?.();
+      const wearers = Object.entries(getState().world?.wardrobe ?? {}).filter(([, entry]) => entry.cardIds?.some(id => ids.has(id)));
+      if (wearers.length) {
+        await commitOperations(wearers.map(([entityId, entry]) => createOperation('wardrobe.set',
+          { entityId, cardIds: entry.cardIds.filter(id => !ids.has(id)) }, meta('Гардероб очищен'))));
+      }
+      // Pictures outside the wardrobe's folders (a card made from a library thing) go by the card's own path.
+      for (const card of cards) if (card.image && !deps.isWardrobeFile?.(card.image)) await forgetImage(card.image);
+      const swept = await deps.clearPictures?.() ?? { failed: 0 };
+      return { cards: cards.length, failed: swept.failed };
+    },
+
     onWardrobeAddLook: ({ shelf, name, cardIds }) => {
       const { wardrobe, look } = addLook(store.get(), { shelf, name, cardIds });
       store.set(wardrobe);

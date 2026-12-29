@@ -17,6 +17,7 @@
  * in) → the rest, so "three days later Rindo walks in" lets Rindo change clothes.
  */
 import { parseLedger } from '../core/ledger.js';
+import { inventedPartOf } from './world-prompt.js';
 import { peopleLines, thoughtLines } from '../core/turn-extras.js';
 import { quoteInText } from './scene-presence.js';
 import { SCENE_MODES, heatFromReply, stageOf, stageStepProposal, WEATHER_KINDS, WEATHER_KIND_IDS, formatTime, parseTime, presentIds, uniqueId } from '../core/index.js';
@@ -94,7 +95,7 @@ function knownPlaceLines(places, taken) {
   const inside = new Map();
   for (const place of free) if (place.parentId) inside.set(place.parentId, [...(inside.get(place.parentId) ?? []), place.name]);
   for (const [parentId, list] of inside) lines.push(`- inside «${names.get(parentId)}»: ${list.join('; ')}`);
-  const head = 'Known places of this world that have no card yet. When the scene is in one of them (also when the posts or the current card call it by other words, such as whose home it is), return place.new with its EXACT name from this list and locationId null:';
+  const head = 'Known places of this world that have no card yet. When the scene is in one of them (also when the posts or the current card call it by other words, such as whose home it is), return place.new with its EXACT name from this list and locationId null. A house whose rooms are listed has only these rooms: never make up another one («спальня на втором этаже»). Work out whose room it is (who sleeps or lives there, who brought whom) and take that room; if it stays unclear, take the house itself. A current card with a made-up room name is replaced the same way:';
   return `${head}\n${lines.join('\n').slice(0, PLACES_ROOM)}\n`;
 }
 
@@ -366,7 +367,14 @@ export function materializePlace(world, api) {
     return id;
   };
   const listed = place.new.parentId && locations().some(location => location.id === place.new.parentId) ? place.new.parentId : '';
-  if (!record) return make(place.new.name, place.new.traits, listed);
+  if (!record) {
+    // a room made up inside a house whose rooms the encyclopedia lists: the house is taken, no card for the invention
+    // the house may be named in brackets: «Спальня на втором этаже (Пентхаус Бонтен)»
+    const bracket = /\(([^()]+)\)\s*$/.exec(place.new.name)?.[1];
+    const house = (bracket ? findKnownPlace(places, bracket) : null) ?? inventedPartOf(place.new.name, places);
+    if (house && places.some(item => item.parentId === house.id)) return cardNamed(house.name)?.id ?? make(house.name, [], '');
+    return make(place.new.name, place.new.traits, listed);
+  }
   const there = cardNamed(record.name);
   if (there) return there.id;
   const holder = places.find(item => item.id === record.parentId);

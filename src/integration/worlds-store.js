@@ -1,4 +1,4 @@
-import { emptyWorlds, normalizeWorlds } from '../core/worlds.js';
+import { emptyWorlds, normalizeWorlds, tidyMembers } from '../core/worlds.js';
 
 /**
  * «Энциклопедия миров» lives in its own file, not in extension_settings: the settings are rewritten as a whole on every change
@@ -94,6 +94,7 @@ export function createWorldsStore({ context, fetchImpl, setTimer = setTimeout, c
     blocked = false;
     // the library is taken from the file once; later reads of the encyclopedia must not roll back what the person changed since
     if (libraryNow == null) libraryNow = library;
+    data = tidyMembers(data, libraryNow?.characters);
     latest = data;
     if (!backedUp) {
       backedUp = true;
@@ -109,7 +110,7 @@ export function createWorldsStore({ context, fetchImpl, setTimer = setTimeout, c
 
   function write(data) {
     if (blocked) return Promise.reject(new Error('Файл энциклопедии не читается, сохранение остановлено, чтобы его не затереть.'));
-    const checked = normalizeWorlds(data);
+    const checked = tidyMembers(normalizeWorlds(data), libraryNow?.characters);
     latest = checked;
     const text = JSON.stringify(libraryNow ? { ...checked, library: libraryNow } : checked);
     const job = chain.then(() => upload(WORLDS_FILE, text)).then(() => checked);

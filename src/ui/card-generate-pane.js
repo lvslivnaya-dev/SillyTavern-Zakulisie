@@ -14,6 +14,10 @@ import { DEFAULT_DETAIL, DEFAULT_STRICTNESS, DETAIL, STRICTNESS } from '../integ
 /** Sections that are not ticked by themselves: they need a decision of the user. */
 const MANUAL = new Set(['nsfw', 'private']);
 
+/** «Отношения» without `about` only holds the gallery: once there are plates, they are what is written, not it. */
+const bondHolder = draft => (draft.sections.some(section => section.about) ? draft.sections.find(section => section.kind === 'relationships' && !section.about) : null);
+const writable = draft => { const holder = bondHolder(draft); return draft.sections.filter(section => section !== holder && section.kind !== 'nsfw'); };
+
 export const sectionTitle = section => section.title || CARD_SECTION_KINDS[section.kind] || 'Раздел';
 
 export function freshGeneration(draft, { persona = false, fandom = '', hasPicture = false } = {}) {
@@ -25,7 +29,7 @@ export function freshGeneration(draft, { persona = false, fandom = '', hasPictur
     rewrite: 'edit',
     picture: hasPicture, lookWishes: '', voice: false, voiceWishes: '',
     sectionWishes: {},
-    picked: new Set(draft.sections.filter(section => !section.text.trim() && !MANUAL.has(section.kind)).map(section => section.id)),
+    picked: new Set(writable(draft).filter(section => !section.text.trim() && !MANUAL.has(section.kind)).map(section => section.id)),
     running: false, progress: '', notes: [], backup: null, message: '',
   };
 }
@@ -38,7 +42,7 @@ const originOf = (gen, where = {}) => ({ mode: gen.mode, fandom: where.fandom?.(
  * text is edited by the wishes. The texts go into the draft sections; what was there is kept in gen.backup.
  * deps: { draft, card, entryId, wishesFor(section) → string, picture: { on, wishes }, generate, describe, setStatus, redraw }
  */
-export async function runGeneration(gen, { draft, card, entryId, jobs, wishes, picture, generate, describe, setStatus, redraw, where, adapt = null, save = null }) {
+export async function runGeneration(gen, { draft, card, entryId, jobs, wishes, picture, generate, describe, setStatus, redraw, where, adapt = null, save = null, spread = null }) {
   if (gen.running) return;
   if (!String(card.name ?? '').trim()) { setStatus('Сначала впишите имя героя наверху карточки.', true); return; }
   const paint = () => {
@@ -100,7 +104,7 @@ export async function runGeneration(gen, { draft, card, entryId, jobs, wishes, p
       const skipped = [];
       const outcome = await generate({
         card,
-        sections: toWrite.map(({ section, fresh }) => ({ id: section.id, kind: section.kind, title: sectionTitle(section), text: fresh ? '' : section.text, wishes: wishes(section) })),
+        sections: toWrite.map(({ section, fresh }) => ({ id: section.id, kind: section.kind, ...(section.about ? { about: section.about } : {}), title: sectionTitle(section), text: fresh ? '' : section.text, wishes: wishes(section) })),
         others: draft.sections.map(section => ({ id: section.id, kind: section.kind, title: sectionTitle(section), text: section.text })),
         origin: originOf(gen, where),
         adapt,
@@ -109,6 +113,14 @@ export async function runGeneration(gen, { draft, card, entryId, jobs, wishes, p
         onSection: result => { apply(result); redraw(); },
       });
       for (const result of outcome.results) apply(result);
+      // «Отношения» written as one text go to the plates of the people it names
+      const whole = spread && !adapt && draft.sections.find(section => applied.has(section.id) && section.kind === 'relationships' && !section.about && section.text.trim());
+      if (whole && !draft.sections.some(section => section.about && section.text.trim())) {
+        const before = new Set(draft.sections.map(section => section.id));
+        for (const section of draft.sections) if (section.about) remember(section);
+        spread(whole);
+        for (const section of draft.sections) if (!before.has(section.id)) gen.backup.set(section.id, null);
+      }
       if (skipped.length) lines.push(`пропущено: ${skipped.join('; ')}`);
       if (outcome.failed) failure = `Остановилось на разделе${outcome.failed.title ? ` «${outcome.failed.title}»` : ''}: ${outcome.failed.message}`;
     }
@@ -130,12 +142,16 @@ export async function runGeneration(gen, { draft, card, entryId, jobs, wishes, p
 /** The «Вернуть прежние тексты» button (nothing when there is nothing to return). */
 function undoButton(gen, draft, redraw, only = null) {
   if (!gen.backup || gen.running) return [];
-  if (only && !gen.backup.has(only)) return [];
-  return [button(only ? 'Вернуть прежний текст' : 'Вернуть прежние тексты', 'btn small', () => {
+  if (only && !only.some(id => gen.backup.has(id))) return [];
+  return [button(only?.length === 1 ? 'Вернуть прежний текст' : 'Вернуть прежние тексты', 'btn small', () => {
     for (const [id, text] of gen.backup) {
-      if (only && id !== only) continue;
+      if (only && !only.includes(id)) continue;
       const section = draft.sections.find(item => item.id === id);
-      if (section) section.text = text;
+      // null: the plate was made by that run
+      if (section && text === null) {
+        draft.sections.splice(draft.sections.indexOf(section), 1);
+        draft.links = draft.links.filter(link => link.id !== section.about || link.note);
+      } else if (section) section.text = text;
       gen.backup.delete(id);
     }
     if (!gen.backup.size) gen.backup = null;
@@ -148,7 +164,7 @@ function undoButton(gen, draft, redraw, only = null) {
 /**
  * The page. deps: { gen, draft, card, entryId, hasPicture, redraw, generate(request), describe(request), modelField(state) → node, setStatus }
  */
-export function renderGeneratePane({ gen, draft, card, entryId, hasPicture, redraw, generate, describe, modelField, setStatus, where, folders, setFolder, newFolder, rebuild, moved }) {
+export function renderGeneratePane({ gen, draft, card, entryId, hasPicture, redraw, generate, describe, modelField, setStatus, where, folders, setFolder, newFolder, rebuild, moved, spread = null }) {
   const radio = (name, value, current, label, hint, onPick) => {
     const input = element('input', { type: 'radio', name, checked: current === value, disabled: gen.running });
     input.addEventListener('change', () => { if (input.checked) { onPick(value); redraw(); } });
@@ -240,7 +256,7 @@ export function renderGeneratePane({ gen, draft, card, entryId, hasPicture, redr
 
   // 3. Which sections
   const pictureTakesVisual = section => gen.picture && hasPicture && (section.kind === 'visual' || (gen.voice && section.kind === 'voice'));
-  const rows = draft.sections.map(section => {
+  const rows = writable(draft).map(section => {
     const length = section.text.trim().length;
     const taken = pictureTakesVisual(section);
     const on = gen.picked.has(section.id) && !taken;
@@ -251,16 +267,16 @@ export function renderGeneratePane({ gen, draft, card, entryId, hasPicture, redr
       box,
       element('span', { className: 'ku-closet-name' }, [
         element('strong', { text: sectionTitle(section) }),
-        element('span', { className: 'muted ku-small', text: ` · ${state}${section.kind === 'nsfw' ? ' · только для взрослых героев' : ''}` }),
+        element('span', { className: 'muted ku-small', text: ` · ${state}` }),
       ]),
     ]);
   });
-  const setPicked = pick => { gen.picked = new Set(draft.sections.filter(pick).map(section => section.id)); redraw(); };
+  const setPicked = pick => { gen.picked = new Set(writable(draft).filter(pick).map(section => section.id)); redraw(); };
   const sections = [
     element('div', { className: 'ku-clabel', text: '3. Какие разделы' }),
     element('div', { className: 'ku-row' }, [
       button('Пустые', 'btn small', () => setPicked(section => !section.text.trim() && !MANUAL.has(section.kind)), 'Только те, где ещё нет текста'),
-      button('Все', 'btn small', () => setPicked(section => !MANUAL.has(section.kind)), 'Все, кроме NSFW и скрытого характера: их отмечают отдельно'),
+      button('Все', 'btn small', () => setPicked(section => !MANUAL.has(section.kind)), 'Все, кроме скрытого характера: его отмечают отдельно'),
       button('Снять все', 'btn small', () => setPicked(() => false)),
     ]),
     element('div', { className: 'ku-closet' }, rows),
@@ -290,14 +306,14 @@ export function renderGeneratePane({ gen, draft, card, entryId, hasPicture, redr
   // the page is drawn again when the run starts: progress is written to the line that is on screen NOW
   gen.progressEl = progress;
 
-  const jobs = draft.sections.filter(section => gen.picked.has(section.id) && !pictureTakesVisual(section)).map(section => ({ section, fresh: gen.rewrite === 'fresh' }));
+  const jobs = writable(draft).filter(section => gen.picked.has(section.id) && !pictureTakesVisual(section)).map(section => ({ section, fresh: gen.rewrite === 'fresh' }));
   const doPicture = gen.picture && hasPicture;
   const steps = jobs.length + (doPicture ? 1 : 0);
   const run = Object.assign(button(gen.running ? 'Пишу…' : steps ? `Написать${doPicture ? ' (с картинкой)' : ''}: шагов ${steps}` : 'Выберите, что писать', 'btn primary', () => runGeneration(gen, {
     draft, card, entryId, jobs,
     wishes: section => gen.sectionWishes[section.id] ?? '',
     picture: { on: doPicture, wishes: gen.lookWishes, voice: gen.voice, voiceWishes: gen.voiceWishes },
-    generate, describe, setStatus, redraw, where,
+    generate, describe, setStatus, redraw, where, spread,
   }), 'Сначала картинка, потом разделы по очереди: каждый следующий видит предыдущие'), { disabled: gen.running || !steps });
 
   return element('div', { className: 'ku-cpane' }, [
@@ -321,24 +337,32 @@ export function renderGeneratePane({ gen, draft, card, entryId, hasPicture, redr
 /**
  * The bar in the pane of ONE section: its own wishes and two buttons. The origin is the one of the page «Написать разделы»
  * (shown as a line with a link to it), so a section is written the same way as the rest of the card.
+ * `group` = { count, has, jobs(fresh) }: the bar over the gallery of «Отношения», for all its plates at once (a request for each).
+ * `extra` = { busy, buttons, below }: «Углубить» of the character, it reads the same field (gen.sectionWishes).
  * deps: { gen, draft, section, card, entryId, redraw, generate, describe, openPage(), setStatus }
  */
-export function renderSectionBar({ gen, draft, section, card, entryId, redraw, generate, describe, openPage, setStatus, where }) {
-  const has = Boolean(section.text.trim());
+export function renderSectionBar({ gen, draft, section, card, entryId, redraw, generate, describe, openPage, setStatus, where, spread, group = null, extra = null }) {
+  const has = group ? group.has : Boolean(section.text.trim());
   const auNote = auSummary(where.folderAu(), 80) ? ' · есть АУ папки' : '';
   const origin = gen.mode === 'original'
     ? `оригинальный герой${auNote}`
     : `${where.fandom() || gen.fandom || 'фандом не указан'}${gen.frame ? `, ${gen.frame}` : ''} · ${STRICTNESS[gen.strictness]?.label.toLowerCase() ?? ''}${auNote}`;
   const detailNote = gen.detail !== DEFAULT_DETAIL && DETAIL[gen.detail] ? ` · ${DETAIL[gen.detail].label.toLowerCase()}` : '';
-  const wishes = element('input', { type: 'text', value: gen.sectionWishes[section.id] ?? '', placeholder: 'Что поправить или каким написать этот раздел', 'aria-label': `Пожелания к разделу ${sectionTitle(section)}`, disabled: gen.running });
+  const wishes = element('input', { type: 'text', value: gen.sectionWishes[section.id] ?? '', placeholder: group ? 'Что поправить или какими написать отношения' : 'Что поправить или каким написать этот раздел', 'aria-label': `Пожелания к разделу ${sectionTitle(section)}`, disabled: gen.running });
   wishes.addEventListener('input', () => { gen.sectionWishes[section.id] = wishes.value; });
+  const off = gen.running || Boolean(extra?.busy);
+  wishes.disabled = off;
   const go = fresh => {
     // fixing a text needs to be told what to fix: without wishes the model would change it at random
     if (!fresh && !String(gen.sectionWishes[section.id] ?? '').trim() && !String(gen.wishes ?? '').trim()) { setStatus('Впишите, что поправить, в строку пожеланий. Без них править нечего.', true); wishes.focus(); return Promise.resolve(); }
+    const shared = String(gen.sectionWishes[section.id] ?? '').trim();
+    const jobs = group?.count ? group.jobs(fresh) : [{ section, fresh, manualVisual: true }];
+    if (!jobs.length) { setStatus('Писать нечего: все плашки выключены.', true); return Promise.resolve(); }
     return runGeneration(gen, {
-    draft, card, entryId, jobs: [{ section, fresh, manualVisual: true }],
-    wishes: item => gen.sectionWishes[item.id] ?? '',
-    picture: { on: false }, generate, describe, setStatus, redraw, where,
+    draft, card, entryId, jobs,
+    wishes: item => (!group?.count ? gen.sectionWishes[item.id] ?? '' : shared
+      ? `${shared}\n(These wishes are given for all the relationships at once: take only what concerns the person named in the title${fresh ? '' : '; if nothing does, return the current text unchanged'}.)` : ''),
+    picture: { on: false }, generate, describe, setStatus, redraw, where, spread,
     });
   };
   const line = element('p', { className: 'ku-hint', role: 'status', text: gen.running ? gen.progress : gen.message });
@@ -346,11 +370,13 @@ export function renderSectionBar({ gen, draft, section, card, entryId, redraw, g
   return element('div', { className: 'ku-gbar' }, [
     element('div', { className: 'ku-row' }, [
       wishes,
-      Object.assign(button(has ? 'Переписать заново' : 'Написать', has ? 'btn small' : 'btn small primary', () => go(true), 'Модель напишет раздел заново, не глядя на текущий текст (по пожеланиям, если они есть)'), { disabled: gen.running }),
-      ...(has ? [Object.assign(button('Исправить по пожеланиям', 'btn small primary', () => go(false), 'Текст берётся за основу, меняется только то, о чём пожелания; остальное остаётся'), { disabled: gen.running })] : []),
-      ...undoButton(gen, draft, redraw, section.id),
+      Object.assign(button(has ? (extra ? 'Заново' : 'Переписать заново') : 'Написать', has ? 'btn small' : 'btn small primary', () => go(true), group?.count ? `Все плашки заново, по одному запросу на каждую (${group.count})` : group ? 'Модель сама выберет, с кем у героя отношения, и текст ляжет по плашкам' : 'Модель напишет раздел заново, не глядя на текущий текст (по пожеланиям, если они есть)'), { disabled: off }),
+      ...(has ? [Object.assign(button(extra ? 'Исправить' : 'Исправить по пожеланиям', 'btn small primary', () => go(false), 'Текст берётся за основу, меняется только то, о чём пожелания; остальное остаётся'), { disabled: off })] : []),
+      ...(extra?.buttons ?? []),
+      ...undoButton(gen, draft, redraw, group ? [section.id, ...draft.sections.filter(item => item.about).map(item => item.id)] : [section.id]),
     ]),
     element('p', { className: 'ku-hint' }, [`Как писать: ${origin}${detailNote}. `, Object.assign(element('a', { href: '#', text: 'Изменить' }), { onclick: event => { event.preventDefault(); openPage(); } })]),
     line,
+    ...(extra?.below ?? []),
   ]);
 }

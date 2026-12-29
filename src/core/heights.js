@@ -19,6 +19,10 @@ const SAID = [
   /(?<![a-z])(?:stands(?:\s+tall)?|tall)\s+at\s+(?:about\s+|around\s+)?(\d{3})\s*(?:cm|см)/iu,
   /(?<![\d.,])(\d{3})\s*-?\s*(?:см|cm|centimet(?:er|re)s?)?\s*(?:tall(?![a-z])|in height|ростом|роста)/iu,
   /(?<![а-яёa-z])(?:рост(?:а|ом)?|height)\s*(?:[:—–=-]\s*)?(?:(?:около|примерно|где-то|about|around|over|under|~|≈)\s*)?(\d{3})(?![\d])/iu,
+  // cards written without the word «рост»: the paragraph simply opens with the measure («175 cm, lean and wiry…», «About 175 см, худой…»)
+  /^[\s\-–—•*>_]*(?:(?:около|примерно|где-то|about|around|approximately|nearly|~|≈)\s*)?(\d{3})\s*(?:cm|см)(?![а-яёa-z])/iu,
+  // «not very tall, 165 cm», «невысокий, 165 см»
+  /(?<![а-яёa-z])(?:tall|short|small|petite|высок[а-яё]*|низк[а-яё]*|невысок[а-яё]*|маленьк[а-яё]*)[,:\s]+(?:(?:about|around|approximately|около|примерно)\s+)?(\d{3})\s*(?:cm|см)(?![а-яёa-z])/iu,
 ];
 
 const fits = cm => (cm >= HEIGHT_LIMITS.readMin && cm <= HEIGHT_LIMITS.readMax ? cm : 0);

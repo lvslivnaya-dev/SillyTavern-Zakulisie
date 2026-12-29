@@ -101,6 +101,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // A model of its own for the questions to the encyclopedia: off = as the auxiliary API says, main = the chat's own, profile, custom.
   askModel: { mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 6000, noThinking: false },
   // «Кто где» as a request of its own (a cheap model): off = the main analysis tells it, main = the chat's model, profile, custom.
+  // «Углубить характер»: off = as the writing of cards, main = the chat's model, profile, custom.
+  deepModel: { mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 6000, noThinking: false },
   whereModel: { mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 2000, noThinking: true },
   sendQuests: true,
   // Library character cards (card-prompt.js): send their sections.

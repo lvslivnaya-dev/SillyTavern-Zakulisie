@@ -91,6 +91,23 @@ export function createWardrobePages(ctx) {
   let focusedId = ''; // the card whose name got the focus when it opened (only then, not on every redraw)
 
   /** Run an action; a synchronous error lands in the status line too. */
+  let clearing = false;
+  /** «Очистить всё»: the whole wardrobe at once, by one click. */
+  function clearButton() {
+    const node = button(clearing ? 'Очищаю…' : 'Очистить всё', 'btn small danger', () => {
+      if (clearing) return;
+      clearing = true;
+      openId = ''; chosen.clear(); closetDrafts.clear();
+      attempt(async () => {
+        try { return await act('onWardrobeClear', {}, 'wardrobe-remove'); }
+        finally { clearing = false; }
+      }, result => result && `Гардероб очищен: карточек ${result.cards}${result.failed ? `, не удалилось файлов или папок: ${result.failed} — нажмите ещё раз` : ''}`);
+      render();
+    }, 'Сразу, без вопросов: стереть все карточки, образы, шкафы персонажей и все картинки в папках гардероба. Вернуть нельзя');
+    node.disabled = clearing;
+    return node;
+  }
+
   async function attempt(work, done) {
     try {
       const result = await work();
@@ -652,6 +669,7 @@ export function createWardrobePages(ctx) {
       button(selecting ? 'Готово' : 'Выбрать', selecting ? 'btn primary small' : 'btn small', () => { selecting = !selecting; chosen.clear(); render(); }, 'Отметить галочками несколько карточек: описать, перевести или удалить только их'),
       element('label', { className: 'ku-inline ku-small', title: 'Сразу просить модель описать новые картинки (тратит запрос на каждую)' }, [auto, 'описывать сразу']),
       ...(snapshot().inbox?.available ? [button(importing ? 'Забираю…' : 'Из папки', 'btn small', importInbox, 'Забрать картинки, которые вы положили в папку «Гардероб» на компьютере')] : []),
+      clearButton(),
     ]));
     const banner = renderInboxBanner();
     if (banner) view.append(banner);

@@ -476,7 +476,7 @@ export function createSystemPages(ctx) {
       case 'loregate': body = sectionLoreGate(current); break;
       case 'encyclopedia': body = [heading('Энциклопедия миров', 'Уходит ли она модели, сколько места занимает и что именно уйдёт с ближайшим ответом.'), encyclopediaModel.render()]; break;
       case 'prompt': body = sectionPrompt(); break;
-      case 'models': body = [heading('Модели и API'), renderAuxApi(), renderAskApi(), renderWhereApi(), renderTranslateApi(), renderVisionApi(), renderEmbeddings()]; break;
+      case 'models': body = [heading('Модели и API'), renderAuxApi(), renderAskApi(), renderDeepApi(), renderWhereApi(), renderTranslateApi(), renderVisionApi(), renderEmbeddings()]; break;
       case 'data': body = [heading('Данные'), renderMove(), renderCleaner(), renderImageStorage(), renderHoraeImport(), renderDataTransfer()]; break;
       case 'diagnostics': body = [heading('Диагностика'), renderDiagnostics()]; break;
       default: body = sectionModules(current);
@@ -1035,6 +1035,74 @@ export function createSystemPages(ctx) {
     const save = button('Сохранить', 'btn primary', () => {
       act('onSettingsChange', { settings: collect() }, 'settings-change');
       setStatus('Настройки «Кто где» сохранены');
+    });
+    card.append(field('Модель', mode), profileBlock, customBlock, common, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]));
+    return card;
+  }
+
+  /** «Углубить характер»: the model that rewrites the character section of a card. */
+  function renderDeepApi() {
+    const own = { mode: 'off', ...(ctx.snapshot.settings?.deepModel ?? {}) };
+    const card = element('div', { className: 'card settings', style: { marginTop: '14px' } }, [
+      element('h3', { text: 'Кнопка «Углубить характер»' }),
+      element('p', { className: 'muted', style: { fontSize: '11px', marginTop: '0' }, text: 'Кнопка стоит в карточке персонажа, в разделе «Характер». Нажимается редко, поэтому сюда можно поставить модель поумнее: на расход в чате она не влияет.' }),
+    ]);
+    const field = (label, control, hint) => element('div', { className: 'field' }, [
+      element('label', { text: label }), control, ...(hint ? [element('p', { className: 'muted', style: { fontSize: '11px', margin: '0' }, text: hint })] : []),
+    ]);
+    const choose = (label, options, value) => element('select', { 'aria-label': label }, options.map(([id, text]) => element('option', { value: id, text, selected: id === value })));
+    const mode = choose('Модель «Углубить характер»', [['off', 'Та же, что пишет разделы карточек'], ['main', 'Модель чата (основная)'], ['profile', 'Профиль подключения (Connection Manager)'], ['custom', 'Свой адрес API']], own.mode);
+    const profileSelect = element('select', { 'aria-label': 'Профиль «Углубить характер»' });
+    const fillProfiles = () => {
+      const profiles = facade.invoke('onAuxProfiles', {}) ?? [];
+      profileSelect.replaceChildren(element('option', { value: '', text: profiles.length ? 'Выберите профиль' : 'Профилей нет' }),
+        ...profiles.map(profile => element('option', { value: profile.id, text: profile.name, selected: profile.id === own.profileId })));
+    };
+    fillProfiles();
+    const profileBlock = element('div', {}, [field('Профиль', profileSelect, 'Профиль создаётся в Connection Manager (значок вилки в верхней панели таверны).'), button('Обновить список профилей', 'btn', fillProfiles)]);
+    const url = element('input', { type: 'text', value: own.url ?? '', placeholder: 'https://openrouter.ai/api/v1', 'aria-label': 'URL API «Углубить характер»' });
+    const key = element('input', { type: 'password', value: own.key ?? '', autocomplete: 'off', 'aria-label': 'Ключ API «Углубить характер»' });
+    const reveal = button('👁', 'icon', () => { key.type = key.type === 'password' ? 'text' : 'password'; }, 'Показать или скрыть ключ');
+    const modelList = element('datalist', { id: nextControlId('rs-deep-models') });
+    const model = element('input', { type: 'text', value: own.model ?? '', 'aria-label': 'Название модели «Углубить характер»' });
+    model.setAttribute('list', modelList.id);
+    const fetchModels = button('Получить модели', 'btn', async () => {
+      fetchModels.disabled = true;
+      try {
+        const models = await facade.invoke('onFetchAuxModels', { url: url.value, key: key.value });
+        modelList.replaceChildren(...models.map(id => element('option', { value: id })));
+        setStatus(`Моделей найдено: ${models.length}: выберите в поле «Модель»`);
+      } catch (error) { setStatus(error?.message || 'Не удалось получить список моделей', true); }
+      finally { fetchModels.disabled = false; }
+    });
+    const noThinking = element('input', { type: 'checkbox', checked: Boolean(own.noThinking) });
+    const customBlock = element('div', {}, [
+      field('URL API', url, 'Базовый адрес OpenAI-совместимой точки.'),
+      field('Ключ API', element('div', { className: 'row', style: { flexWrap: 'nowrap' } }, [key, reveal]), 'Хранится в настройках расширений SillyTavern на этом сервере.'),
+      field('Модель', element('div', { className: 'row', style: { flexWrap: 'nowrap' } }, [model, fetchModels]), 'Заполните URL и ключ, затем получите список моделей.'),
+      modelList,
+      element('label', { className: 'roster-item', style: { margin: '10px 0 0' } }, [noThinking, 'Без размышлений (только OpenRouter): быстрее, но характер выйдет проще']),
+    ]);
+    const maxTokens = element('input', { type: 'number', min: 256, max: 32000, value: own.maxTokens ?? 6000, 'aria-label': 'Максимум токенов ответа «Углубить характер»' });
+    const common = field('Максимум токенов ответа', maxTokens, 'Сам текст короткий, но модели с размышлениями тратят токены и на них: 6000 обычно хватает.');
+    const collect = () => ({ deepModel: { mode: mode.value, profileId: profileSelect.value, url: url.value, key: key.value, model: model.value, maxTokens: Number(maxTokens.value), noThinking: noThinking.checked } });
+    const sync = () => {
+      profileBlock.hidden = mode.value !== 'profile';
+      customBlock.hidden = mode.value !== 'custom';
+      common.hidden = mode.value !== 'profile' && mode.value !== 'custom';
+    };
+    mode.addEventListener('change', sync);
+    sync();
+    const test = button('Проверить модель', 'btn', async () => {
+      test.disabled = true;
+      setStatus('Проверяю модель «Углубить характер»…');
+      try { setStatus(await facade.invoke('onTestDeepModel', collect())); }
+      catch (error) { setStatus(error?.message || 'Модель не ответила', true); }
+      finally { test.disabled = false; }
+    });
+    const save = button('Сохранить', 'btn primary', () => {
+      act('onSettingsChange', { settings: collect() }, 'settings-change');
+      setStatus('Настройки «Углубить характер» сохранены');
     });
     card.append(field('Модель', mode), profileBlock, customBlock, common, element('div', { className: 'row', style: { marginTop: '10px' } }, [save, test]));
     return card;

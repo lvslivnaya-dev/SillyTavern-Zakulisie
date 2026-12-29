@@ -28,16 +28,20 @@ const GUIDES = Object.freeze({
     not: `long descriptions, catchphrases, vocabulary lists, example lines, how speech changes with every mood, gestures and facial expression, general body language (it belongs to the looks section). ${NO_VOICE_EFFECT}`,
   },
   skills: {
-    holds: 'combat, intellectual and social skills, trades, weaknesses and what the character cannot do, everyday habits.',
-    not: 'the duties of the role (they are in the basic information section).',
+    holds: 'fighting only: combat skills, weapons, powers and techniques, physical strengths, weaknesses and limits in a fight.',
+    not: 'household, hobbies, social skills and everyday habits (they are in the everyday skills section).',
+  },
+  daily: {
+    holds: 'everyday skills: work and trades, household, cooking, driving, money, study, social skills, hobbies and habits, what the character cannot do in daily life.',
+    not: 'fighting, weapons and powers (they are in the combat skills section); the duties of the role (they are in the basic information section).',
   },
   relationships: {
     holds: 'concrete people and how the character treats each of them: how they talk, what the character does for them or against them, sore points, forms of address. 2–4 sentences per person at least. Put each person on their own line starting with the name.',
     not: 'a retelling of the plot of how they met (one phrase at most).',
   },
   character: {
-    holds: 'traits shown THROUGH actions (a trait + the deed that shows it), values, boundaries, typical reactions under stress, inner conflict, fears, what the character wants.',
-    not: 'looks and a timeline of events.',
+    holds: 'the CAUSES of behaviour, so that a reaction can be worked out in any scene: what the character wants and fears losing, how they read other people\'s kindness, requests and praise, two desires that pull against each other and what tips the balance, values and lines they will not cross, what makes them different with different people. For this section causes replace the "trait + deed" rule.',
+    not: 'looks, a timeline of events, and any table of ready reactions («conflict with a stranger: hits at once»), sample scenes, signature gestures or quoted lines: a narrator replays them word for word every time.',
   },
   nsfw: {
     holds: 'only sexual behaviour: preferences, manner, boundaries, reactions, how it fits the character\'s personality.',
@@ -61,12 +65,19 @@ const TITLE_GUIDES = [
   }],
 ];
 
+/** A plate of the gallery: how the owner of the card treats one chosen person. */
+const BOND_GUIDE = {
+  holds: 'how [CHARACTER] treats the ONE person named in the title, from the side of [CHARACTER]: what this person is to them and what they want from them, how they speak to and address them, rituals and habits the two share, agreements and debts, what is unsaid or goes wrong between them, what could change it. 400-900 characters of plain prose, no name in front, no list.',
+  not: 'other people, a retelling of how they met (one phrase at most), what the other person feels as if it were known to [CHARACTER], sample dialogues.',
+};
+
 const GENERIC_GUIDE = {
   holds: 'only what the title of the section says.',
   not: 'anything that belongs to another section of a character sheet (looks, voice, personality, backstory, relationships).',
 };
 
 export function guideFor(section) {
+  if (section?.about) return BOND_GUIDE;
   if (section?.kind === 'other') return TITLE_GUIDES.find(([pattern]) => pattern.test(section.title ?? ''))?.[1] ?? GENERIC_GUIDE;
   return GUIDES[section?.kind] ?? GENERIC_GUIDE;
 }
@@ -246,7 +257,7 @@ ${String(sectionWishes).trim()}`] : []),
  * Returns { results: [{ id, title, text, note, skip }], failed: { title, message } | null }: what was written stays even when a later section fails.
  */
 /** Who is written first: the sections the others lean on (the core of the character) go before the ones that are built on them. */
-const WRITE_ORDER = ['basic', 'character', 'other', 'visual', 'voice', 'skills', 'relationships', 'private', 'nsfw'];
+const WRITE_ORDER = ['basic', 'character', 'other', 'visual', 'voice', 'skills', 'daily', 'relationships', 'private', 'nsfw'];
 export function writeOrder(sections) {
   const rank = section => { const at = WRITE_ORDER.indexOf(section.kind); return at < 0 ? WRITE_ORDER.indexOf('other') : at; };
   return sections.map((section, index) => ({ section, index })).sort((left, right) => rank(left.section) - rank(right.section) || left.index - right.index).map(item => item.section);
@@ -262,7 +273,7 @@ export async function generateCardSections(context, request, onProgress, onSecti
     onProgress?.(index, sections.length, section.title);
     try {
       const material = [wishes, section.wishes, section.text, origin?.au, origin?.frame, ...[...written.values()].map(item => item.text)].filter(Boolean).join('\n');
-      const found = lookup?.(material) ?? { block: '', names: [] };
+      const found = lookup?.(material, section.about) ?? { block: '', names: [] };
       const prompt = buildGenerationPrompt({
         card, section, origin, wishes, sectionWishes: section.wishes, adapt, identify: index === 0, mentioned: found.block, race: found.race ?? '',
         others: [...written.values()].filter(item => item.id !== section.id && (item.kind !== 'nsfw' || section.kind === 'nsfw')),

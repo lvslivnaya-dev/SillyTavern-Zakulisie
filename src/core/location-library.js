@@ -25,6 +25,7 @@
  *
  * Every function returns a new library and never mutates its input.
  */
+import { bodyFields, cleanOrientation } from './intim.js';
 import { cleanTags, tagged } from './tags.js';
 import { addBond, cleanBonds } from './bond-records.js';
 import { uniqueId } from './ids.js';
@@ -277,6 +278,23 @@ function setLinks(card, value) {
   if (links.length) card.links = links; else delete card.links;
 }
 
+/**
+ * Whoever a card has newly chosen in «Отношения» gets that card chosen back: an empty plate on their side, to be filled or not.
+ * Only the NEW ties (not in `before`): a plate the user has removed on the other side does not come back with every save.
+ */
+export function answerLinks(library, cardId, before = []) {
+  const had = new Set(before.map(link => link.id));
+  const card = (library.characters ?? []).find(item => item.id === cardId);
+  let next = library;
+  for (const { id } of card?.links ?? []) {
+    if (had.has(id)) continue;
+    const other = (next.characters ?? []).find(item => item.id === id);
+    if (!other || (other.links ?? []).some(link => link.id === cardId)) continue;
+    next = updateLibraryCharacter(next, id, { links: [...(other.links ?? []), { id: cardId }] });
+  }
+  return next;
+}
+
 /** A clean library character card from loose fields. */
 function characterEntry(id, folderId, name, raw) {
   const aliases = cleanCardAliases(raw?.aliases);
@@ -287,6 +305,8 @@ function characterEntry(id, folderId, name, raw) {
     ...(words ? { words } : {}),
     ...(raw?.gender === 'male' || raw?.gender === 'female' ? { gender: raw.gender } : {}),
     ...birthdayFields(raw?.birthday, raw?.birthCalendar),
+    ...bodyFields(raw),
+    ...(cleanOrientation(raw?.orientation) ? { orientation: cleanOrientation(raw.orientation) } : {}),
     // the record of «Народы и расы» of the card's world
     ...(cleanText(raw?.raceId, 80) ? { raceId: cleanText(raw.raceId, 80) } : {}),
     ...(raw?.persona !== true && cleanNarrators(raw?.narrators).length ? { narrators: cleanNarrators(raw.narrators) } : {}),
@@ -580,7 +600,9 @@ function applyCharacterFields(next, card, fields) {
   }
   if (fields.aliases != null) card.aliases = cleanCardAliases(fields.aliases);
   if (fields.tags !== undefined) { const tags = cleanTags(fields.tags); if (tags.length) card.tags = tags; else delete card.tags; }
-  if (fields.sections != null) card.sections = card.persona ? withPersonaSections(normalizeSections(fields.sections)) : normalizeSections(fields.sections);
+  // keepIntim: the card editor does not show the intimate sections, so what it saves must not wipe what the window «Интим» wrote meanwhile
+  const given = fields.sections != null && fields.keepIntim ? [...fields.sections.filter(section => section.kind !== 'nsfw'), ...(card.sections ?? []).filter(section => section.kind === 'nsfw')] : fields.sections;
+  if (given != null) card.sections = card.persona ? withPersonaSections(normalizeSections(given)) : normalizeSections(given);
   if (fields.words !== undefined || fields.name != null || fields.aliases != null) {
     const words = cleanCardWords(fields.words ?? card.words, card.name, card.aliases);
     if (words) card.words = words; else delete card.words;
@@ -601,6 +623,12 @@ function applyCharacterFields(next, card, fields) {
     delete card.birthday; delete card.birthCalendar;
     Object.assign(card, next);
   }
+  if (['age', 'ageSecret', 'height', 'weight'].some(key => fields[key] !== undefined)) {
+    const body = bodyFields({ age: fields.age ?? card.age, ageSecret: fields.ageSecret ?? card.ageSecret, height: fields.height ?? card.height, weight: fields.weight ?? card.weight });
+    delete card.age; delete card.ageSecret; delete card.height; delete card.weight;
+    Object.assign(card, body);
+  }
+  if (fields.orientation !== undefined) { const orientation = cleanOrientation(fields.orientation); if (orientation) card.orientation = orientation; else delete card.orientation; }
   if (fields.gender !== undefined) { if (fields.gender === 'male' || fields.gender === 'female') card.gender = fields.gender; else delete card.gender; }
   if (fields.raceId !== undefined) { const raceId = cleanText(fields.raceId, 80); if (raceId) card.raceId = raceId; else delete card.raceId; }
   if (fields.lang !== undefined) { if (fields.lang === 'en') card.lang = 'en'; else delete card.lang; }
@@ -804,6 +832,8 @@ export function refreshLibraryCharacter(library, cardId, draft) {
   }));
   card.aliases = cleanCardAliases([...card.aliases, ...cleanCardAliases(draft.aliases, { latin: false })])
     .filter(alias => alias.toLocaleLowerCase('ru-RU') !== card.name.toLocaleLowerCase('ru-RU'));
+  // a note knows nothing of the plates of «Отношения»: they stay
+  card.sections.push(...[...old.values()].filter(section => section.about && !card.sections.some(item => item.id === section.id)));
   if (card.persona) card.sections = withPersonaSections(card.sections);
   card.source = { path: draft.source.path, hash: draft.source.hash };
   delete card.lang;
@@ -1021,6 +1051,8 @@ export function importLibrary(library, data, targetFolderId = '') {
   const added = new Set(people.added);
   for (const card of incoming.characters) {
     const own = added.has(newIdOf.get(card.id)) ? here.characters.find(other => other.id === newIdOf.get(card.id)) : null;
+    // the plates of «Отношения» look at the cards here too
+    if (own) for (const section of own.sections) if (section.about) section.about = newIdOf.get(section.about) ?? section.about;
     if (own && card.links) setLinks(own, card.links.map(link => ({ ...link, id: newIdOf.get(link.id) })));
   }
   const markOf = (cardIds, text) => `${[...cardIds].sort().join('|')}#${String(text).trim().toLocaleLowerCase('ru-RU')}`;

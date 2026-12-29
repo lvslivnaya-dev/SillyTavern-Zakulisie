@@ -19,7 +19,7 @@
  * What does not fit the token budget is dropped, the least important first (the tiers below). The result lists every decision with its
  * reason: that is the screen «Что получит модель».
  */
-import { ENTRY_GROUPS, MEMBER_TYPES } from './worlds.js';
+import { memberLine, ENTRY_GROUPS, MEMBER_TYPES } from './worlds.js';
 import { activeEntries, worldIsOn } from './worlds-chat.js';
 import { PLAN_TITLE, roomFurniture } from './house-plan.js';
 import { FURNITURE_TITLE } from './furniture.js';
@@ -505,6 +505,8 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
       if (tripIds.has(entry.id)) return { tier: TIER.travel, rule, note: 'на маршруте героев' };
       return mentionedLast.has(entry.id) ? { tier: TIER.travel, rule } : null;
     }
+    // what stands in the room the scene is in goes without the room being named
+    if (section.kind === 'furniture' && inScene.has(entry.id)) return { tier: TIER.scene, rule: 'scene', note: 'обстановка комнаты, где идёт сцена' };
     if (rule === 'mention') return mentionedRecent.has(entry.id) ? { tier: TIER.mention, rule, note: `в последних ${settings.recent} постах встретилось «${wordOf.get(entry.id) || entry.name}»` } : null;
     if (rule === 'keys') {
       const key = (section.keys ?? []).find(word => recentText && keyMatcher(word)?.test(recentText));
@@ -526,12 +528,21 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
   let idle = 0;
   /** The members of a clan go as one more section of the card (they are written once, in «Члены рода»): names of the cards come from scene.cardNames. */
   const membersSection = entry => {
-    if (!MEMBER_TYPES.includes(entry.type)) return [];
+    // the people of an organization go inside its own section, by the rule chosen there
+    if (!MEMBER_TYPES.includes(entry.type) || entry.type === 'organization') return [];
     const names = scene.cardNames ?? {};
     const lines = (data.members ?? []).filter(member => member.clanId === entry.id)
       .map(member => ({ name: member.cardId ? names[member.cardId] : member.name, role: member.role, branch: member.branch })).filter(member => member.name)
       .map(member => `${member.name}${member.role ? ` — ${member.role}` : ''}${member.branch ? ` (${member.branch})` : ''}`);
     return lines.length ? [{ id: `members:${entry.id}`, kind: 'members', title: entry.type === 'clan' ? 'Члены рода' : entry.type === 'room' ? 'Кто здесь живёт и бывает' : entry.type === 'companion' ? 'Хозяева' : 'Участники', text: lines.join('; '), when: 'mention', keys: [] }] : [];
+  };
+  const ownSections = entry => {
+    if (entry.type !== 'organization') return entry.sections;
+    const names = scene.cardNames ?? {};
+    const lines = (data.members ?? []).filter(member => member.clanId === entry.id)
+      .map(member => ({ member, name: member.cardId ? names[member.cardId] : member.name })).filter(item => item.name)
+      .map(item => `- ${memberLine(item.member, item.name)}`).join('\n');
+    return entry.sections.map(section => (section.kind === 'people' && lines ? { ...section, text: [lines, section.text].filter(text => text.trim()).join('\n\n') } : section));
   };
   /** Who lives in this very room: a room of two is shared, and neither thinks of it as the other's. */
   const residentsSection = entry => {
@@ -645,7 +656,7 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
     return null;
   };
   for (const entry of candidates) {
-    const texted = [...entry.sections, ...homeSection(entry), ...housematesSection(entry), ...residentsSection(entry), ...membersSection(entry), ...rideSection(entry), ...(mapSections.has(entry.id) ? [mapSections.get(entry.id)] : []), ...(furniture.has(entry.id) ? [furniture.get(entry.id)] : [])].filter(section => section.text.trim());
+    const texted = [...ownSections(entry), ...homeSection(entry), ...housematesSection(entry), ...residentsSection(entry), ...membersSection(entry), ...rideSection(entry), ...(mapSections.has(entry.id) ? [mapSections.get(entry.id)] : []), ...(furniture.has(entry.id) ? [furniture.get(entry.id)] : [])].filter(section => section.text.trim());
     const hitsHere = [];
     const skipped = [];
     for (const section of texted) {
@@ -756,6 +767,6 @@ export function planEncyclopedia(data, selection, scene = {}, options = {}) {
 }
 
 function entryOrder(a, b) {
-  const at = item => { const index = item.entry.sections.indexOf(item.section); return index < 0 ? Number.MAX_SAFE_INTEGER : index; }; // the members of a clan stand last
+  const at = item => { const index = item.entry.sections.findIndex(section => section.id === item.section.id); return index < 0 ? Number.MAX_SAFE_INTEGER : index; }; // the members of a clan stand last
   return at(a) === at(b) ? 0 : at(a) < at(b) ? -1 : 1;
 }

@@ -49,8 +49,8 @@ export const SECTION_SCOPE = Object.freeze({
 });
 
 // Catalogue, not prose: the narrator needs the facts, briefly.
-const STYLE = 'Write like a precise shop catalogue, not like a novel: plain factual Russian, short sentences, concrete terms (garment type, colour, material, cut, fit, length, fastenings, print, details). No metaphors, no comparisons, no evaluative or emotional words (элегантный, изысканный, нежный, дерзкий, подчёркивает, создаёт образ), no impressions or mood. Say each fact once; skip what is not visible.';
-const NEVER = 'Never describe the person: no body, skin colour, face, age, figure, pose, mood, setting or background, and nothing outside the section (a tattoo may say where on the body it is, nothing more). If the thing of the section is not visible, say so in the description.';
+const STYLE = 'Write like a precise shop catalogue, not like a novel: plain factual Russian, short sentences, concrete terms (garment type, colour, material, cut, fit, length, fastenings, print, details). No metaphors, no comparisons, no evaluative or emotional words (элегантный, изысканный, нежный, дерзкий, подчёркивает, создаёт образ), no impressions or mood. Say each fact once. Write ONLY what can be seen. Never write that something is not visible, hidden, cut off, outside the frame or cannot be determined («не видно», «не видны», «скрыт», «за кадром», «определить нельзя»): leave that detail out without a word. A thing shown only partly is described by its visible part, plainly, with no remark about the rest.';
+const NEVER = 'Never describe the person: no body, skin colour, face, age, figure, pose, mood, setting or background, and nothing outside the section (a tattoo may say where on the body it is, nothing more). If nothing of the section can be seen at all, return an empty description.';
 
 /**
  * The prompt for describing a picture for a card of `category` (null: the model picks the section first).
@@ -211,6 +211,34 @@ async function askAboutImageRaw(context, rawSettings, dataUrl, prompt = DESCRIBE
 const UNSEEN = /(?:изображени|картинк|фото)[^.\n]{0,70}(?:недоступн|не вид|не загруж|не удалось (?:обработ|откры|загруз)|обрезан|повреждён|повреждены|неполн)|(?:обрезан|повреждён|повреждены|неполн)[^.\n]{0,40}(?:изображени|картинк)|(?:can'?t|cannot|unable to) (?:see|view|access)[^.\n]{0,30}(?:image|picture|photo)|image (?:data )?(?:is |appears )?(?:truncated|incomplete|missing|unavailable)/i;
 const UNSEEN_ERROR = 'Модель не увидела картинку и написала об этом вместо описания. Попробуйте ещё раз; если повторится — проверьте модель в «Настройки → Модели и API → Картинки».';
 
+// A remark about what the picture does not show: a model writes it anyway, so it is cut out of the description.
+const NOT_SEEN = /(?<!\p{L})не\s+(?:видн|видим|виден|просматрива|различим|разглядеть|показан|попал[аио]?\s+в\s+кадр)|(?<!\p{L})(?:за|вне)\s+(?:пределами\s+кадра|кадр(?:а|ом))|(?<!\p{L})(?:определить|разобрать|судить)\s+(?:невозможно|нельзя|сложно|трудно)|(?<!\p{L})(?:невозможно|нельзя|сложно|трудно)\s+(?:определить|разобрать|судить)/iu;
+
+/** The description without the remarks about what is not seen: the clause (up to a comma or a dash) goes, the rest of the sentence stays. */
+export function dropUnseenRemarks(text) {
+  const source = String(text ?? '').trim();
+  if (!NOT_SEEN.test(source)) return source;
+  return source.split(/(?<=[.!?…])\s+/).map(sentence => {
+    if (!NOT_SEEN.test(sentence)) return sentence;
+    const end = sentence.match(/[.!?…]+$/)?.[0] ?? '.';
+    // Parts of the sentence with the separator before each, so what stays keeps its punctuation.
+    const pieces = sentence.replace(/[.!?…]+$/, '').split(/(\s*[;,()]\s*|\s[—–]\s|,?\s(?:но|а|однако)\s)/u);
+    const kept = [];
+    for (let i = 0; i < pieces.length; i += 2) {
+      const part = pieces[i];
+      if (!part) continue;
+      if (!NOT_SEEN.test(part)) { kept.push({ part, sep: pieces[i - 1] ?? '' }); continue; }
+      // «Губы, румяна и контур не видны»: the words before the comma belong to the same list.
+      if (/\sи\s[^.]*не|\sи\s[^.]*(?:за|вне)\s/iu.test(part)) {
+        let sep = pieces[i - 1] ?? '';
+        while (kept.length && sep.trim() === ',' && kept.at(-1).part.trim().split(/\s+/).length <= 2) sep = kept.pop().sep;
+      }
+    }
+    const joined = kept.map((item, i) => (i ? (/[()]/.test(item.sep) ? ', ' : item.sep) : '') + item.part).join('').trim();
+    return joined ? `${joined.charAt(0).toUpperCase()}${joined.slice(1)}${end}` : '';
+  }).filter(Boolean).join(' ');
+}
+
 /** The model's answer as card fields: { name, category, gender, description } (missing parts are ''). */
 export function parseDescription(text) {
   // Thinking models put their reasoning before the answer: in <think> tags, or as plain
@@ -222,7 +250,7 @@ export function parseDescription(text) {
     // But a reply that tried JSON and broke (reasoning, cut by the token limit) is not one.
     if (raw.includes('{')) throw new Error('Модель вернула размышления или обрезанный ответ вместо JSON. Увеличьте лимит токенов в «Настройки → Модели и API → Картинки» или выберите модель без размышлений.');
     if (UNSEEN.test(raw)) throw new Error(UNSEEN_ERROR);
-    return { name: '', category: '', gender: '', description: raw.replace(/^```\w*|```$/g, '').trim().slice(0, 3000) };
+    return { name: '', category: '', gender: '', description: dropUnseenRemarks(raw.replace(/^```\w*|```$/g, '')).slice(0, 3000) };
   }
   if (UNSEEN.test(String(data.description ?? ''))) throw new Error(UNSEEN_ERROR);
   const categories = new Set(WARDROBE_CATEGORIES.map(([id]) => id));
@@ -230,7 +258,7 @@ export function parseDescription(text) {
     name: String(data.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
     category: categories.has(data.category) ? data.category : '',
     gender: ['female', 'unisex', 'male'].includes(data.gender) ? data.gender : '',
-    description: String(data.description ?? '').trim().slice(0, 3000),
+    description: dropUnseenRemarks(data.description).slice(0, 3000),
     ...(Array.isArray(data.traits) ? { traits: data.traits.map(trait => String(trait ?? '').trim()).filter(Boolean).slice(0, 8) } : {}),
   };
 }

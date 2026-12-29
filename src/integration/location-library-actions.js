@@ -10,7 +10,7 @@ import { cloneToWorlds, moveToWorld, setWorldPersona } from '../core/world-cards
 import { addWorldFolder, moveToWorldFolder, removeWorldFolder } from '../core/world-folders.js';
 import {
   LIBRARY_LIMITS, cardIsEnglish, cardRussianSections, textIsRussian, saveAuTemplate, removeAuTemplate, addCharacterDrafts, countLatinAliases, stripLatinAliases, addName, checkCardSources, updateName, moveLibraryCharacters, moveLibraryEntries, noteFinder, refreshLibraryCharacter, addDrafts, addFolder, addItemDrafts, addLibraryCharacter, addLibraryItem, addLocation, duplicateLibraryCharacter, duplicateLocation, emptyLibrary, exportLibrary,
-  folderWithDescendants, importLibrary, normalizeLibrary, removeFolder, removeLibraryCharacter, removeLibraryItem, removeLocation, uniqueId, updateFolder, updateLibraryCharacter, updateLibraryItem, updateLocation,
+  folderWithDescendants, importLibrary, normalizeLibrary, removeFolder, removeLibraryCharacter, removeLibraryItem, removeLocation, uniqueId, updateFolder, answerLinks, updateLibraryCharacter, updateLibraryItem, updateLocation,
 } from '../core/index.js';
 import { draftFromMarkdown, draftsFromMarkdownFiles, draftsFromMarkdownNote } from './location-import.js';
 import { draftFromPersonaNote, draftFromQuestionnaire, draftsFromPersonaNotes, draftsFromQuestionnaires } from './character-import.js';
@@ -486,7 +486,9 @@ export function createLibraryCallbacks(deps) {
       await deps.worldsChanged?.();
     },
     onLibraryUpdateCharacter: async ({ cardId, changes }) => {
-      library.set(updateLibraryCharacter(library.get(), cardId, changes));
+      const before = (library.get().characters ?? []).find(card => card.id === cardId)?.links ?? [];
+      const next = updateLibraryCharacter(library.get(), cardId, changes);
+      library.set(changes?.links === undefined ? next : answerLinks(next, cardId, before));
       shareNames([cardId]);
       await syncOpenChat();
     },

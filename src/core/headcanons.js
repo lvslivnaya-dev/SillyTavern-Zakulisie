@@ -123,7 +123,7 @@ export function addHeadcanons(state, key, texts, { source = 'manual', messageId 
         id, text, enabled: true, source, createdAt: new Date().toISOString(),
         ...(known.length && known.some(who => !members.includes(who)) ? { knownBy: known } : {}),
         // a fact that came out («Открылось»): who knows it is said outright, by default the people it is about
-        ...(given?.shelf === 'open' ? { shelf: 'open', knowers: [...new Set((Array.isArray(given.knowers) ? given.knowers : members).map(String))], ...(given.hidden ? { hidden: true } : {}) } : {}),
+        ...(given?.shelf === 'open' ? { shelf: 'open', knowers: [...new Set((Array.isArray(given.knowers) ? given.knowers : members).map(String))], ...(given.hidden ? { hidden: true } : {}), ...(given.reach === 'all' || given.reach === 'world' ? { reach: given.reach } : {}) } : {}),
         ...(given?.status === 'forming' || given?.status === 'broken' ? { status: given.status } : {}),
         ...(messageId != null ? { messageId: String(messageId) } : {}),
       });
@@ -173,7 +173,9 @@ const HABIT_NOTE = { forming: ' (only starting to form)', broken: ' (usual until
 /** A fact that came out: who knows it, and that nobody else does. It outranks the card. */
 function factLine(state, pair, item) {
   const knowers = (item.knowers ?? []).filter(id => state.entities?.[id]).map(id => state.entities[id].name);
-  return `fact[${pair.label}] (${knowers.length ? `known only to ${knowers.join(', ')}` : 'nobody knows it yet'}${item.hidden ? ', deliberately hidden' : ''}): ${item.text}`;
+  // reach also covers those who join later: everyone of the story, or common knowledge outside it too
+  const who = item.reach === 'world' ? 'common knowledge: everyone knows it, outsiders too' : item.reach === 'all' ? 'known to everyone in this story, not to outsiders' : knowers.length ? `known only to ${knowers.join(', ')}` : 'nobody knows it yet';
+  return `fact[${pair.label}] (${who}${item.hidden ? ', deliberately hidden' : ''}): ${item.text}`;
 }
 
 /**

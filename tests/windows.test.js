@@ -103,14 +103,15 @@ test('embedded editor of a persona card: inline in the given place, a gear inste
   } finally { studio?.destroy(); place.remove(); }
 });
 
-test('card of the library: closing with unsaved typing asks first; a clean card closes at once', async () => {
+test('card of the library saves itself: on closing and on a click that leaves no field in focus', async () => {
   const place = document.createElement('div');
   document.body.append(place);
   const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], sections: [{ id: 's1', kind: 'visual', title: 'Внешность', text: 'Высокая.' }], records: [], words: [] };
   const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
+  const saved = [];
   let studio;
   try {
-    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place });
+    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place, callbacks: { onLibraryUpdateCharacter: payload => { saved.push(payload); return Promise.resolve(); } } });
     studio.showWindow('cards', 'cards');
     const root = studio.element.shadowRoot;
     const openCard = () => { root.querySelector('.ku-place-open')?.click(); };
@@ -119,18 +120,19 @@ test('card of the library: closing with unsaved typing asks first; a clean card 
     clickClose(); // nothing typed: closes at once
     assert.equal(root.querySelector('.ku-ccard'), null, 'a clean card closes without a question');
     openCard();
-    const name = root.querySelector('.ku-cname');
-    name.value = 'Судзу Новая';
-    name.dispatchEvent(new Event('input', { bubbles: true }));
+    assert.equal(saved.length, 0, 'nothing typed, nothing saved');
+    const type = value => { const name = root.querySelector('.ku-cname'); name.value = value; name.dispatchEvent(new Event('input', { bubbles: true })); };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+    type('Судзу Новая');
+    document.body.click();
+    await settle();
+    assert.equal(saved.at(-1)?.changes.name, 'Судзу Новая', 'a click past the fields saves');
+    assert.ok(root.querySelector('.ku-ccard'), 'and the card stays open');
+    type('Судзу Третья');
     clickClose();
-    assert.ok(root.querySelector('.ku-ccard'), 'the card stays open');
-    assert.match(root.querySelector('.ku-aunotice[role="alert"]').textContent, /несохранённые правки/);
-    [...root.querySelectorAll('.ku-aunotice button')].find(button => button.textContent === 'Остаться').click();
-    assert.equal(root.querySelector('.ku-aunotice[role="alert"]'), null, 'stay: the question goes, the typing stays');
-    assert.equal(root.querySelector('.ku-cname').value, 'Судзу Новая');
-    clickClose();
-    [...root.querySelectorAll('.ku-aunotice button')].find(button => button.textContent === 'Не сохранять').click();
-    assert.equal(root.querySelector('.ku-ccard'), null, 'leave without saving closes the card');
+    await settle();
+    assert.equal(saved.at(-1).changes.name, 'Судзу Третья');
+    assert.equal(root.querySelector('.ku-ccard'), null, 'closing saves and closes, no question');
   } finally { studio?.destroy(); place.remove(); }
 });
 
@@ -146,6 +148,8 @@ test('card of the library: the birthday picks stay when only the day or only the
     studio.showWindow('cards', 'cards');
     const root = studio.element.shadowRoot;
     root.querySelector('.ku-place-open')?.click();
+    // no «Базовая информация» section on this card: its line in the list holds the fields
+    root.querySelector('.ku-cbasicnav').click();
     const pick = (selector, value) => { const select = root.querySelector(selector); select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); };
     pick('.ku-cbirth-day', '7');
     assert.equal(root.querySelector('.ku-cbirth-day').value, '7', 'the day stays while the month is not chosen yet');
@@ -276,7 +280,7 @@ test('selected text of a section: a plaque «Создать раздел», the 
     assert.equal(root.querySelector('.ku-splitplaque').hidden, false, 'the plaque shows on a selection');
     [...root.querySelectorAll('.ku-splitplaque button')][0].click();
     assert.equal(root.querySelector('#ku-card-text').value, piece, 'the new section is open with the piece');
-    assert.equal(root.querySelector('.ku-ctitle-edit').value, 'Новый раздел');
+    assert.equal(root.querySelector('.ku-cpane input[aria-label="Название раздела"]').value, 'Новый раздел');
     const old = [...root.querySelectorAll('.ku-cnav')].find(node => node.textContent.includes('Публичная информация'));
     old.click();
     assert.equal(root.querySelector('#ku-card-text').value, 'Первый абзац.\n\nТретий абзац.', 'the piece is gone from the old section and the seam is closed');
@@ -300,7 +304,7 @@ test('the section made from a selection stands at the end of the list', async ()
     area.dispatchEvent(new Event('select', { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 10));
     root.querySelector('.ku-splitplaque button').click();
-    const titles = [...root.querySelectorAll('.ku-cnav-title')].map(node => node.textContent);
+    const titles = [...root.querySelectorAll('.ku-cnav:not(.ku-cbasicnav) .ku-cnav-title')].map(node => node.textContent);
     assert.deepEqual(titles, ['Первый', 'Второй', 'Новый раздел']);
   } finally { studio?.destroy(); place.remove(); }
 });
@@ -375,6 +379,8 @@ test('a character card can be bound to a clan of the encyclopedia from the card 
     studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place, embedCard: true, encyclopedia });
     studio.showCard('pc2');
     const root = studio.element.shadowRoot;
+    // no «Базовая информация» section on this card: its line in the list holds the fields
+    root.querySelector('.ku-cbasicnav').click();
     const pick = root.querySelector('select[aria-label="Привязать персонажа к роду"]');
     assert.ok(pick, 'the card has a list of clans to bind to');
     assert.deepEqual([...pick.querySelectorAll('option')].map(option => option.textContent), ['＋ Привязать к роду…', 'Правящий род'], 'only clans, not other cards');
@@ -400,6 +406,8 @@ test('card of the library: a birthday is told in the calendar of the card’s wo
     studio.showWindow('cards', 'cards');
     const root = studio.element.shadowRoot;
     root.querySelector('.ku-place-open')?.click();
+    // no «Базовая информация» section on this card: its line in the list holds the fields
+    root.querySelector('.ku-cbasicnav').click();
     const pick = (selector, value) => { const select = root.querySelector(selector); select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); };
     assert.equal(root.querySelector('.ku-cbirth-cal'), null, 'the calendar is not chosen on the card');
     assert.match(root.querySelector('.ku-cbirth-month').textContent, /Морвена.*Фолиана/s);
@@ -408,5 +416,81 @@ test('card of the library: a birthday is told in the calendar of the card’s wo
     [...root.querySelectorAll('button')].find(button => button.textContent === 'Сохранить').click();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual([saved.at(-1).changes.birthday, saved.at(-1).changes.birthCalendar], ['02-34', 'yorlug-world']);
+  } finally { studio?.destroy(); place.remove(); }
+});
+
+test('card of the library: height and weight stand in «Внешность» and go to the save', async () => {
+  const place = document.createElement('div');
+  document.body.append(place);
+  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], sections: [{ id: 's1', kind: 'visual', title: 'Внешность', text: 'Высокая.' }], records: [], words: [] };
+  const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
+  const saved = [];
+  let studio;
+  try {
+    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place, callbacks: { onLibraryUpdateCharacter: payload => { saved.push(payload); return Promise.resolve(); } } });
+    studio.showWindow('cards', 'cards');
+    const root = studio.element.shadowRoot;
+    root.querySelector('.ku-place-open')?.click();
+    [...root.querySelectorAll('.ku-cnav')].find(node => node.textContent.includes('Внешность')).click();
+    for (const [label, value] of [['Рост, см', '183'], ['Вес, кг', '70']]) {
+      const input = root.querySelector(`.ku-cpane input[aria-label="${label}"]`);
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    [...root.querySelectorAll('button')].find(button => button.textContent === 'Сохранить').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual([saved.at(-1).changes.height, saved.at(-1).changes.weight], ['183', '70']);
+  } finally { studio?.destroy(); place.remove(); }
+});
+
+test('card of the library: «Навыки» holds the everyday skills too, typed text and its rule are saved', async () => {
+  const place = document.createElement('div');
+  document.body.append(place);
+  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], sections: [{ id: 's1', kind: 'skills', title: 'Навыки', text: 'Бьёт ногой.' }], records: [], words: [] };
+  const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card] } };
+  const saved = [];
+  let studio;
+  try {
+    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place, callbacks: { onLibraryUpdateCharacter: payload => { saved.push(payload); return Promise.resolve(); } } });
+    studio.showWindow('cards', 'cards');
+    const root = studio.element.shadowRoot;
+    root.querySelector('.ku-place-open')?.click();
+    [...root.querySelectorAll('.ku-cnav')].find(node => node.textContent.includes('Навыки')).click();
+    const daily = root.querySelector('textarea[aria-label="Бытовые навыки"]');
+    daily.value = 'Готовит.';
+    daily.dispatchEvent(new Event('input', { bubbles: true }));
+    const own = [...root.querySelectorAll('input[name="ku-card-when-daily"]')].at(-1);
+    own.checked = true;
+    own.dispatchEvent(new Event('change', { bubbles: true }));
+    const when = root.querySelector('select[aria-label="Когда отправлять бытовые навыки"]');
+    when.value = 'never';
+    when.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal([...root.querySelectorAll('.ku-cnav')].some(node => node.textContent.includes('Бытовые')), false, 'one line in the list');
+    [...root.querySelectorAll('button')].find(button => button.textContent === 'Сохранить').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const got = saved.at(-1).changes.sections.find(section => section.kind === 'daily');
+    assert.deepEqual([got.text, got.when], ['Готовит.', 'never']);
+  } finally { studio?.destroy(); place.remove(); }
+});
+
+test('embedded cards: opening another card over an unsaved one saves what was typed', async () => {
+  const place = document.createElement('div');
+  document.body.append(place);
+  const make = (id, name) => ({ id, folderId: 'f1', name, aliases: [], persona: true, avatar: `${id}.png`, sections: [], records: [], words: [] });
+  const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Персоны', persona: true }], locations: [], items: [], characters: [make('pc1', 'Судзу'), make('pc2', 'Рин')] }, personaCards: { enabled: true, au: [], cards: [] } };
+  const saved = [];
+  let studio;
+  try {
+    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place, embedCard: true, callbacks: { onLibraryUpdateCharacter: payload => { saved.push(payload); return Promise.resolve(); } } });
+    studio.showCard('pc1');
+    const name = studio.element.shadowRoot.querySelector('.ku-cname');
+    name.value = 'Судзу Новая';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    studio.showCard('pc2');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].cardId, 'pc1');
+    assert.equal(saved[0].changes.name, 'Судзу Новая');
+    assert.equal(studio.element.shadowRoot.querySelector('.ku-cname').value, 'Рин');
   } finally { studio?.destroy(); place.remove(); }
 });

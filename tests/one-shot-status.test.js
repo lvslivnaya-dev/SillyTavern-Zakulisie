@@ -46,3 +46,15 @@ test('стрелка начала чата: пузырь у плитки, зак
   assert.equal(document.querySelectorAll('.ku-nudge').length, 0);
   nudge.unmount();
 });
+
+test('пузыри у соседних плиток не ложатся друг на друга', () => {
+  document.body.innerHTML = '<div class="ku-tile" data-slot="a"></div><div class="ku-tile" data-slot="b"></div><div class="ku-tile" data-slot="c"></div>';
+  for (const tile of document.querySelectorAll('.ku-tile')) tile.getBoundingClientRect = () => ({ left: 10, right: 60, top: 100, bottom: 150, width: 50, height: 50 });
+  const nudge = mountStartNudge({});
+  nudge.update([{ id: 'a', tile: 'a', text: 'раз' }, { id: 'b', tile: 'b', text: 'два' }, { id: 'c', tile: 'c', text: 'три' }]);
+  const tops = [...document.querySelectorAll('.ku-nudge')].map(node => parseFloat(node.style.top)).sort((one, two) => one - two);
+  assert.equal(tops.length, 3);
+  assert.ok(tops[1] - tops[0] >= 34 && tops[2] - tops[1] >= 34, tops.join(' '));
+  nudge.unmount();
+  document.body.innerHTML = '';
+});

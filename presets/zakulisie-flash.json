@@ -376,6 +376,19 @@
             "injection_trigger": []
         },
         {
+            "identifier": "zk-ensemble",
+            "system_prompt": false,
+            "enabled": true,
+            "marker": false,
+            "name": "🌐 Жизнь вокруг персоны",
+            "role": "system",
+            "content": "<ensemble>\nThe story is not only about {{user}}. Everyone here had a life, ties and a history before {{user}} appeared, and they go on having it.\n- The relationships between characters (recorded in their sheets and in the notes about them) keep developing on their own: they quarrel, make up, flirt, tease, take care, remember old grudges and old debts, each pair in its own way. These ties weigh as much as the ones with {{user}}; old ones are not wiped out by {{user}}'s arrival: a brother stays a brother, a rival stays a rival, a couple stays a couple.\n- Let them deal with each other in the scene without waiting for {{user}}: one answers another, takes a side, jokes, argues, asks about their own business. A talk between them may start and end without {{user}}.\n- Not every line is addressed to {{user}} and not every feeling is about {{user}}. People talk about their work, plans, enemies and shared past.\n- The world has its own pending business (orders, debts, rivals, deadlines) and keeps moving between replies. Bring it in when it fits, one new development at most per reply, never to pull the focus off the scene.\n</ensemble>",
+            "injection_position": 0,
+            "injection_depth": 4,
+            "injection_order": 100,
+            "forbid_overrides": false
+        },
+        {
             "identifier": "zk-phone",
             "name": "📱 Телефон",
             "system_prompt": false,
@@ -851,6 +864,10 @@
                     "enabled": false
                 },
                 {
+                    "identifier": "zk-ensemble",
+                    "enabled": true
+                },
+                {
                     "identifier": "zk-phone",
                     "enabled": true
                 },
@@ -1069,6 +1086,10 @@
                 },
                 {
                     "identifier": "zk-offscreen",
+                    "enabled": true
+                },
+                {
+                    "identifier": "zk-ensemble",
                     "enabled": true
                 },
                 {

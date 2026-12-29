@@ -183,8 +183,10 @@ export function startHome(doc, { context, settings, save, api = tavernApi, stora
       ${newest ? '<span class="pud-pola-last" title="Последний чат"></span>' : ''}
       <span class="pud-pola-cnt" title="${plural(count, 'чат', 'чата', 'чатов')}">${count}</span>
       <div class="pud-pola-ph">${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" decoding="async">` : icon('cat')}</div>
-      <b class="pud-pola-name">${escapeHtml(entry.name)}</b>
-      <span class="pud-pola-date">${escapeHtml(shortDate(entry.last))}${entry.kind === 'group' ? ' · группа' : ''}</span>
+      <div class="pud-pola-cap">
+        <b class="pud-pola-name" title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</b>
+        <span class="pud-pola-date">${escapeHtml(shortDate(entry.last))}${entry.kind === 'group' ? ' · группа' : ''}</span>
+      </div>
       <div class="pud-pola-acts">
         <button type="button" class="pud-pola-open" data-act="open" ${latest ? '' : 'disabled'} title="${latest ? `Открыть «${escapeHtml(latest.name)}»` : 'Все чаты в архиве'}">${icon('chat')}<span>Открыть</span></button>
         <button type="button" class="pud-pola-btn" data-act="all" title="Все чаты">${icon('list')}</button>

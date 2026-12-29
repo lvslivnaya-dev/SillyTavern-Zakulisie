@@ -3,6 +3,9 @@ import { report } from '../core/guard.js';
 
 export const SKIP_CLASS = 'pud-skip';
 export const REGEN_ID = 'pud-regen';
+export const DOWN_ID = 'pud-to-bottom';
+/** Ближе этого к концу стрелка не нужна. */
+const DOWN_AFTER = 200;
 
 /** [Timeskip …], [Time skip …], [Timeskeep …], [Таймскип …], [Тайм-скип …] */
 export const SKIP_PATTERN = /\[(?:time[\s-]?sk(?:i|ee)p|тайм[\s-]?скип)(?!\p{L})[^\]\n]*\]/giu;
@@ -110,7 +113,49 @@ function addRegenerateButton(doc) {
   return () => button.remove();
 }
 
+/** Стрелка «в самый низ»: стоит у бегунка, внизу чата, и видна, только пока читают выше конца. */
+function addDownButton(doc) {
+  const chat = doc.getElementById('chat');
+  const host = chat?.parentElement;
+  if (!chat || !host) return () => {};
+  const win = doc.defaultView;
+  doc.getElementById(DOWN_ID)?.remove();
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.id = DOWN_ID;
+  button.title = 'В самый низ';
+  button.setAttribute('aria-label', 'В самый низ');
+  button.hidden = true;
+  const arrow = doc.createElement('i');
+  arrow.className = 'fa-solid fa-arrow-down';
+  button.append(arrow);
+  host.append(button);
+  const update = () => {
+    try {
+      const away = chat.scrollHeight - chat.scrollTop - chat.clientHeight;
+      button.hidden = !(away > DOWN_AFTER && chat.querySelector('.mes'));
+      if (!button.hidden) button.style.top = `${chat.offsetTop + chat.clientHeight - 46}px`;
+    } catch (error) { report('стрелка вниз', error); }
+  };
+  button.addEventListener('click', () => {
+    try { chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' }); } catch (error) { report('стрелка вниз', error); }
+  });
+  chat.addEventListener('scroll', update, { passive: true });
+  // смена чата и новые сообщения прокрутки не вызывают, рост поля ввода меняет высоту чата
+  const added = win.MutationObserver ? new win.MutationObserver(update) : null;
+  added?.observe(chat, { childList: true });
+  const resized = win.ResizeObserver ? new win.ResizeObserver(update) : null;
+  resized?.observe(chat);
+  update();
+  return () => {
+    chat.removeEventListener('scroll', update);
+    added?.disconnect();
+    resized?.disconnect();
+    button.remove();
+  };
+}
+
 export function startChat(doc) {
-  const undo = [watchTimeskips(doc), addRegenerateButton(doc)];
+  const undo = [watchTimeskips(doc), addRegenerateButton(doc), addDownButton(doc)];
   return () => { for (const fn of undo.reverse()) fn(); };
 }

@@ -59,8 +59,8 @@ export function registerWardrobeRooms(deps) {
   const { panes, rerender, getState, wardrobe, heroes, persona, closetOf, fixedOf, lock, wear, takeOff, notify, openCloset, openPiece } = deps;
   /** What each tab remembers between redraws (the drawer is rebuilt after every change). */
   const memory = {
-    persona: { who: '', mode: {}, gender: '', category: '', query: '', busy: false },
-    characters: { who: '', mode: {}, gender: '', category: '', query: '', busy: false },
+    persona: { who: '', mode: {}, gender: '', category: '', query: '', busy: false, top: 0 },
+    characters: { who: '', mode: {}, gender: '', category: '', query: '', busy: false, top: 0 },
   };
 
   const wornOf = id => getState().world?.wardrobe?.[id] ?? { cardIds: [], outfit: '' };
@@ -108,7 +108,7 @@ export function registerWardrobeRooms(deps) {
 
     if (people.length > 1) {
       const labels = shortNames(people);
-      root.append(select('Кого одеваем', people.map((person, index) => [person.id, `${labels[index]}${person.here ? '' : ' (не на сцене)'}`]), m.who, id => { m.who = id; render(shelf, container); }));
+      root.append(select('Кого одеваем', people.map((person, index) => [person.id, `${labels[index]}${person.here ? '' : ' (не на сцене)'}`]), m.who, id => { m.who = id; m.top = 0; render(shelf, container); }));
     } else root.append(node('div', 'ku-wr-who', who.name));
 
     const lib = wardrobe();
@@ -133,10 +133,10 @@ export function registerWardrobeRooms(deps) {
       for (const card of wornCards) {
         if (fixed.has(card.id)) {
           const kept = node('span', 'ku-wr-worn');
-          kept.title = `${card.name || 'Вещь'}: не снимается (замок 🔒). Нажмите на замок, чтобы открепить`;
+          kept.title = `${card.name || 'Вещь'}: не снимается. Открепить можно кнопкой под ней`;
           kept.append(tile(card, { on: true }));
-          if (lock) kept.append(button('🔒', 'ku-wr-x', () => act(m, () => lock({ entityId: who.id, cardId: card.id, on: false }), `${who.name}: ${outfitLabel(card)} больше не закреплена`), 'Открепить: вещь снова можно снять'));
-          else kept.append(node('span', 'ku-wr-x', '🔒'));
+          if (lock) kept.append(button('🔒 Открепить', 'ku-wr-pin on', () => act(m, () => lock({ entityId: who.id, cardId: card.id, on: false }), `${who.name}: ${outfitLabel(card)} больше не закреплена`), 'Открепить: вещь снова можно снять'));
+          else kept.append(node('span', 'ku-wr-pin on', '🔒 Надето'));
           row.append(kept);
           continue;
         }
@@ -144,7 +144,7 @@ export function registerWardrobeRooms(deps) {
         item.append(tile(card, { on: true }), node('span', 'ku-wr-x', '✕'));
         if (lock) {
           const wrap = node('span', 'ku-wr-worn');
-          wrap.append(item, button('🔓', 'ku-wr-x ku-wr-lock', () => act(m, () => lock({ entityId: who.id, cardId: card.id, on: true }), `${who.name}: ${outfitLabel(card)} закреплена`), 'Закрепить: вещь не снимется, пока не открепить'));
+          wrap.append(item, button('📌 Закрепить', 'ku-wr-pin', () => act(m, () => lock({ entityId: who.id, cardId: card.id, on: true }), `${who.name}: ${outfitLabel(card)} закреплена`), 'Закрепить: вещь не снимется, пока не открепить'));
           row.append(wrap);
         } else row.append(item);
       }
@@ -155,8 +155,8 @@ export function registerWardrobeRooms(deps) {
     // «Шкаф» (what is chosen for them in the card) or the whole wardrobe of the shelf: both are shown here, in the drawer.
     const modes = node('div', 'ku-wr-chips ku-wr-modes');
     modes.append(
-      button(`Шкаф${closetCards.size ? ` · ${closetCards.size}` : ''}`, `ku-wr-chip${mode === 'closet' ? ' on' : ''}`, () => { m.mode[who.id] = 'closet'; render(shelf, container); }, 'Вещи, отложенные этому герою'),
-      button('Вся гардеробная', `ku-wr-chip${mode === 'all' ? ' on' : ''}`, () => { m.mode[who.id] = 'all'; render(shelf, container); }, 'Все вещи гардероба'),
+      button(`Шкаф${closetCards.size ? ` · ${closetCards.size}` : ''}`, `ku-wr-chip${mode === 'closet' ? ' on' : ''}`, () => { m.mode[who.id] = 'closet'; m.top = 0; render(shelf, container); }, 'Вещи, отложенные этому герою'),
+      button('Вся гардеробная', `ku-wr-chip${mode === 'all' ? ' on' : ''}`, () => { m.mode[who.id] = 'all'; m.top = 0; render(shelf, container); }, 'Все вещи гардероба'),
     );
     // the big window, where a closet is put together, has its own button
     if (openCloset && closet.hasCard) modes.append(button('Собрать шкаф', 'ku-wr-chip ku-wr-edit', () => openCloset(who.id), 'Открыть окно гардероба на шкафе этого героя: положить и убрать вещи'));
@@ -184,13 +184,13 @@ export function registerWardrobeRooms(deps) {
     genderRow.append(node('span', 'ku-wr-label', 'Пол'));
     const genders = node('div', 'ku-wr-chips ku-wr-inline');
     for (const [key, text] of [['', 'Любой'], ...Object.entries(WARDROBE_GENDERS)]) {
-      genders.append(button(text, `ku-wr-chip${m.gender === key ? ' on' : ''}`, () => { m.gender = key; render(shelf, container); }));
+      genders.append(button(text, `ku-wr-chip${m.gender === key ? ' on' : ''}`, () => { m.gender = key; m.top = 0; render(shelf, container); }));
     }
     genderRow.append(genders);
     sec.append(genderRow);
     const sectionRow = node('div', 'ku-wr-line');
     sectionRow.append(node('span', 'ku-wr-label', 'Раздел'));
-    sectionRow.append(select('Раздел одежды', [['', 'Все разделы'], ...WARDROBE_CATEGORIES], m.category, key => { m.category = key; render(shelf, container); }));
+    sectionRow.append(select('Раздел одежды', [['', 'Все разделы'], ...WARDROBE_CATEGORIES], m.category, key => { m.category = key; m.top = 0; render(shelf, container); }));
     sec.append(sectionRow);
     const search = node('input', 'text_pole ku-wr-search');
     search.type = 'search';
@@ -233,8 +233,18 @@ export function registerWardrobeRooms(deps) {
         grid.append(item);
       }
     };
-    search.addEventListener('input', () => { m.query = search.value; fill(); });
+    search.addEventListener('input', () => { m.query = search.value; m.top = 0; grid.scrollTop = 0; fill(); });
     fill();
+    // Putting a piece on redraws the drawer: the list stays where it was scrolled to (a new filter or person starts from the top).
+    const wanted = m.top;
+    if (wanted) {
+      let restoring = true;
+      grid.addEventListener('scroll', () => { if (!restoring) m.top = grid.scrollTop; });
+      const put = () => { grid.scrollTop = wanted; };
+      put();
+      const frame = globalThis.requestAnimationFrame;
+      if (frame) frame(() => { put(); frame(() => { put(); restoring = false; }); }); else restoring = false;
+    } else grid.addEventListener('scroll', () => { m.top = grid.scrollTop; });
   }
 
   const specs = [

@@ -1,3 +1,4 @@
+import { makeSection } from '../src/core/character-cards.js';
 /** Character cards of the library: the library side, the chat side, the narrator's sheets, the imports, the page. */
 import test from 'node:test';
 import { normalizeSections } from '../src/core/character-cards.js';
@@ -51,7 +52,7 @@ function shelf() {
   by('Внешность').text = TEXT.visual;
   by('Навыки').text = TEXT.skills;
   by('Отношения').text = TEXT.relationships;
-  by('Интим (NSFW)').text = TEXT.nsfw;
+  card.sections.push(makeSection({ kind: 'nsfw', title: 'Интим (NSFW)', text: TEXT.nsfw }));
   by('Публичная информация').text = TEXT.publicInfo;
   by('Публичная информация').keys = ['бабу'];
   const library = updateLibraryCharacter(added.library, card.id, { sections: card.sections });
@@ -77,8 +78,8 @@ test('a new card starts with the questionnaire sections, empty; the library keep
   assert.equal(again.library.folders.length, 1, 'the folder is not made twice');
   assert.equal(again.character.folderId, home.id);
   const { library, folder, card } = shelf();
-  assert.deepEqual(templateSections().map(section => section.title), ['Базовая информация', 'Внешность', 'Голос', 'Публичная информация', 'Навыки', 'Отношения', 'Биография', 'Характер и психология', 'Интим (NSFW)']);
-  assert.equal(card.sections.length, 9);
+  assert.deepEqual(templateSections().map(section => section.title), ['Базовая информация', 'Внешность', 'Голос', 'Публичная информация', 'Навыки', 'Бытовые навыки', 'Отношения', 'Биография', 'Характер и психология']);
+  assert.equal(card.sections.length, 10); // nine of the template and the old intimate one
   assert.equal(folderContents(library, folder.id).characters[0].id, card.id);
   assert.deepEqual(searchLibraryCharacters(library, 'бессмертный').map(item => item.id), [card.id], 'searches the text of the sections too');
   assert.deepEqual(searchLibraryCharacters(library, 'mikey').map(item => item.id), [card.id]);
@@ -187,7 +188,7 @@ test('the narrator gets the sections its rules allow: always / entrance / pair /
   const base = { state, library, presentIds: ['mikey'], tracker, turn: 3, namedText: 'Привет.', replyText: '' };
   const calm = planCards(base);
   assert.deepEqual(verdicts(calm.report), {
-    'Базовая информация': 'force', 'Внешность': 'force', 'Голос': 'force', 'Публичная информация': 'drop', 'Навыки': 'drop', 'Отношения': 'drop', 'Интим (NSFW)': 'drop',
+    'Базовая информация': 'force', 'Внешность': 'force', 'Голос': 'force', 'Публичная информация': 'drop', 'Боевые навыки': 'drop', 'Отношения': 'drop',
   });
   assert.match(calm.block, /^\[CHARACTER SHEETS/);
   assert.match(calm.block, /## Майки \/ Манджиро \/ Mikey\n### Базовая информация\nЛидер Бонтена[\s\S]*### Голос\nГоворит лениво/);
@@ -208,13 +209,14 @@ test('the narrator gets the sections its rules allow: always / entrance / pair /
 
   // Words of the section bring it in; the fight and the intimacy bring theirs.
   assert.equal(verdicts(planCards({ ...base, namedText: 'Бабу ревёт у входа.' }).report)['Публичная информация'], 'force');
-  assert.equal(verdicts(planCards({ ...base, mode: 'fight' }).report).Навыки, 'force');
+  assert.equal(verdicts(planCards({ ...base, mode: 'fight' }).report)['Боевые навыки'], 'force');
   const intim = planCards({ ...base, mode: 'intim' });
-  assert.equal(verdicts(intim.report)['Интим (NSFW)'], 'force');
-  assert.equal(verdicts(intim.report).Навыки, 'drop');
+  assert.equal(verdicts(intim.report)['Интим (NSFW)'], undefined, 'the intimate side goes in its own block, not with the sheet');
+  assert.doesNotMatch(intim.block, /за шею/);
+  assert.equal(verdicts(intim.report)['Боевые навыки'], 'drop');
   // Who stays out gets no intimate sheet; who only watches keeps it (may react and touch themselves).
   const watching = planCards({ ...base, mode: 'intim', calmIds: [base.presentIds[0]] });
-  assert.equal(verdicts(watching.report)['Интим (NSFW)'], 'drop', 'someone who is out does not get the intimate section');
+  assert.equal(verdicts(watching.report)['Интим (NSFW)'], undefined);
 
   // «Pair»: the relationships go when the other one is in play.
   const two = planCards({ ...base, state: attach(chat(['mikey', 'sanzu']), library, card), presentIds: ['mikey', 'sanzu'] });
@@ -227,7 +229,7 @@ test('a section can have its own rule, and the settings\' rule is the default', 
   const state = attach(chat(), own, own.characters[0]);
   const result = planCards({ state, library: own, presentIds: ['mikey'], turn: 1 });
   assert.equal(verdicts(result.report).Голос, 'drop');
-  assert.equal(verdicts(result.report).Навыки, 'force');
+  assert.equal(verdicts(result.report)['Боевые навыки'], 'force');
   // The gate's settings change the rule for everyone.
   const strict = planCards({ state, library, presentIds: ['mikey'], turn: 1, config: { sections: { basic: { when: 'never' } } } });
   assert.equal(verdicts(strict.report)['Базовая информация'], 'drop');
@@ -599,10 +601,11 @@ test('«Мир → Карточки»: a gallery with a switch per card; the she
     // The sheet: a list of sections on the left, one section on the right.
     const navs = () => [...shadow.querySelectorAll('.ku-cnav')];
     const nav = title => navs().find(node => node.querySelector('.ku-cnav-title').textContent === title);
-    assert.equal(navs().length, 9); // nine sections; the names and the closet are small buttons in the footer
+    assert.equal(navs().length, 8); // the template sections, the intimate side left the editor; the names and the closet are small buttons in the footer
     assert.equal(shadow.querySelectorAll('.ku-cfoot-tool').length, 4, 'names, the closet, the sizes and the eraser: square buttons of the footer');
     assert.equal(shadow.querySelector('.ku-cnav.on .ku-cnav-title').textContent, 'Базовая информация', 'the first section is open');
-    assert.equal(shadow.querySelector('.ku-ctitlerow .ku-ctitle-edit').value, 'Базовая информация', 'the heading is the name of the section and can be typed over');
+    assert.equal(shadow.querySelector('.ku-ctitle-edit'), null, 'the name is in the list only');
+    assert.equal(shadow.querySelectorAll('.ku-cnavrow > .ku-switch').length, navs().length, 'every section has its switch in the list');
     assert.match(shadow.querySelector('.ku-ctitlerow').textContent, /сейчас уходит в запрос/);
     nav('Навыки').click();
     assert.match(shadow.querySelector('.ku-ctitlerow').textContent, /сейчас придержан: не бой/);
@@ -625,19 +628,19 @@ test('«Мир → Карточки»: a gallery with a switch per card; the she
     rule.value = 'never';
     rule.dispatchEvent(new dom.window.Event('change'));
     // The words of a section are asked for only when it goes by keys.
-    assert.equal(shadow.querySelector('textarea[aria-label="Ключевые слова раздела"]').disabled, true);
+    assert.equal(shadow.querySelector('textarea[aria-label="Ключевые слова раздела"]'), null);
     nav('Публичная информация').click();
     assert.equal(shadow.querySelector('textarea[aria-label="Ключевые слова раздела"]').disabled, false);
     // A section of one's own.
     shadow.querySelector('.ku-cnavtool[aria-label^="Свой раздел"]').click();
-    assert.equal(navs().length, 10);
+    assert.equal(navs().length, 9);
     byText('Сохранить').click();
     await flush();
     const saved = calls.find(([name]) => name === 'onLibraryUpdateCharacter')[1];
     assert.equal(saved.cardId, card.id);
     assert.equal(saved.changes.sections.find(section => section.title === 'Голос').text, 'Говорит тихо и коротко.');
     assert.equal(saved.changes.sections.find(section => section.title === 'Голос').when, 'never');
-    assert.equal(saved.changes.sections.length, 10);
+    assert.equal(saved.changes.sections.length, 11);
     assert.deepEqual(saved.changes.aliases, ['Манджиро', ' Mikey']);
   } finally { studio.destroy(); }
 });
@@ -1180,4 +1183,20 @@ test('translation for «Перевести весь мир»: no question, a fai
 test('the sheet rules make tastes and fetishes active, not background', () => {
   assert.match(CARDS_RULES, /Dose it/);
   assert.match(CARDS_RULES, /fetish/);
+});
+
+test('«Навыки»: one line in the list, inside it the fighting and the everyday text with their own rules', () => {
+  const card = { sections: [makeSection({ kind: 'skills', title: 'Навыки', text: 'Бьёт ногой.' }), makeSection({ kind: 'daily', text: 'Готовит.', when: 'keys', keys: ['кухня'] })] };
+  const normal = normalizeSections(card.sections);
+  assert.deepEqual(normal.map(section => [section.kind, section.title]), [['skills', 'Навыки'], ['daily', 'Бытовые навыки']]);
+  assert.equal(normal[1].when, 'keys');
+});
+
+test('missing template sections come back empty at their places, what the card has is not touched', async () => {
+  const { withMissingSections } = await import('../src/core/character-cards.js');
+  const own = [makeSection({ kind: 'voice', text: 'тихо' }), makeSection({ kind: 'relationships', text: 'друзья' }), makeSection({ kind: 'character', text: 'упрям' })];
+  const full = withMissingSections(own);
+  assert.deepEqual(full.map(section => section.title), ['Голос', 'Публичная информация', 'Навыки', 'Бытовые навыки', 'Отношения', 'Биография', 'Характер и психология']);
+  assert.ok(own.every(section => full.includes(section)), 'the same sections, untouched');
+  assert.equal(withMissingSections(full).length, full.length);
 });

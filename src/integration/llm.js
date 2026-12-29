@@ -17,7 +17,7 @@ export const AUX_PURPOSES = Object.freeze({
 });
 
 /** The purposes that may have a model of their own, and where its settings lie. */
-export const OWN_MODELS = Object.freeze({ translation: 'translate', ask: 'askModel', where: 'whereModel' });
+export const OWN_MODELS = Object.freeze({ translation: 'translate', ask: 'askModel', where: 'whereModel', deepen: 'deepModel' });
 
 /** The own model of a purpose when one is chosen (a profile or an address), else null. */
 export function ownModelFor(settings, purpose) {
@@ -31,6 +31,7 @@ export function auxEnabledFor(settings, purpose) {
   if (ownModelFor(settings, purpose)) return true;
   if (purpose === 'translation') return false; // not chosen: the chat's own model, never the auxiliary one
   if (purpose === 'ask' && settings?.askModel?.mode === 'main') return false;
+  if (purpose === 'deepen') return settings?.deepModel?.mode !== 'main' && auxEnabledFor(settings, 'cardgen'); // not chosen: as the writing of cards
   if (purpose === 'where') return false; // «Кто где»: only a model of its own, or the chat's own (main); never the shared auxiliary one
   return (aux.mode === 'profile' || aux.mode === 'custom') && aux.purposes?.[purpose] !== false;
 }
@@ -73,7 +74,7 @@ async function routedGenerate(context, settings, options, purpose) {
     return await auxGenerate(context, aux, foldSystem(toMessages(options.prompt)));
   } catch (error) {
     if (!aux.fallbackToMain) throw error;
-    logEvent('warn', `Вспомогательный API не ответил (${AUX_PURPOSES[purpose] ?? purpose}) — запрос ушёл в основной API`, error);
+    logEvent('warn', `Вспомогательный API не ответил (${AUX_PURPOSES[purpose] ?? (purpose === 'deepen' ? 'Углубить характер' : purpose)}) — запрос ушёл в основной API`, error);
     return context.generateRaw(options);
   }
 }

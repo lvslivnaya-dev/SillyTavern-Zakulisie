@@ -827,7 +827,7 @@ test('the one drawer has its column in the set order; «Пнуть» is at the f
   try {
     overlay.render(view({ director: { open: true }, sceneMode: 'intim', cycle: { name: 'Уно' } }));
     const names = selector => [...document.querySelectorAll(selector)].map(item => item.textContent);
-    assert.deepEqual(names('#ku-hud-right .ku-tile-name'), ['Секреты', 'Квесты', 'Настройка', 'Сцена', 'Кубик', 'Медиа', 'Состояние', 'Одежда', 'Нити', 'Мелочи', 'Время', 'Пнуть'], 'secrets, under them the quests, then the settings, then the other pages: all are icons on the right');
+    assert.deepEqual(names('#ku-hud-right .ku-tile-name'), ['Секреты', 'Квесты', 'Настройка', 'Сцена', 'Кубик', 'Медиа', 'Состояние', 'Одежда', 'Нити', 'Интим', 'Мелочи', 'Время', 'Пнуть'], 'secrets, under them the quests, then the settings, then the other pages: all are icons on the right');
     assert.deepEqual(names('#ku-dock .ku-dk-head .ku-tile-name'), ['Новый кадр'], 'a new frame is a drawer of the dock, not an icon');
     const left = withDock(document.getElementById('ku-scene-chips'));
     assert.ok(left.querySelector('.ku-rail2 > .pud-sidebar'), 'the small buttons of Закулисье live under the tiles');
@@ -1114,7 +1114,7 @@ test('the cards of the drawer fold and move; the persona stays on top; «Сце�
   } finally { overlay.unmount(); }
 });
 
-test('«Новый кадр»: the text, then who, when it works and the send buttons, then the directions (with the variants and the dice as icons); where and when are folded at the very bottom', () => {
+test('«Новый кадр»: the text, then who and the send buttons; where, when and in which reply are folded at the very bottom', () => {
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onCue: () => true });
   try {
     overlay.render(view({ director: { open: true, cues: [], people: [{ id: 'a', name: 'Майки' }] } }));
@@ -1122,12 +1122,13 @@ test('«Новый кадр»: the text, then who, when it works and the send bu
     tileOf(bar, 'Новый кадр').click();
     const card = bar.querySelector('.ku-dir-frame');
     const at = selector => [...card.children].findIndex(child => child.matches(selector) || child.querySelector(selector));
-    const order = [at('[data-ku-field="scene"]'), at('[data-ku-action="dir-cast"]'), at('[data-ku-action="dir-wait"]'), at('[data-ku-action="dir-silent"]'), at('.ku-dir-genres'), at('.ku-dir-wherewhen')];
+    const order = [at('[data-ku-field="scene"]'), at('[data-ku-action="dir-cast"]'), at('[data-ku-action="dir-silent"]'), at('.ku-dir-wherewhen')];
     assert.ok(order.every(index => index >= 0), 'all blocks are there');
     assert.deepEqual([...order].sort((left, right) => left - right), order, 'in the asked order');
     assert.equal(card.lastElementChild.className.includes('ku-dir-wherewhen'), true, 'where and when are the last');
     assert.ok(card.querySelector('.ku-dir-wherewhen [data-ku-action="dir-skip"]'));
-    assert.ok(card.querySelector('.ku-dir-genres [aria-label="Три варианта"]'));
+    assert.ok(card.querySelector('.ku-dir-wherewhen [data-ku-action="dir-wait"]'), 'the reply to send it with is folded too');
+    assert.equal(card.querySelector('[aria-label="Три варианта"]'), null);
     assert.equal(card.querySelectorAll('.ku-genre').length, 0, 'no direction icons any more');
     assert.equal(card.querySelector('[data-ku-action="dir-frame"][data-now="true"]'), null, 'no «Сейчас»: «Без моего поста» does the same');
   } finally { overlay.unmount(); }

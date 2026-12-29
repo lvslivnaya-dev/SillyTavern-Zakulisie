@@ -7,11 +7,13 @@
  *
  * Pure: no DOM, no SillyTavern.
  */
-import { filledSections, sectionText } from '../core/index.js';
+import { CARD_SECTION_KINDS, filledSections, sectionText } from '../core/index.js';
+import { bodyLine } from '../core/intim.js';
 import {
   GATE_SECTIONS, buildAround, decideSection, entryKeysHit, namedInText, namedSentences, normalizeGate, partnerNamed,
 } from './lore-gate.js';
 import { cardsByEntity } from './card-links.js';
+import { bondTitle, isBond } from './card-bonds.js';
 
 export const CARDS_PROMPT_DEFAULTS = Object.freeze({ maxCharacters: 12000 });
 export const CARDS_RULES = [
@@ -36,7 +38,7 @@ function genderTag(gender) {
 }
 
 /** In what order a card is read when only part of it fits: what makes the person first, the look and the rest later. NSFW is never in a digest. */
-const DIGEST_ORDER = ['basic', 'character', 'relationships', 'voice', 'skills', 'visual', 'other'];
+const DIGEST_ORDER = ['basic', 'character', 'relationships', 'voice', 'skills', 'daily', 'visual', 'other'];
 
 /** A card as plain text for a model that is asked to think about the character (not the narrator's prompt), at most `maxCharacters`. */
 export function cardDigest(card, maxCharacters = 3000) {
@@ -64,8 +66,7 @@ export function introOf(card, maxCharacters = 1200) {
   const cut = (text, size) => (text.length > size ? `${text.slice(0, Math.max(0, size - 1)).trimEnd()}…` : text);
   const parts = [];
   for (const kind of ['basic', 'relationships']) {
-    const section = filledSections(card).find(item => item.kind === kind);
-    const text = section ? squash(sectionText(section)) : '';
+    const text = filledSections(card).filter(item => item.kind === kind).map(section => `${isBond(section) ? `${section.title.replace(/^Отношения:\s*/, '')}: ` : ''}${squash(sectionText(section))}`).join(' ');
     if (text) parts.push(cut(text, Math.floor(maxCharacters / 2)));
   }
   return parts.join(' ');
@@ -118,7 +119,7 @@ export function mindsFor(state, library, ids, total = 16000) {
  * → { block: '', report: { people: [{ id, name, cardId, present, named, parts: [{ title, kind, label, action, why, characters }] }],
  *      sent, characters, trimmed, nobody } }
  */
-export function planCards({ state, library, config, extraNames = new Map(), races = new Map(), presentIds = [], mode = 'calm', turn = 0, tracker = new Map(), namedText = '', replyText = '', maxCharacters = CARDS_PROMPT_DEFAULTS.maxCharacters, calmIds = [] }) {
+export function planCards({ state, library, config, extraNames = new Map(), races = new Map(), presentIds = [], mode = 'calm', turn = 0, tracker = new Map(), namedText = '', replyText = '', maxCharacters = CARDS_PROMPT_DEFAULTS.maxCharacters, calmIds = [], personaCardId = '' }) {
   const calm = new Set(calmIds); // those who stay out of an intimate scene entirely: no intimate sections (watchers keep theirs: they may react and touch themselves)
   const gate = normalizeGate(config);
   const report = { people: [], sent: 0, characters: 0, trimmed: 0, nobody: false };
@@ -137,6 +138,25 @@ export function planCards({ state, library, config, extraNames = new Map(), race
   const around = buildAround(people, present, named, inReply, id => (byEntity.has(id) ? [byEntity.get(id).name, ...byEntity.get(id).aliases] : []));
   const keyText = `${namedText}\n${replyText}`;
 
+  // A plate of «Отношения» is about one card: whether that very one is in play (the persona always is), and what they are to the owner.
+  const libraryCards = new Map((library?.characters ?? []).map(card => [card.id, card]));
+  const aboutInPlay = section => {
+    if (section.about === personaCardId) return true;
+    for (const [entityId, card] of byEntity) if (card.id === section.about) return around.has(entityId);
+    const other = libraryCards.get(section.about); // not attached in this chat: by the name
+    const names = (other ? [other.name, ...(other.aliases ?? [])] : [section.title.replace(/^Отношения:\s*/, '')]).map(lower).filter(name => name.length >= 3);
+    if (other?.persona) return names.includes(lower(state?.entities?.[personaId]?.name));
+    return [...around.values()].some(words => names.some(name => words.includes(name)));
+  };
+  const titleOf = (card, section) => {
+    // «Навыки» is the fighting half now: told so, apart from «Бытовые навыки»
+    if (section.kind === 'skills' && section.title === 'Навыки') return CARD_SECTION_KINDS.skills;
+    if (!isBond(section)) return section.title;
+    const other = libraryCards.get(section.about);
+    const role = (card.links ?? []).find(link => link.id === section.about)?.note;
+    return `${other ? bondTitle(other.name) : section.title}${role ? ` (${role})` : ''}`;
+  };
+
   const staged = new Set(present);
   const sent = [];
   const order = [...byEntity.keys()].filter(id => state.entities[id] && id !== personaId);
@@ -148,12 +168,13 @@ export function planCards({ state, library, config, extraNames = new Map(), race
     const last = tracker.get(id);
     const entranceDue = last == null || turn <= last || turn - last >= gate.visualEvery;
     const person = { id, name: card.name, cardId: card.id, present: present.has(id), named: isNamed, parts: [] };
-    for (const section of filledSections(card)) {
+    // the intimate side has its own block (core/intim.js) and its own window
+    for (const section of filledSections(card).filter(item => item.kind !== 'nsfw')) {
       const base = gate.sections[section.kind] ?? gate.sections.other;
       const rule = { when: section.when || base.when, absent: base.absent };
       let verdict = decideSection(rule, {
         onStage, isNamed, mode: calm.has(id) && mode === 'intim' ? 'calm' : mode, entranceDue, ago: turn - last,
-        partner: () => partnerNamed(lower(section.text), id, around),
+        partner: () => isBond(section) ? aboutInPlay(section) : partnerNamed(lower(section.text), id, around),
       });
       // «By keys» has no lorebook to leave it to: the section's own key words decide.
       if (verdict.action === 'keep') {
@@ -162,7 +183,7 @@ export function planCards({ state, library, config, extraNames = new Map(), race
       }
       if (verdict.entrance) sent.push(id);
       person.parts.push({
-        sectionId: section.id, title: section.title, kind: section.kind, label: GATE_SECTIONS[section.kind]?.label ?? section.title,
+        sectionId: section.id, title: titleOf(card, section), kind: section.kind, label: GATE_SECTIONS[section.kind]?.label ?? section.title,
         action: verdict.action, why: verdict.why, characters: sectionText(section).length,
       });
     }
@@ -183,7 +204,7 @@ export function planCards({ state, library, config, extraNames = new Map(), race
   report.trimmedNames = [];
   for (const person of report.people) {
     const card = byEntity.get(person.id);
-    headers.set(person.id, `## ${[card.name, ...card.aliases.slice(0, 3)].join(' / ')}${genderTag(card.gender || state?.ui?.genders?.[person.id])}${races.get(card.id) ? ` — race: ${races.get(card.id)}` : ''}`);
+    headers.set(person.id, `## ${[card.name, ...card.aliases.slice(0, 3)].join(' / ')}${genderTag(card.gender || state?.ui?.genders?.[person.id])}${races.get(card.id) ? ` — race: ${races.get(card.id)}` : ''}${bodyLine(card) ? `\n${bodyLine(card)}` : ''}`);
     taken.set(person.id, []);
   }
   for (const round of [0, 1, 2]) {

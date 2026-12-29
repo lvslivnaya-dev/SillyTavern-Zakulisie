@@ -1,4 +1,4 @@
-/** The things around a turn inside the whole extension (a stub SillyTavern): the prompt, the lines under the reply, undo, album, forks. */
+/** The things around a turn inside the whole extension (a stub SillyTavern): the prompt, the lines under the reply, undo, album. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -39,7 +39,7 @@ const wait = () => new Promise(resolve => setTimeout(resolve, 150));
 const chatState = () => base.chatMetadata['kulisy.v1'];
 const press = (root, label) => [...root.querySelectorAll('button')].find(item => item.textContent.includes(label)).click();
 
-test('positions reach the narrator; the reply shows its time and changes; undo, album and forks work', async () => {
+test('positions reach the narrator; the reply shows its time and changes; undo and album work', async () => {
   const module = await import('../index.js');
   const controller = await module.init();
   try {
@@ -64,14 +64,6 @@ test('positions reach the narrator; the reply shows its time and changes; undo, 
     // «Дневник» and «Слухи» are tabs of the button «Мелочи» now
     const inTrifles = name => { tile('Мелочи').click(); [...bar.querySelectorAll('.ku-dir-tabs .ku-dir-seg')].find(item => item.textContent === name)?.click(); };
     assert.equal(tile('Альбом'), undefined, 'альбома в шторке больше нет');
-
-    tile('Новый кадр').click();
-    await wait();
-    document.querySelector('#ku-dock [aria-label="Три варианта"]').click();
-    await wait();
-    press(document.querySelector('#ku-dock .ku-dk-drawer.open .ku-dk-inner'), 'Звонок');
-    await wait();
-    assert.equal(document.querySelector('#ku-dock [data-ku-field="scene"]').value, 'Звонит телефон.');
 
     // a swipe with a wish: the wish is in the request of that redo
     document.querySelector('#chat [data-ku-action="wish-send"][data-wish="shorter"]').click();

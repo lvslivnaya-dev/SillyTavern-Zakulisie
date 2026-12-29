@@ -37,3 +37,12 @@ test('the line for the model goes from the tallest; unknown ones are left out', 
   assert.match(heightLine(people), /: Ран 183 cm = Мочи 183 cm > Манджиро 162 cm$/);
   assert.equal(heightLine(people.slice(0, 2)), '');
 });
+
+test('a card that opens with the measure, no word «рост», still gives the height', async () => {
+  const { parseHeight } = await import('../src/core/heights.js');
+  assert.equal(parseHeight('175 cm, lean and wiry, long arms.'), 175);
+  assert.equal(parseHeight('About 175 cm, lean and small-boned.'), 175);
+  assert.equal(parseHeight('Izana is not very tall, 165 cm, with a lean build.'), 165);
+  assert.equal(parseHeight('183 см, высокий и худой.'), 183);
+  assert.equal(parseHeight('Lean build. Her braid is 90 cm long.'), 0, 'the hair is not the body');
+});

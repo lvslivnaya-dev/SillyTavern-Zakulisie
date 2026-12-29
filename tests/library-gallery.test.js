@@ -346,3 +346,23 @@ test('ticked cards are deleted together, asked once; a piece of jewellery tells 
   assert.deepEqual(store.get().cards.map(card => card.id), [stays.id]);
   assert.equal(asked.length, 1);
 });
+
+test('«Очистить всё» empties the wardrobe, undresses the chat and sweeps the pictures without asking', async () => {
+  const empty = {};
+  const store = createWardrobeStore({ settings: () => empty, save: () => {} });
+  let swept = 0;
+  let closets = 0;
+  const callbacks = createWardrobeCallbacks({
+    store, getState: () => createDefaultState(), commitOperations: async () => {},
+    confirm: async () => { throw new Error('не должен спрашивать'); }, removeImage: async () => {},
+    clearClosets: () => { closets += 1; },
+    clearPictures: async () => { swept += 1; return { deleted: 3, failed: 0 }; },
+  });
+  await callbacks.onWardrobeAddCard({ name: 'Кольцо', category: 'jewelry' });
+  await callbacks.onWardrobeAddCard({ name: 'Юбка', category: 'bottom' });
+  assert.deepEqual(await callbacks.onWardrobeClear(), { cards: 2, failed: 0 });
+  assert.deepEqual(store.get().cards, []);
+  assert.deepEqual(store.get().looks, []);
+  assert.equal(swept, 1);
+  assert.equal(closets, 1);
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOperations, createDefaultState, createEntity, createOperation } from '../src/core/index.js';
-import { buildThoughtsBlock, thoughtPages, buildWhereabouts, cooledDown, initiativeIdeas, offstageNow, parseForks, positionsNow, replySpeed, wishPrompt } from '../src/core/turn-extras.js';
+import { buildThoughtsBlock, thoughtPages, buildWhereabouts, cooledDown, initiativeIdeas, offstageNow, positionsNow, replySpeed, wishPrompt } from '../src/core/turn-extras.js';
 import { applyAnalysisResult } from '../src/integration/analysis-operations.js';
 import { parseAnalysis } from '../src/integration/analyzer.js';
 
@@ -31,11 +31,6 @@ test('speed: a reply twice as slow as usual is flagged, with the change of model
   assert.equal(slow.text, '⏱ 2 мин 30 с · думала 15 с · carbon');
   assert.match(slow.warn, /3,3 раза: сменилась модель \(была argon\)/);
   assert.equal(replySpeed([{ mes: 'без времени' }], 0), null);
-});
-
-test('forks keep only what makes sense', () => {
-  assert.equal(parseForks({ options: [{ title: 'Звонок', text: 'Звонит Коко', steps: ['раз'] }, { text: '' }] }).length, 1);
-  assert.throws(() => parseForks({}), /не предложила/);
 });
 
 test('the chronicler: positions come back with known IDs; writing for the persona counts only in the reply itself', () => {

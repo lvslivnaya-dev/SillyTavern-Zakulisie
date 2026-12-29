@@ -95,7 +95,7 @@ export function worldLines(state, { maxCharacters = 1800 } = {}) {
   let size = 0;
   for (const note of notes) {
     const knowers = (note.knowers ?? []).map(id => state.entities?.[id]?.name).filter(Boolean);
-    const line = `changed-in-story[${note.about || WORLD_KINDS[note.kind] || 'world'}]${knowers.length ? ` (known only to ${knowers.join(', ')})` : ''}: ${note.text}`;
+    const line = `changed-in-story[${note.about || 'world'}]${knowers.length ? ` (known only to ${knowers.join(', ')})` : ''}: ${note.text}`;
     if (size + line.length > maxCharacters) continue;
     lines.push(line);
     size += line.length + 1;

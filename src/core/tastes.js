@@ -135,6 +135,41 @@ export function putTasteSet(sets, template) {
   return all.slice(-MAX_TASTE_SETS);
 }
 
+/**
+ * One template (or one lone taste) on one subject, matched by text: switch it on (what is missing is added with kind and awareness,
+ * what is already there is only enabled, in whatever kind it lies), switch it off, change kind / awareness of what is there, or take it away.
+ * Returns a new ui.tastes map.
+ */
+export function changeTasteSet(state, key, template, { on, kind, aware, drop } = {}) {
+  let tastes = clone(state.ui?.tastes);
+  const words = (template?.items ?? []).map(item => item.text);
+  const has = item => words.some(word => same(word, item.text));
+  if (on === true) {
+    const there = tastes[key]?.items ?? [];
+    const missing = { ...template, items: (template?.items ?? []).filter(item => !there.some(old => same(old.text, item.text))) };
+    tastes = applyTasteSet({ ...state, ui: { ...state.ui, tastes } }, key, missing, { kind, aware }).tastes;
+  }
+  return updateTastes({ ...state, ui: { ...state.ui, tastes } }, key, entry => {
+    if (drop) { entry.items = entry.items.filter(item => !has(item)); return; }
+    for (const item of entry.items) {
+      if (!has(item)) continue;
+      if (on !== undefined) item.enabled = Boolean(on);
+      else { if (kind && Object.hasOwn(TASTE_KINDS, kind)) item.kind = kind; if (aware && Object.hasOwn(TASTE_AWARE, aware)) item.aware = aware; }
+    }
+  });
+}
+
+/** The saved list with one template renamed. Empty name, a missing template or a name another one already has: an error, nothing changes. */
+export function renameTasteSet(sets, id, name) {
+  const clean = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!clean) throw new Error('Впишите название.');
+  const all = Array.isArray(sets) ? sets : [];
+  if (!all.some(set => set.id === id)) throw new Error('Шаблон не найден.');
+  const lower = clean.toLocaleLowerCase('ru-RU');
+  if (all.some(set => set.id !== id && set.name.toLocaleLowerCase('ru-RU') === lower)) throw new Error('Шаблон с таким названием уже есть.');
+  return all.map(set => (set.id === id ? { ...set, name: clean } : set));
+}
+
 /** Pours a template into one subject with the chosen kind and awareness; what is already there is kept, repeats are skipped. Returns { tastes, added }. */
 export function applyTasteSet(state, key, template, { kind = 'like', aware = 'known' } = {}) {
   let tastes = clone(state.ui?.tastes);

@@ -7,7 +7,8 @@
  *   lang   — 'en' once the card was translated into English (absent = as written, Russian);
  *   source — { path, hash, stale? } where the card came from: a note of the Obsidian folder (path inside it; hash of what was
  *            read; stale — the note has changed since). The note stays the Russian original, the card holds the working copy.
- * section = { id, kind, title, text, when?, keys[]?, off? }
+ * section = { id, kind, title, text, when?, keys[]?, off?, about? }
+ *   about — only for «relationships»: the id of the card this text is about (a plate of the gallery, integration/card-bonds.js)
  *   off    — switched off by hand: the text stays on the card, but is never sent to a model
  *   text   — the section; ONE text per section, so the card never holds two languages at once
  *   kind  — one of CARD_SECTION_KINDS: it says which rule of «Суфлёр» the section follows
@@ -27,7 +28,8 @@ export const CARD_SECTION_KINDS = Object.freeze({
   voice: 'Голос',
   visual: 'Внешность',
   relationships: 'Отношения',
-  skills: 'Навыки',
+  skills: 'Боевые навыки',
+  daily: 'Бытовые навыки',
   nsfw: 'Интим (NSFW)',
   other: 'Другой раздел',
   // The persona's hidden character: read only when the model writes the factors of a line, never sent to the narrator or the analyzer.
@@ -37,7 +39,7 @@ export const CARD_SECTION_KINDS = Object.freeze({
 /** Own rule of a section; '' means «as in the settings of the lorebook prompter». */
 export const CARD_WHEN = Object.freeze(['always', 'entrance', 'pair', 'fight', 'intim', 'keys', 'never']);
 
-export const CARD_LIMITS = Object.freeze({ sections: 24, title: 80, text: 8000, keys: 12, key: 160 });
+export const CARD_LIMITS = Object.freeze({ sections: 90, title: 80, text: 8000, keys: 12, key: 160 });
 
 /** The sections of the questionnaire template, in its order: a new card starts with them. */
 export const TEMPLATE_SECTIONS = Object.freeze([
@@ -46,10 +48,10 @@ export const TEMPLATE_SECTIONS = Object.freeze([
   Object.freeze({ kind: 'voice', title: 'Голос' }),
   Object.freeze({ kind: 'other', title: 'Публичная информация' }),
   Object.freeze({ kind: 'skills', title: 'Навыки' }),
+  Object.freeze({ kind: 'daily', title: 'Бытовые навыки' }),
   Object.freeze({ kind: 'relationships', title: 'Отношения' }),
   Object.freeze({ kind: 'other', title: 'Биография' }),
   Object.freeze({ kind: 'character', title: 'Характер и психология' }),
-  Object.freeze({ kind: 'nsfw', title: 'Интим (NSFW)' }),
 ]);
 
 /** The sections of a persona's card: only what shows from outside. Her inner character stays in «Скрытый характер». */
@@ -123,7 +125,7 @@ function cleanKeys(values) {
 
 /** The English names of the template sections of the earlier versions (and of the questionnaire notes) → the Russian ones. Only the heading changes. */
 const OLD_TITLES = Object.freeze({
-  'basic info': 'Базовая информация', visual: 'Внешность', voice: 'Голос', 'public info': 'Публичная информация', skills: 'Навыки', relationships: 'Отношения',
+  'basic info': 'Базовая информация', visual: 'Внешность', voice: 'Голос', 'public info': 'Публичная информация', skills: 'Навыки', 'daily skills': 'Бытовые навыки', relationships: 'Отношения',
   biography: 'Биография', 'character and psychology': 'Характер и психология', 'nsfw module': 'Интим (NSFW)', 'hidden character': 'Скрытый характер',
 });
 export const russianTitle = title => (Object.hasOwn(OLD_TITLES, title.toLowerCase()) ? OLD_TITLES[title.toLowerCase()] : title);
@@ -134,6 +136,7 @@ export function makeSection(raw = {}, { id } = {}) {
   const title = russianTitle(cleanLine(raw?.title, CARD_LIMITS.title)) || CARD_SECTION_KINDS[kind];
   const when = CARD_WHEN.includes(raw?.when) ? raw.when : '';
   const keys = cleanKeys(raw?.keys);
+  const about = kind === 'relationships' ? cleanLine(raw?.about, 80) : '';
   return {
     id: String(id ?? raw?.id ?? '') || uniqueId('sec'),
     kind, title,
@@ -141,6 +144,7 @@ export function makeSection(raw = {}, { id } = {}) {
     ...(when ? { when } : {}),
     ...(keys.length ? { keys } : {}),
     ...(raw?.off === true ? { off: true } : {}),
+    ...(about ? { about } : {}),
   };
 }
 
@@ -152,6 +156,25 @@ export function templateSections() {
 /** The sections of a new persona card. */
 export function personaTemplateSections() {
   return PERSONA_TEMPLATE_SECTIONS.map(section => makeSection(section));
+}
+
+/** The template's «Публичная информация», «Навыки», «Бытовые навыки», «Биография» a card lacks, put in empty at their places; what the card has stays untouched. */
+export function withMissingSections(sections) {
+  const has = {
+    'Публичная информация': item => /публичн|репутац|public/i.test(item.title),
+    'Навыки': item => item.kind === 'skills',
+    'Бытовые навыки': item => item.kind === 'daily',
+    'Биография': item => /биограф|biograph/i.test(item.title),
+  };
+  const result = [...sections];
+  TEMPLATE_SECTIONS.forEach((wanted, order) => {
+    if (!has[wanted.title] || result.some(has[wanted.title])) return;
+    // before the first section of the card that stands later in the template
+    const later = TEMPLATE_SECTIONS.slice(order + 1).map(item => item.title);
+    const at = result.findIndex(item => !item.about && later.includes(item.title));
+    result.splice(at < 0 ? result.length : at, 0, makeSection(wanted));
+  });
+  return result;
 }
 
 /** Repair a stored list of sections: unknown kinds become «other», ids stay unique, the count is capped. */
@@ -169,9 +192,12 @@ export function normalizeSections(input) {
   return result;
 }
 
+/* «Отношения» switched off in the list switch off every plate of the gallery too (a section with `about`). */
+const platesOff = card => (card?.sections ?? []).some(section => section.kind === 'relationships' && !section.about && section.off);
 /** Sections that have any text and are not switched off by hand (an empty or a switched-off section is never sent). */
 export function filledSections(card) {
-  return (card?.sections ?? []).filter(section => section.kind !== 'private' && !section.off && section.text.trim());
+  const dark = platesOff(card);
+  return (card?.sections ?? []).filter(section => section.kind !== 'private' && !section.off && !(section.about && dark) && section.text.trim());
 }
 
 /** The hidden character of a persona card (the section of that kind), or ''. Only the factor generator reads it. */

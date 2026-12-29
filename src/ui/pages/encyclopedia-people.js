@@ -213,7 +213,7 @@ export function createWorldPeoplePane({ ctx, enc, attempt, setStatus, invoke, op
         setStatus(`Копии «${card.name}» сделаны: ${made}. Правки копии не меняют оригинал.`);
       })),
     ]) : null;
-    return element('aside', { className: 'ke-side ke-pside', 'aria-label': 'Открытая карточка' }, [bar, ...(cloneBox ? [cloneBox] : []), ctx.renderEmbeddedCard(card.id, {})]);
+    return element('aside', { className: 'ke-side ke-pside', 'aria-label': 'Открытая карточка' }, [bar, ...(cloneBox ? [cloneBox] : []), ctx.renderEmbeddedCard(card.id, { onOpen: other => { s.openId = other.id; ctx.render(); } })]);
   }
 
   /** The ticked cards: carried into a world at once; from a world into the Archive; in the Archive kept or removed for good. */

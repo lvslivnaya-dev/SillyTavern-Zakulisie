@@ -10,7 +10,7 @@ import { liveData } from './worlds.js';
 import { circleOf } from './world-cards.js';
 
 export const MENTION_LIMITS = Object.freeze({ people: 8, linked: 16, records: 10, person: 2200, record: 700, total: 16000, race: 5000, raceParent: 3500 });
-const ORDER = ['basic', 'character', 'relationships', 'other', 'visual', 'voice', 'skills'];
+const ORDER = ['basic', 'character', 'relationships', 'other', 'visual', 'voice', 'skills', 'daily'];
 const HIDDEN_TITLE = /тайн|секрет|скрыт/i;
 const lower = value => String(value ?? '').toLocaleLowerCase('ru').replace(/ё/g, 'е');
 

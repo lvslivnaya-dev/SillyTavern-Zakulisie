@@ -7,12 +7,15 @@ import { reflistPrompt } from '../../core/reflist-prompt.js';
 import { cardIsEnglish, cardRussianSections, textIsRussian, AU_FIELDS, CARD_SECTION_KINDS, CARD_WHEN, auIsEmpty, auPrompt, auSummary, folderAu, normalizeAu, sameAu, KEY_REGEX_MODES, tidyAlias, WARDROBE_CATEGORIES, WARDROBE_GENDERS, WARDROBE_SHELVES, cardLabel, folderPath, personalPieces, folderWithDescendants, keyFromRegex, keyToRegex, listExport, selectFromExport, makeSection, normalizeAlias, searchLibraryCharacters, searchLibraryItems, searchLocations, splitKeys } from '../../core/index.js';
 import { GATE_SECTIONS, GATE_WHEN } from '../../integration/lore-gate.js';
 import { fileToDataUrl, imageUrl } from '../../integration/wardrobe-images.js';
+import { needsSplit } from '../../core/skills-split.js';
 import { renderNameWords } from '../name-words.js';
 import { freshGeneration, renderGeneratePane, renderSectionBar, runGeneration } from '../card-generate-pane.js';
 import { NO_FOLDER_NAME } from '../../core/location-library.js';
 import { MEMBER_TYPES, addMember, liveData, removeMember } from '../../core/worlds.js';
 import { CARD_LINKS_STYLE, renderCardLinks } from '../card-links-pane.js';
-import { personaGone } from '../../core/world-cards.js';
+import { circleOf, personaGone } from '../../core/world-cards.js';
+import { BOND_STYLE, plateJobs, renderBondGallery, spreadText } from '../bond-gallery.js';
+import { isBond } from '../../integration/card-bonds.js';
 import { recordsFromDraft, recordsToDraft, renderPersonaRecords } from '../persona-records.js';
 import { renderPersonaLooks } from '../persona-looks.js';
 import { looksFromDraft, looksToDraft } from '../../core/persona-card.js';
@@ -32,7 +35,7 @@ export function createLibraryPages(ctx) {
    * `work(progress)` gets a function that changes the text; the plate goes away when the work ends, whatever the end.
    */
   async function withJob(text, work) {
-    const owner = s;
+    const home = s;
     if (owner.job) return undefined;
     const job = owner.job = { text };
     render();
@@ -568,11 +571,19 @@ ${add}` : (d.fields[field.id] || add);
     return img;
   }
 
+  /** The sections as the card lists them: the everyday skills stand inside «Навыки». */
+  function oneSkills(entry) {
+    const all = entry.sections ?? [];
+    const daily = all.find(section => section.kind === 'daily');
+    if (!daily || !all.some(section => section.kind === 'skills')) return all;
+    return all.filter(section => section !== daily).map(section => (section.kind === 'skills' && !section.text.trim() ? { ...section, text: daily.text } : section));
+  }
+
   function tile(entry, linked) {
     const on = linked.has(entry.id);
     const card = element('div', { className: `ku-place-card ku-ltile${s.openId === entry.id ? ' on' : ''}` });
     const sub = cards()
-      ? `${(entry.sections ?? []).filter(section => section.text.trim()).length} из ${(entry.sections ?? []).length} разделов заполнено${cardIsEnglish(entry) ? ' · English' : ''}`
+      ? `${oneSkills(entry).filter(section => !isBond(section) && (section.text.trim() || (section.kind === 'relationships' && entry.sections.some(item => isBond(item) && item.text.trim())))).length} из ${oneSkills(entry).filter(section => !isBond(section)).length} разделов заполнено${cardIsEnglish(entry) ? ' · English' : ''}`
       : things()
         ? (entry.ownerName ? `обычно у: ${entry.ownerName}` : 'без хозяина')
         : (() => {
@@ -807,6 +818,7 @@ ${add}` : (d.fields[field.id] || add);
   const WHEN_LABELS = { ...GATE_WHEN };
   /** The id the list of sections uses for the closet (it is not a section). */
   const CLOSET = '__closet';
+const BASICS = 'basics';
   /** And the names of the card (words with their case forms). */
   const NAMES = '__names';
   /** And the records about a persona (persona cards only). */
@@ -919,14 +931,20 @@ ${add}` : (d.fields[field.id] || add);
     s.autosave = { id: entry.id, state: 'saving', time: '' };
     paintSaveNote();
     try {
-      await invoke('onLibraryUpdateCharacter', { cardId: entry.id, changes: { sections: draft.sections } });
+      await invoke('onLibraryUpdateCharacter', { cardId: entry.id, changes: { sections: draft.sections, keepIntim: true } });
     } catch (error) { s.autosave = { id: entry.id, state: 'failed', time: '' }; paintSaveNote(); throw error; }
     s.autosave = { id: entry.id, state: 'saved', time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) };
     paintSaveNote();
     // the sections are saved now: only what is typed after them counts as unsaved
     if (s.draft?.id === entry.id && s.draft.base !== undefined) { const base = JSON.parse(s.draft.base); base.sections = JSON.parse(JSON.stringify(draft.sections)); s.draft.base = JSON.stringify(base); }
   };
+  /** Whom the card may have a plate about: the cards of its own circle. */
+  const bondCards = (entry, draft) => {
+    const knows = circleOf(library(), { ...entry, folderId: draft.folderId });
+    return (library().characters ?? []).filter(card => card.id !== entry.id && !card.archived && knows(card) && !personaGone(card, snapshot().tavernAvatars));
+  };
   const genDeps = (entry, draft, gen) => ({
+    spread: section => spreadText(draft, section, bondCards(entry, draft)),
     gen, draft, entryId: entry.id,
     card: { id: entry.id, folderId: draft.folderId, raceId: draft.raceId, links: draft.links, name: draft.name, aliases: draft.aliases.split(',').map(value => value.trim()).filter(Boolean), gender: draft.gender },
     redraw: render, setStatus,
@@ -944,15 +962,63 @@ ${add}` : (d.fields[field.id] || add);
     rebuild: () => rebuildForAu(entry, draft, gen),
   });
 
+  /** What a draft of a card sends to the library. */
+  const cardChanges = (draft, persona) => ({
+    name: draft.name, folderId: draft.folderId, aliases: draft.aliases.split(','), gender: draft.gender, birthday: draft.birthday ?? '', birthCalendar: draft.birthCalendar ?? '', raceId: draft.raceId ?? '', sections: draft.sections, keepIntim: true, age: draft.age ?? '', ageSecret: draft.ageSecret === true, height: draft.height ?? '', weight: draft.weight ?? '', words: draft.words, closet: draft.closet, links: draft.links, ...(persona ? { records: recordsFromDraft(draft.records), looks: looksFromDraft(draft.looks) } : {}),
+  });
+  const cardOf = id => (library().characters ?? []).find(card => card.id === id);
+  const draftDirty = draft => Boolean(draft && draft.base !== undefined && JSON.stringify(draft.fields) !== draft.base);
+  /**
+   * The card saves itself: what was typed goes into the library without «Сохранить». The draft stays open, so the page does not jump.
+   * Saves of one card go one after another; what was typed while a save was on its way stays unsaved until the next one.
+   */
+  function saveDraft(shelf, draft = shelf.draft) {
+    if (!draftDirty(draft)) return draft?.queue ?? Promise.resolve();
+    const run = async () => {
+      const card = cardOf(draft.id);
+      const sent = JSON.stringify(draft.fields);
+      if (!card || sent === draft.base) return;
+      const fields = JSON.parse(sent);
+      // an emptied name is not a name: the card keeps the one it has
+      if (!fields.name.trim()) fields.name = card.name;
+      await invoke('onLibraryUpdateCharacter', { cardId: draft.id, changes: cardChanges(fields, Boolean(card.persona)) });
+      draft.base = sent;
+      // what the library made of it: a later change from outside is told apart from this save
+      draft.seen = JSON.stringify(cardOf(draft.id));
+      // a new record gets its id from the library: the draft is taken from the card again, so the next save does not make another one
+      draft.stale = JSON.stringify(draft.fields) === sent && (draft.fields.records ?? []).some(record => !record.id);
+      shelf.autosave = { id: draft.id, state: 'saved', time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) };
+      if (shelf.saveEl?.isConnected) { shelf.saveEl.textContent = `✓ Автосохранено ${shelf.autosave.time}`; shelf.saveEl.dataset.state = 'saved'; }
+    };
+    draft.queue = (draft.queue ?? Promise.resolve()).catch(() => {}).then(run);
+    return draft.queue;
+  }
+  const saveFailed = error => setStatus(`Карточка не сохранилась: ${error?.message || error}`, true);
+  /** A click that leaves no text field in focus: whatever is typed in a card is saved. */
+  function onClickAway() {
+    setTimeout(() => {
+      let active = document.activeElement;
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+      // only a field of the card itself holds the save back: the chat's input is outside of it
+      if (active?.matches?.('textarea, select, input:not([type=checkbox]):not([type=radio]):not([type=button])') && active.closest('.ku-wlayer')) return;
+      for (const shelf of Object.values(shelves)) {
+        const busy = shelf.gen?.running || (shelf.draft && (shelf.translating?.id === shelf.draft.id || shelf.working?.id === shelf.draft.id));
+        if (!busy && !shelf.draft?.saving && draftDirty(shelf.draft)) saveDraft(shelf).catch(saveFailed);
+      }
+    }, 0);
+  }
+  document.addEventListener('click', onClickAway, true);
+
   function renderCardEditor(entry) {
     const lib = library();
     const emb = embed;
     const layer = element('div', { className: `ku-wlayer${emb ? ' ku-embedded' : ''}` });
-    const forget = () => { s.draft = null; s.selSection = ''; s.closetFirst = null; s.selRecord = 0; s.gen = null; s.clearing = null; s.refZoom = false; s.autosave = null; };
-    // Typed and not saved: leaving asks first (save / leave without saving / stay), so a card is not lost by a stray click.
-    const dirty = () => Boolean(s.draft && s.draft.id === entry.id && s.draft.base !== undefined && JSON.stringify(s.draft.fields) !== s.draft.base);
-    const leaveWith = action => { if (dirty()) { s.leaving = action; render(); } else action(); };
-    const closeNow = () => { s.leaving = null; s.openId = ''; forget(); render(); };
+    const forget = () => { s.draft = null; s.selSection = ''; s.closetFirst = null; s.selRecord = 0; s.gen = null; s.clearing = null; s.refZoom = false; s.autosave = null; s.deepen = null; s.bondView = null; };
+    // Typed and not saved: it is saved on the way out. A failed save keeps the card open.
+    const home = s;
+    const dirty = () => Boolean(s.draft && s.draft.id === entry.id && draftDirty(s.draft));
+    const leaveWith = action => { if (dirty()) saveDraft(home).then(action).catch(saveFailed); else action(); };
+    const closeNow = () => { s.openId = ''; forget(); render(); };
     // A model is writing: closing would hide it, so the window is folded to the pill instead (the card stays, the work goes on).
     const close = () => { if (s.gen?.running || s.translating?.id === entry.id || s.working?.id === entry.id) { ctx.minimize?.(); return; } leaveWith(closeNow); };
     if (!emb) layer.addEventListener('click', event => { if (event.target === layer) close(); });
@@ -960,12 +1026,19 @@ ${add}` : (d.fields[field.id] || add);
     if (!emb) dialog.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } });
     const siblings = entriesOf().filter(item => item.folderId === entry.folderId);
     const index = siblings.findIndex(item => item.id === entry.id);
-    const go = step => { if (s.gen?.running || s.translating?.id === entry.id || s.working?.id === entry.id) { setStatus('Идёт запись: дождитесь конца или откройте другую карточку позже.', true); return; } const next = siblings[index + step]; if (next) leaveWith(() => { s.leaving = null; s.openId = next.id; forget(); render(); }); };
+    const go = step => { if (s.gen?.running || s.translating?.id === entry.id || s.working?.id === entry.id) { setStatus('Идёт запись: дождитесь конца или откройте другую карточку позже.', true); return; } const next = siblings[index + step]; if (next) leaveWith(() => { s.openId = next.id; forget(); render(); }); };
 
     // The draft: what the user changed and has not saved yet. Sections are a list of plain objects edited in place.
+    // the card was changed elsewhere since it saved itself and nothing is typed over it: the draft is taken from the card again
+    let keptSection = '';
+    if (s.draft?.id === entry.id && s.draft.seen !== undefined && !draftDirty(s.draft) && (s.draft.stale || s.draft.seen !== JSON.stringify(entry))) { keptSection = s.selSection; s.draft = null; }
     if (s.draft?.id !== entry.id) {
+      // another card was opened over this one (inside the encyclopedia): what was typed in it is saved, not dropped
+      const left = s.draft;
+      if (draftDirty(left)) queueMicrotask(() => saveDraft(home, left).catch(saveFailed));
       s.draft = { id: entry.id, fields: {
         name: entry.name, folderId: entry.folderId, aliases: entry.aliases.join(', '), gender: entry.gender ?? '', birthday: entry.birthday ?? '', birthCalendar: entry.birthCalendar ?? '', raceId: entry.raceId ?? '',
+        age: String(entry.age ?? ''), ageSecret: entry.ageSecret === true, height: String(entry.height ?? ''), weight: String(entry.weight ?? ''),
         sections: entry.sections.map(section => ({ ...section, keys: [...(section.keys ?? [])] })),
         words: (entry.words ?? []).map(word => ({ ...word })),
         records: recordsToDraft(entry.records),
@@ -973,20 +1046,25 @@ ${add}` : (d.fields[field.id] || add);
         links: (entry.links ?? []).map(link => ({ ...link })),
         closet: { cardIds: [...(entry.closet?.cardIds ?? [])], lookIds: [...(entry.closet?.lookIds ?? [])], ownIds: [...(entry.closet?.ownIds ?? [])], fixedIds: [...(entry.closet?.fixedIds ?? [])] },
       } };
+      // the plates of «Отношения» are shown inside the section itself: a card that has only plates gets it back
+      const own = s.draft.fields.sections;
+      if ((own.some(isBond) || s.draft.fields.links.length) && !own.some(section => section.kind === 'relationships' && !isBond(section))) own.splice(own.findIndex(isBond), 0, makeSection({ kind: 'relationships', title: 'Отношения', text: '' }));
       s.draft.base = JSON.stringify(s.draft.fields);
-      s.selSection = '';
+      s.selSection = keptSection;
     }
     if (s.draft.base !== undefined) {
       const base = JSON.parse(s.draft.base);
       if (base.folderId !== entry.folderId && s.draft.fields.folderId === base.folderId) { s.draft.fields.folderId = base.folderId = entry.folderId; s.draft.base = JSON.stringify(base); }
     }
     const draft = s.draft.fields;
-    if (s.selSection !== CLOSET && s.selSection !== NAMES && s.selSection !== RECORDS && s.selSection !== GENERATE && !draft.sections.some(section => section.id === s.selSection)) s.selSection = draft.sections[0]?.id ?? '';
+    // a persona's card has no real «Базовая информация» section, so the stand-in row stands at the top of the list: open on it, not on the first real section
+    if (!s.selSection && entry.persona && !draft.sections.some(section => section.kind === 'basic')) s.selSection = BASICS;
+    if (s.selSection !== CLOSET && s.selSection !== NAMES && s.selSection !== RECORDS && s.selSection !== GENERATE && s.selSection !== BASICS && !draft.sections.some(section => section.id === s.selSection && section.kind !== 'nsfw')) s.selSection = draft.sections.find(section => section.kind !== 'nsfw')?.id ?? '';
     const status = promptStatus(entry.id);
     // «Очистить разделы»: the footer button opens a list of the sections that have text; tick some or all, empty them in one go.
     const clearPanel = (() => {
       if (!s.clearing) return null;
-      const list = draft.sections.filter(section => section.text.trim());
+      const list = draft.sections.filter(section => section.text.trim() && section.kind !== 'nsfw');
       if (!list.length) { s.clearing = null; return null; }
       const picked = s.clearing.picked;
       for (const id of [...picked]) if (!list.some(section => section.id === id)) picked.delete(id);
@@ -1018,15 +1096,6 @@ ${add}` : (d.fields[field.id] || add);
         ]),
       ]);
     })();
-    const leaveNotice = s.leaving && dirty() ? element('div', { className: 'ku-aunotice', role: 'alert' }, [
-      element('p', { text: 'В карточке есть несохранённые правки. Сохранить перед выходом?' }),
-      element('div', { className: 'ku-row' }, [
-        button('Сохранить', 'btn primary small', () => attempt(async () => { const action = s.leaving; await persist(); action(); }, 'Карточка сохранена')),
-        button('Не сохранять', 'btn small', () => { const action = s.leaving; s.leaving = null; forget(); action(); }),
-        button('Остаться', 'btn small', () => { s.leaving = null; render(); }),
-      ]),
-    ]) : null;
-    if (s.leaving && !leaveNotice) s.leaving = null;
     const translateFailed = s.translateError?.id === entry.id ? element('div', { className: 'ku-aunotice', role: 'alert' }, [
       element('p', { text: `Перевод не удался: ${s.translateError.text}. Ничего не переведено наполовину: карточка осталась как была.` }),
       element('div', { className: 'ku-row' }, [button('Понятно', 'btn small', () => { s.translateError = null; render(); })]),
@@ -1085,6 +1154,17 @@ ${add}` : (d.fields[field.id] || add);
     const birthNote = noteText ? element('p', { className: 'ku-hint keep ku-cfield-note', text: noteText }) : null;
     const birthTitle = `День рождения без года, по календарю ${system ? `«${system.name}»` : 'земному'} (календарь задаётся в паспорте мира). Он сам встаёт в календарь «День рождения» в тех чатах, где эта карточка включена (у персоны — где она выбрана).`;
     const birthPick = element('div', { className: 'ku-cbirth', role: 'group', title: birthTitle }, [daySelect, monthSelect]);
+    // Age, height and weight: plain numbers that go to the model with the card. The persona's age may be locked from the others.
+    const numberField = (key, label, placeholder) => {
+      const input = element('input', { type: 'number', min: '1', inputMode: 'numeric', className: 'text_pole', value: draft[key] ?? '', placeholder, 'aria-label': label });
+      input.addEventListener('input', () => { draft[key] = input.value; });
+      return input;
+    };
+    const ageLock = !entry.persona ? null : button(draft.ageSecret ? '🔒' : '🔓', 'btn small', () => { draft.ageSecret = !draft.ageSecret; render(); },
+      draft.ageSecret ? 'Возраст скрыт: модель получает только, что его никто не знает, без числа' : 'Возраст известен модели. Нажми, чтобы никто его не знал');
+    ageLock?.setAttribute('aria-pressed', String(Boolean(draft.ageSecret)));
+    const ageRow = element('div', { className: 'ku-cbodyrow' }, [numberField('age', 'Возраст', 'лет'), ...(ageLock ? [ageLock] : [])]);
+    const bodyRow = element('div', { className: 'ku-cbodyrow' }, [numberField('height', 'Рост, см', 'рост, см'), numberField('weight', 'Вес, кг', 'вес, кг')]);
     const folderPick = entry.persona || emb ? null : element('select', { 'aria-label': 'Папка карточки', className: 'ku-cfolder', title: 'Папка, в которой лежит карточка (фандом или АУ). Перенести её можно прямо здесь, после «Сохранить» она переедет.' },
       folderChoices(draft).map(item => element('option', { value: item.id, text: item.text, selected: item.id === draft.folderId })));
     if (folderPick) folderPick.addEventListener('change', () => { draft.folderId = folderPick.value; render(); });
@@ -1120,14 +1200,12 @@ ${add}` : (d.fields[field.id] || add);
       element('div', { className: 'ku-cport-box' }, [portraitFrame(entry, portrait), lookButton]),
       element('div', { className: 'ku-ctop-main' }, [
         element('div', { className: 'ku-cfields' }, [
-          element('div', { className: 'ku-ccol' }, [labelled('Имя', nameInput, [nameDot, namesHelp]), labelled('Другие обращения', aliasInput, [aliasDot, namesMore]), ...(clansBox ? [labelled('Род и организации', clansBox)] : [])]),
-          element('div', { className: 'ku-ccol' }, [...(racePick ? [labelled('Раса', racePick)] : []), labelled('Пол', genderPick), ...(folderPick ? [labelled('Папка', folderPick)] : [])]),
-          element('div', { className: 'ku-ccol' }, [labelled('Дата рождения', birthPick, birthNote ? [null, birthNote] : []), labelled('Теги', tagRow('character', entry.id, { changed: render, report: setStatus }))]),
+          element('div', { className: 'ku-ccol' }, [labelled('Имя', nameInput, [nameDot, namesHelp]), labelled('Другие обращения', aliasInput, [aliasDot, namesMore])]),
+          element('div', { className: 'ku-ccol' }, [labelled('Пол', genderPick), ...(folderPick ? [labelled('Папка', folderPick)] : []), labelled('Теги', tagRow('character', entry.id, { changed: render, report: setStatus }))]),
           refBox(entry),
         ]),
         ...(writing ? [writing] : []),
         ...(translateFailed ? [translateFailed] : []),
-        ...(leaveNotice ? [leaveNotice] : []),
         ...(auNotice ? [auNotice] : []),
       ]),
       element('div', { className: 'ku-ctop-tools' }, emb ? (emb.onGear ? [Object.assign(element('button', { type: 'button', className: 'ku-ib ku-gear', 'aria-label': 'Настройки персоны в таверне', title: 'Настройки персоны в таверне' }, [icon('gear')]), { onclick: emb.onGear })] : []) : [
@@ -1153,7 +1231,15 @@ ${add}` : (d.fields[field.id] || add);
     };
 
     // ---- The list of sections (left)
-    const filled = draft.sections.filter(section => section.text.trim()).length;
+    // the intimate side is written in its own window («Интим» in the dock), not here
+    // «Навыки» is one line of the list: the everyday half stands inside its pane
+    const fighting = draft.sections.find(section => section.kind === 'skills');
+    const everyday = fighting ? draft.sections.find(section => section.kind === 'daily') : null;
+    const listed = draft.sections.filter(section => !isBond(section) && section.kind !== 'nsfw' && section !== everyday);
+    const twin = section => (section === fighting ? everyday?.text.trim().length ?? 0 : 0);
+    const mainBonds = listed.find(section => section.kind === 'relationships');
+    const plates = draft.sections.filter(section => isBond(section) && section.text.trim());
+    const filled = listed.filter(section => section.text.trim() || twin(section) || (section === mainBonds && plates.length)).length;
     const navTool = (iconName, label, onClick, on = false) => {
       const node = element('button', { type: 'button', className: `ku-cnavtool${on ? ' on' : ''}`, 'aria-label': label, title: label }, [icon(iconName)]);
       node.addEventListener('click', onClick);
@@ -1165,6 +1251,7 @@ ${add}` : (d.fields[field.id] || add);
         const created = makeSection({ kind: 'other', title: 'Новый раздел', text: '' });
         draft.sections.push(created);
         s.selSection = created.id;
+        s.naming = created.id; // its name is typed at the head of the pane
         render();
       }),
       navTool('copy', 'Копия карточки', () => attempt(async () => {
@@ -1172,26 +1259,43 @@ ${add}` : (d.fields[field.id] || add);
         if (copy?.id) { s.openId = copy.id; forget(); }
       }, 'Копия создана')),
     ]);
+    // who the hero is in figures and where they belong: at the head of «Базовая информация», height and weight at the head of «Внешность»
+    const hasVisual = draft.sections.some(section => section.kind === 'visual');
+    const basics = () => element('div', { className: 'ku-cfields ku-cbasic' }, [
+      element('div', { className: 'ku-cbirthrow' }, [labelled('Дата рождения', birthPick, birthNote ? [null, birthNote] : []), labelled('Возраст', ageRow)]),
+      ...(racePick ? [labelled('Раса', racePick)] : []),
+      // without the section «Внешность» the figures have nowhere else to stand
+      ...(hasVisual ? [] : [labelled('Рост и вес', bodyRow)]),
+    ]);
+    const figures = () => element('div', { className: 'ku-cfields ku-cbasic' }, [labelled('Рост и вес', bodyRow)]);
+    const clanRow = () => (clansBox ? element('div', { className: 'ku-cclanbox' }, [labelled('Род и организации', clansBox)]) : null);
+    // a card without that section (a persona's, as a rule) has the same line in the list: the fields only, no empty text is written into it
+    const basicsRow = draft.sections.some(section => section.kind === 'basic') ? null
+      : element('button', { type: 'button', className: `ku-cnav ku-cbasicnav${s.selSection === BASICS ? ' on' : ''}` }, [element('span', { className: 'ku-cnav-title', text: 'Базовая информация' })]);
+    basicsRow?.addEventListener('click', () => { s.selSection = BASICS; render(); });
     const nav = element('nav', { className: 'ku-cnavbox', 'aria-label': 'Разделы карточки' }, [
-      element('p', { className: 'ku-hint ku-cnavhead', text: `Разделы · ${filled} из ${draft.sections.length}` }),
+      element('p', { className: 'ku-hint ku-cnavhead', text: `Разделы · ${filled} из ${listed.length}` }),
       ...(s.showSizes ? (() => {
-        const sizes = draft.sections.map(section => ({ title: section.title || CARD_SECTION_KINDS[section.kind], length: section.text.trim().length })).filter(item => item.length);
+        const sizes = draft.sections.filter(section => section.kind !== 'nsfw').map(section => ({ title: section.title || CARD_SECTION_KINDS[section.kind], length: section.text.trim().length })).filter(item => item.length);
         const total = sizes.reduce((sum, item) => sum + item.length, 0);
         const heaviest = sizes.slice().sort((left, right) => right.length - left.length)[0];
         return [element('p', { className: 'ku-hint ku-cnavhead', text: total ? `Всего ${total.toLocaleString('ru-RU')} зн., ≈${Math.ceil(total / 3.5).toLocaleString('ru-RU')} ток. Тяжелее всех: «${heaviest.title}» — ${Math.round(heaviest.length / total * 100)}%. Целиком в запрос карточка уходит редко: смотрите на основные разделы (Basic, Характер, Голос) и на то, что идёт по правилам.` : 'Разделы пустые.' })];
       })() : []),
-      ...draft.sections.map(section => {
-        const length = section.text.trim().length;
+      ...(basicsRow ? [element('div', { className: 'ku-cnavrow' }, [basicsRow])] : []),
+      ...listed.map(section => {
+        const length = section.text.trim().length + twin(section) + (section === mainBonds ? plates.reduce((sum, item) => sum + item.text.trim().length, 0) : 0);
         const total = s.showSizes ? draft.sections.reduce((sum, item) => sum + item.text.trim().length, 0) : 0;
         const share = total ? Math.round(length / total * 100) : 0;
         const row = element('button', { type: 'button', className: `ku-cnav${section.id === s.selSection ? ' on' : ''}${section.off ? ' off' : ''}`, title: section.off ? 'Раздел выключен: рассказчик его не получает' : null, 'aria-current': section.id === s.selSection ? 'true' : null,
           ...(s.showSizes && length ? { style: { backgroundImage: `linear-gradient(to right, color-mix(in srgb, var(--k-accent) 28%, transparent) ${share}%, transparent ${share}%)` } } : {}) }, [
           element('span', { className: `ku-cdot${length ? '' : ' empty'}`, 'aria-hidden': 'true' }),
           element('span', { className: 'ku-cnav-title', text: section.title || CARD_SECTION_KINDS[section.kind] }),
-          element('span', { className: 'ku-hint', text: section.off ? 'выкл' : length ? (s.showSizes ? `${length} · ${share}%` : String(length)) : 'пусто' }),
+          element('span', { className: 'ku-hint', text: length ? (s.showSizes ? `${length} · ${share}%` : String(length)) : 'пусто' }),
         ]);
         row.addEventListener('click', () => { s.selSection = section.id; render(); });
-        return row;
+        // the hidden character never goes to the narrator: nothing to switch
+        const flip = section.kind === 'private' ? [] : [toggle(!section.off, `${section.off ? 'Включить' : 'Выключить'} раздел «${section.title || CARD_SECTION_KINDS[section.kind]}»: выключенный остаётся в карточке, но модель его не получает`, on => { if (on) delete section.off; else section.off = true; render(); })];
+        return element('div', { className: 'ku-cnavrow' }, [row, ...flip]);
       }),
       ...(entry.persona ? [
         element('div', { className: 'ku-cnavsep', role: 'separator' }),
@@ -1248,16 +1352,25 @@ ${add}` : (d.fields[field.id] || add);
         render();
         try { return await invoke('onCardNamesFill', payload); } finally { s.working = null; }
       } })
+      : s.selSection === BASICS ? element('div', { className: 'ku-cpane' }, [basics(), ...[clanRow()].filter(Boolean)])
       : s.selSection === CLOSET ? renderClosetPane(entry, draft.closet) : position < 0
       ? element('div', { className: 'ku-cpane' }, [element('p', { className: 'ku-hint', text: 'В карточке нет разделов. Добавьте свой слева внизу.' })])
-      : renderSectionPane(draft.sections[position], position, status, entry);
+      : renderSectionPane(draft.sections[position], position, status, entry, draft.sections[position].kind === 'basic' ? basics() : draft.sections[position].kind === 'visual' ? figures() : null, draft.sections[position].kind === 'basic' ? clanRow() : null);
 
     // ---- The footer
     const persist = async () => {
-      await invoke('onLibraryUpdateCharacter', { cardId: entry.id, changes: {
-        name: draft.name, folderId: draft.folderId, aliases: draft.aliases.split(','), gender: draft.gender, birthday: draft.birthday ?? '', birthCalendar: draft.birthCalendar ?? '', raceId: draft.raceId ?? '', sections: draft.sections, words: draft.words, closet: draft.closet, links: draft.links, ...(entry.persona ? { records: recordsFromDraft(draft.records), looks: looksFromDraft(draft.looks) } : {}),
-      } });
+      const open = s.draft;
+      if (open) open.saving = true;
+      try {
+        await open?.queue?.catch(() => {});
+        await invoke('onLibraryUpdateCharacter', { cardId: entry.id, changes: cardChanges(draft, entry.persona) });
+      } finally { if (open) open.saving = false; }
       forget();
+    };
+    s.openCardById = card => {
+      if (s.gen?.running || s.working?.id === entry.id || s.translating?.id === entry.id) { setStatus('Идёт запись: дождитесь конца.', true); return; }
+      if (Boolean(card.persona) !== personaMode) { setStatus('Карточка персоны открывается на странице «Персоны».'); return; }
+      leaveWith(() => { forget(); if (emb) { emb.onOpen?.(card); return; } s.openId = card.id; render(); });
     };
     s.persistCard = persist; // the pane of a section saves the card the same way before it translates
     const saveNote = element('span', { className: 'ku-savenote', role: 'status', 'aria-live': 'polite' });
@@ -1620,7 +1733,87 @@ ${add}` : (d.fields[field.id] || add);
   }
 
   /** The open section: its text, when the narrator gets it, and (folded) its name and kind. */
-  function renderSectionPane(section, position, status, entry) {
+  /** «Разложить»: a text written before the two halves — this card's, or every card's. */
+  function splitRow(entry, draft, section) {
+    const waiting = (library().characters ?? []).filter(card => !card.persona && needsSplit(card.sections));
+    const here = Boolean(needsSplit(draft.sections));
+    if (!here && !waiting.length) return element('span', { hidden: true });
+    const one = button(s.splitting ? 'Раскладываю…' : '✨ Разложить на боевые и бытовые', 'btn small', () => attempt(async () => {
+      s.splitting = true;
+      render();
+      try {
+        const parts = await invoke('onSplitSkills', { name: draft.name, text: section.text });
+        let daily = draft.sections.find(item => item.kind === 'daily');
+        if (!daily) draft.sections.splice(draft.sections.indexOf(section) + 1, 0, daily = makeSection({ kind: 'daily', text: '' }));
+        section.text = parts.combat;
+        daily.text = parts.daily;
+      } finally { s.splitting = false; render(); }
+    }, 'Навыки разложены. Проверьте и нажмите «Сохранить».'), 'Модель решает, какое предложение боевое, а какое бытовое. Сам текст не переписывается.');
+    const all = button(`Во всех карточках (${waiting.length})`, 'btn small', () => attempt(async () => {
+      s.splitting = true;
+      render();
+      try {
+        await s.persistCard?.();
+        const done = await invoke('onSplitSkillsAll');
+        s.draft = null;
+        setStatus(done.failed.length ? `Разложено: ${done.count}. Не получилось: ${done.failed.join(', ')}` : `Разложено карточек: ${done.count}`, Boolean(done.failed.length));
+      } finally { s.splitting = false; render(); }
+    }), `По запросу модели на каждую карточку, где навыки ещё одним текстом: ${waiting.length}.`);
+    one.disabled = Boolean(s.splitting) || !here;
+    all.disabled = Boolean(s.splitting) || !waiting.length;
+    return element('div', { className: 'ku-row' }, [one, all]);
+  }
+
+  /** «When»: two plain choices, the second opens the list of own rules. `ensure` gives the section to write the rule into. */
+  function whenChoice({ name, heading, kind, section, ensure, label = 'Своё правило отправки' }) {
+    const own = Boolean(section()?.when);
+    const radio = (value, checked) => {
+      const input = element('input', { type: 'radio', name, checked });
+      input.addEventListener('change', () => {
+        if (!input.checked) return;
+        if (value === 'default') delete section()?.when; else { const target = ensure(); target.when = target.when || 'always'; }
+        render();
+      });
+      return input;
+    };
+    const select = element('select', { 'aria-label': label, disabled: !own },
+      CARD_WHEN.map(key => element('option', { value: key, text: WHEN_LABELS[key] ?? key, selected: section()?.when === key })));
+    select.addEventListener('change', () => { ensure().when = select.value; render(); });
+    select.hidden = !own;
+    const choice = (value, checked, text, hint) => element('label', { className: `ku-copt${checked ? ' on' : ''}`, title: hint }, [radio(value, checked), element('strong', { text })]);
+    return element('div', { className: 'ku-copts ku-cwhen' }, [
+      element('div', { className: 'ku-clabel', text: heading }),
+      choice('default', !own, 'Как у всех разделов этого вида', `Для «${kind}» это правило из «Настройки → Суфлёр». Менять его сразу для всех карточек можно там.`),
+      choice('own', own, 'Своё правило для этого раздела', '«Никогда» выключает раздел, не стирая текст; «по ключевым словам» отправляет, только если слово есть в посте.'),
+      select,
+    ]);
+  }
+
+  /** The everyday half of «Навыки»: its own text and its own rule of sending. The section appears with the first typed letter. */
+  function dailyBlock(draft, main) {
+    let daily = draft.sections.find(item => item.kind === 'daily');
+    const ensure = () => {
+      if (!daily) draft.sections.splice(draft.sections.indexOf(main) + 1, 0, daily = makeSection({ kind: 'daily', text: '' }));
+      return daily;
+    };
+    const text = element('textarea', { rows: 6, value: daily?.text ?? '', 'aria-label': 'Бытовые навыки' });
+    const fit = () => { text.style.height = 'auto'; text.style.height = `${Math.max(140, text.scrollHeight + 4)}px`; };
+    setTimeout(fit, 0);
+    text.addEventListener('input', () => { ensure().text = text.value; fit(); });
+    const common = snapshot().settings?.loreGate?.sections?.daily?.when ?? 'always';
+    const when = whenChoice({ name: 'ku-card-when-daily', heading: 'Когда рассказчик получает бытовые навыки', kind: GATE_SECTIONS.daily.label, section: () => daily, ensure, label: 'Когда отправлять бытовые навыки' });
+    const keys = daily?.when === 'keys' || (!daily?.when && common === 'keys')
+      ? element('textarea', { rows: 2, className: 'ku-keys', value: (daily?.keys ?? []).join('\n'), 'aria-label': 'Ключевые слова бытовых навыков', placeholder: 'кухня\nбайк' }) : null;
+    keys?.addEventListener('input', () => { const list = splitKeys(keys.value); if (list.length) ensure().keys = list; else delete daily?.keys; });
+    return element('div', { className: 'ku-fld' }, [
+      element('div', { className: 'ku-ctitlerow' }, [element('label', { className: 'ku-clabel', text: 'Бытовые навыки' })]),
+      text,
+      when,
+      ...(keys ? [keys] : []),
+    ]);
+  }
+
+  function renderSectionPane(section, position, status, entry, basics = null, clans = null) {
     const draft = s.draft.fields;
     const own = status?.get(section.id);
     const kindLabel = key => (key === 'other' ? 'Прочее (по ключевым словам)' : CARD_SECTION_KINDS[key]);
@@ -1707,7 +1900,8 @@ ${add}` : (d.fields[field.id] || add);
       const created = makeSection({ kind: section.kind, title: 'Новый раздел', text: piece, ...(section.when ? { when: section.when } : {}), ...(section.keys?.length ? { keys: [...section.keys] } : {}) });
       live.sections.push(created); // at the end of the list
       s.selSection = created.id;
-      setStatus(`Перенесено в новый раздел: ${piece.length} зн. Назовите его в заголовке. Он отправляется так же, как «${section.title || CARD_SECTION_KINDS[section.kind]}». Уже сохранено.`);
+      s.naming = created.id;
+      setStatus(`Перенесено в новый раздел: ${piece.length} зн. Назовите его в поле над текстом. Он отправляется так же, как «${section.title || CARD_SECTION_KINDS[section.kind]}». Уже сохранено.`);
       render();
       keepSections(entry, live).catch(error => setStatus(`Перенесено, но не сохранилось: ${error?.message || error}`, true));
     });
@@ -1716,30 +1910,72 @@ ${add}` : (d.fields[field.id] || add);
     for (const type of ['select', 'mouseup', 'keyup']) text.addEventListener(type, () => setTimeout(showSplit, 0));
     text.addEventListener('blur', () => setTimeout(() => { if (!splitPlaque.contains(document.activeElement)) hideSplit(); }, 150));
 
-    // «When»: two plain choices; the second opens the list of own rules.
-    const own_when = Boolean(section.when);
-    const radio = (value, checked) => {
-      const input = element('input', { type: 'radio', name: 'ku-card-when', checked });
-      input.addEventListener('change', () => { if (!input.checked) return; if (value === 'default') delete section.when; else section.when = section.when || 'always'; render(); });
-      return input;
-    };
-    const whenSelect = element('select', { 'aria-label': 'Своё правило отправки', disabled: !own_when },
-      CARD_WHEN.map(key => element('option', { value: key, text: WHEN_LABELS[key] ?? key, selected: section.when === key })));
-    whenSelect.addEventListener('change', () => { section.when = whenSelect.value; render(); });
-    const whenBox = element('div', { className: 'ku-copts' }, [
-      element('div', { className: 'ku-clabel', text: 'Когда рассказчик получает этот раздел' }),
-      element('label', { className: `ku-copt${own_when ? '' : ' on'}` }, [radio('default', !own_when), element('span', {}, [
-        element('strong', { text: 'Как у всех разделов этого вида' }),
-        element('span', { className: 'ku-hint', text: `Для «${kindLabel(section.kind)}» это правило из «Настройки → Суфлёр». Менять его сразу для всех карточек можно там.` }),
-      ])]),
-      element('label', { className: `ku-copt${own_when ? ' on' : ''}` }, [radio('own', own_when), element('span', {}, [
-        element('strong', { text: 'Своё правило для этого раздела' }),
-        element('span', { className: 'ku-hint', text: '«Никогда» выключает раздел, не стирая текст; «по ключевым словам» отправляет, только если слово есть в посте.' }),
-        whenSelect,
-      ])]),
-    ]);
+    // «Отношения»: the gallery of plates; the first section of this kind holds it.
+    const gallery = entry && section.kind === 'relationships' && draft.sections.find(item => item.kind === 'relationships' && !isBond(item)) === section ? (() => {
+      const cards = library().characters ?? [];
+      const offered = bondCards(entry, draft);
+      const common = snapshot().settings?.loreGate?.sections?.relationships?.when ?? 'pair';
+      return renderBondGallery({
+        ownerId: entry.id, draft, general: section, cards, offered, whenLabels: WHEN_LABELS, whenRule: WHEN_LABELS[common] ?? common, persona: personaMode, status,
+        picture: card => picture(card), view: (s.bondView ??= { open: false, query: '', bar: '', removing: '' }), redraw: render, setStatus,
+        bar: item => renderSectionBar({ ...genDeps(entry, draft, genState(entry, draft)), section: item, openPage: () => { s.selSection = GENERATE; render(); } }),
+        openCard: card => { if (s.openCardById) s.openCardById(card); },
+      });
+    })() : null;
 
-    const byKeys = section.when === 'keys' || (!section.when && section.kind === 'other');
+    // «Углубить характер»: ready reactions become causes; the person sees «было / стало» and decides.
+    const deepenBox = entry && section.kind === 'character' ? (() => {
+      const job = s.deepen?.id === section.id ? s.deepen : null;
+      const run = async () => {
+        if (s.working) return;
+        const mine = s.deepen = { id: section.id, wishes: genState(entry, draft).sectionWishes[section.id] ?? '', busy: true };
+        s.working = { id: entry.id, text: 'Углубляю характер…' };
+        render();
+        try {
+          const made = await invoke('onCardDeepen', {
+            card: { id: entry.id, name: draft.name, gender: draft.gender, worldId: entry.worldId, folderId: draft.folderId, links: draft.links, sections: draft.sections.filter(isBond) },
+            title: section.title, text: section.text, wishes: mine.wishes,
+            others: draft.sections.filter(item => item.id !== section.id && !['nsfw', 'private'].includes(item.kind) && item.text.trim()).map(item => ({ title: item.title, text: item.text })),
+          });
+          Object.assign(mine, { was: section.text, text: made.text, note: made.note });
+        } catch (error) { mine.error = error?.message || String(error); setStatus(mine.error, true); }
+        finally { mine.busy = false; s.working = null; render(); }
+      };
+      const go = Object.assign(button(job?.busy ? 'Углубляю…' : job?.text ? '✨ Ещё вариант' : '✨ Углубить', 'btn small', run, 'Углубить характер: готовые реакции станут причинами (чего хочет, чего боится, как понимает людей), с пожеланием из строки или без него. Герой сверяется с соседями по миру, чтобы они не повторяли друг друга. Текст заменится только после вашего согласия. Модель: «Настройки → Модели и API»'), { disabled: Boolean(job?.busy || s.working || s.gen?.running || !section.text.trim()) });
+      const compare = job?.text ? (() => {
+        const next = element('textarea', { value: job.text, 'aria-label': 'Новый характер (можно поправить)' });
+        next.addEventListener('input', () => { job.text = next.value; });
+        return [
+          element('div', { className: 'ku-deepen' }, [
+            element('label', { className: 'ku-label' }, [element('span', { text: `Было · ${job.was.trim().length} зн.` }), element('textarea', { value: job.was, readOnly: true, 'aria-label': 'Прежний характер' })]),
+            element('label', { className: 'ku-label' }, [element('span', { text: `Стало · ${job.text.trim().length} зн.` }), next]),
+          ]),
+          ...(job.note ? [element('p', { className: 'ku-hint', text: `Заметка модели: ${job.note}` })] : []),
+          element('div', { className: 'ku-row' }, [
+            button('Заменить', 'btn small primary', () => {
+              if (!job.text.trim()) { setStatus('Новый текст пустой, заменять нечем.', true); return; }
+              const live = s.draft.fields.sections.find(item => item.id === section.id);
+              if (!live) return;
+              const gen = genState(entry, s.draft.fields);
+              gen.backup = new Map([...(gen.backup ?? []), [section.id, live.text]]);
+              live.text = job.text.trim();
+              s.deepen = null;
+              render();
+              keepSections(entry, s.draft.fields).then(() => setStatus('Характер заменён и сохранён. Прежний вернёт кнопка «Вернуть прежний текст».')).catch(error => setStatus(`Заменено, но не сохранилось: ${error?.message || error}`, true));
+            }),
+            button('Оставить как было', 'btn small', () => { s.deepen = null; render(); }),
+          ]),
+        ];
+      })() : [];
+      return { busy: Boolean(job?.busy), buttons: [go], below: [
+        ...(job?.error ? [element('p', { className: 'ku-gerror', role: 'alert', text: job.error })] : []),
+        ...compare,
+      ] };
+    })() : null;
+
+    const whenBox = whenChoice({ name: 'ku-card-when', heading: 'Когда рассказчик получает этот раздел', kind: kindLabel(section.kind), section: () => section, ensure: () => section });
+    const common = snapshot().settings?.loreGate?.sections?.[section.kind]?.when;
+    const byKeys = section.when === 'keys' || (!section.when && (section.kind === 'other' || common === 'keys'));
     // A field that grows with its text, one key to a line: a regex is long and must be seen whole, not scrolled with the arrow keys.
     const keys = element('textarea', { rows: 2, value: (section.keys ?? []).join('\n'), id: 'ku-card-keys', 'aria-label': 'Ключевые слова раздела', placeholder: 'бабу\nбайк', disabled: !byKeys, className: 'ku-keys' });
     const fitKeys = () => { keys.style.height = 'auto'; keys.style.height = `${Math.min(400, Math.max(48, keys.scrollHeight + 2))}px`; };
@@ -1756,31 +1992,24 @@ ${add}` : (d.fields[field.id] || add);
       Object.assign(button('Снять регекс', 'btn small', () => rewriteKeys(keyFromRegex), 'Вернуть обычные слова там, где регекс надела кнопка'), { disabled: !byKeys }),
     ]);
 
-    // Name and kind, folded away: they rarely need a touch.
+    // A new section is named right here; a finished one keeps its name.
+    const naming = s.naming === section.id || section.title === 'Новый раздел';
     const title = element('input', { type: 'text', value: section.title, 'aria-label': 'Название раздела' });
     title.addEventListener('input', () => { section.title = title.value; });
     title.addEventListener('change', () => render());
-    // The same name, right in the heading: a click and type (the list on the left follows when the field is left).
-    const titleHead = element('input', { type: 'text', className: 'ku-ctitle ku-ctitle-edit', value: section.title || CARD_SECTION_KINDS[section.kind], 'aria-label': 'Название раздела (можно переименовать)', title: 'Название раздела: нажмите и впишите своё', maxLength: 80 });
-    titleHead.addEventListener('input', () => { section.title = titleHead.value; title.value = titleHead.value; });
-    titleHead.addEventListener('change', () => { if (!titleHead.value.trim()) { section.title = CARD_SECTION_KINDS[section.kind] ?? 'Раздел'; } render(); });
-    const kindSelect = element('select', { 'aria-label': 'Вид раздела' }, Object.keys(CARD_SECTION_KINDS).filter(key => key !== 'private' || section.kind === 'private').map(key => element('option', { value: key, text: kindLabel(key), selected: key === section.kind })));
-    kindSelect.addEventListener('change', () => { section.kind = kindSelect.value; render(); });
-    const more = element('details', { className: 'ku-cmore' });
-    more.open = Boolean(s.moreOpen);
-    more.addEventListener('toggle', () => { s.moreOpen = more.open; });
-    more.append(
-      element('summary', { text: 'Ещё: название и вид раздела' }),
-      element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', text: 'Название раздела' }), title, element('p', { className: 'ku-hint', text: 'Просто подпись на карточке и в запросе. Можно писать как угодно.' })]),
-      element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', text: 'Вид раздела' }), kindSelect, element('p', { className: 'ku-hint', text: 'Нужен только суфлёру: по виду он знает, когда отправлять раздел (Voice — всегда, Skills — только в бою, NSFW — только в близости). Для своих разделов оставьте «Прочее».' })]),
-    );
+    const nameRow = naming ? element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', text: 'Название раздела' }), title]) : null;
 
-    const tools = element('div', { className: 'ku-ctools' }, [
-      Object.assign(button('↑', 'btn small', () => { if (position > 0) { [draft.sections[position - 1], draft.sections[position]] = [draft.sections[position], draft.sections[position - 1]]; render(); } }, 'Раздел выше'), { disabled: position === 0 }),
-      Object.assign(button('↓', 'btn small', () => { if (position < draft.sections.length - 1) { [draft.sections[position + 1], draft.sections[position]] = [draft.sections[position], draft.sections[position + 1]]; render(); } }, 'Раздел ниже'), { disabled: position >= draft.sections.length - 1 }),
-      Object.assign(button('Убрать раздел', 'btn small danger', () => { draft.sections.splice(position, 1); render(); }, personaMode && ['visual', 'voice', 'private'].includes(section.kind) ? 'Внешность, голос и скрытый характер обязательны у карточки персоны' : 'Убрать раздел'),
-        { disabled: personaMode && ['visual', 'voice', 'private'].includes(section.kind) }),
-    ]);
+    const drop = Object.assign(button('Убрать раздел', 'btn small danger', () => { draft.sections.splice(position, 1); render(); }, personaMode && ['visual', 'voice', 'private'].includes(section.kind) ? 'Внешность, голос и скрытый характер обязательны у карточки персоны' : 'Убрать раздел'),
+      { disabled: (personaMode && ['visual', 'voice', 'private'].includes(section.kind)) || Boolean(gallery && draft.sections.some(isBond)) });
+    // The head of the pane: the writing by the model, folded away (closed when the card is opened), and «Убрать раздел».
+    const head = bar => {
+      const fold = bar ? element('details', { className: 'ku-gfold' }, [element('summary', { text: '✨ Написать или исправить с моделью' }), bar]) : null;
+      if (fold) {
+        fold.open = Boolean(s.draft?.barOpen || s.gen?.running || s.deepen?.id === section.id);
+        fold.addEventListener('toggle', () => { if (s.draft) s.draft.barOpen = fold.open; });
+      }
+      return element('div', { className: 'ku-chead' }, [...(fold ? [fold] : []), drop]);
+    };
 
     const auRow = section.kind === 'private' ? element('p', { className: 'ku-hint', text: 'Это раздел для генерации факторов отношений: модель читает его, когда пишет факторы линии с этим героем. Модели в чат он не уходит.' }) : null;
 
@@ -1799,15 +2028,23 @@ ${add}` : (d.fields[field.id] || add);
       ...(keyed.length > 1 ? [button(`✨ Для всех разделов по ключам (${keyed.length})`, 'btn small', () => suggest(keyed), 'То же для всех разделов карточки, которые уходят по ключевым словам')] : []),
     ]) : null;
 
+    // The gallery has no general text: the bar on top writes the plates.
+    const plated = gallery ? draft.sections.filter(isBond) : [];
+    const linked = gallery ? draft.links.filter(link => (library().characters ?? []).some(card => card.id === link.id) && !plated.some(item => item.about === link.id)).length : 0;
+    const galleryBar = gallery ? renderSectionBar({ ...genDeps(entry, draft, genState(entry, draft)), section, openPage: () => { s.selSection = GENERATE; render(); },
+      group: { count: plated.filter(item => !item.off).length + linked, has: plated.some(item => !item.off && item.text.trim()), jobs: fresh => plateJobs(draft, library().characters ?? [], fresh) } }) : null;
+
     return element('div', { className: 'ku-cpane' }, [
-      element('div', { className: 'ku-ctitlerow' }, [titleHead, ...(chip ? [chip] : []),
-        ...(section.kind === 'private' ? [] : [element('label', { className: 'ku-inline ku-secoff', title: 'Выключенный раздел остаётся в карточке, но рассказчик его не получает' }, [toggle(!section.off, `Раздел «${section.title || CARD_SECTION_KINDS[section.kind]}» включён`, on => { if (on) delete section.off; else section.off = true; render(); }), element('span', { className: 'ku-small', text: section.off ? 'Выключен' : 'Включён' })])]),
-        ...(section.kind === 'voice' ? [button('Заготовка досье голоса', 'btn small', () => { const template = ['Манера речи: темп, громкость, длина фраз, любимые обороты', 'Фирменные фразы: ', 'Ласковые обращения: ', 'Грубости и ругательства: ', 'Как говорит, когда злится: ', 'Как говорит, когда нежничает: ', 'Как говорит, когда смущается: ', 'Привычки в речи (слова-паразиты, междометия, смех): '].join('\n'); section.text = section.text?.trim() ? `${section.text.trim()}\n\n${template}` : template; render(); }, 'Вставляет в текст раздела готовые строки для голоса героя (манера, фирменные фразы, обращения, грубости, речь в гневе, нежности и смущении). Остаётся заполнить.')] : []),
-      ]),
+      head(gallery ? galleryBar : entry ? renderSectionBar({ ...genDeps(entry, draft, genState(entry, draft)), section, openPage: () => { s.selSection = GENERATE; render(); }, extra: deepenBox }) : null),
+      ...(nameRow ? [nameRow] : []),
+      ...(basics ? [basics] : []),
+      ...(section.kind === 'skills' && entry ? [splitRow(entry, draft, section)] : []),
+      ...(gallery ? [gallery] : entry && /отношен|связи|relationship/i.test(section.title) ? [linksBlock(entry)] : []),
+      ...(gallery ? [] : [
       ...(trimmedNote ? [trimmedNote] : []),
-      ...(entry && (section.kind === 'relationships' || /отношен|связи|relationship/i.test(section.title)) ? [linksBlock(entry)] : []),
-      ...(entry ? [renderSectionBar({ ...genDeps(entry, draft, genState(entry, draft)), section, openPage: () => { s.selSection = GENERATE; render(); } })] : []),
-      element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-text', text: 'Текст раздела' }), ...(translateRow ? [translateRow] : []), textWrap, count]),
+      element('div', { className: 'ku-fld' }, [element('div', { className: 'ku-ctitlerow' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-text', text: section.kind === 'skills' ? 'Боевые навыки' : 'Текст раздела' }), ...(chip ? [chip] : []),
+        ...(section.kind === 'voice' ? [button('Заготовка досье голоса', 'btn small', () => { const template = ['Манера речи: темп, громкость, длина фраз, любимые обороты', 'Фирменные фразы: ', 'Ласковые обращения: ', 'Грубости и ругательства: ', 'Как говорит, когда злится: ', 'Как говорит, когда нежничает: ', 'Как говорит, когда смущается: ', 'Привычки в речи (слова-паразиты, междометия, смех): '].join('\n'); section.text = section.text?.trim() ? `${section.text.trim()}\n\n${template}` : template; render(); }, 'Вставляет в текст раздела готовые строки для голоса героя (манера, фирменные фразы, обращения, грубости, речь в гневе, нежности и смущении). Остаётся заполнить.')] : []),
+      ]), ...(translateRow ? [translateRow] : []), textWrap, count]),
       ...(entry?.persona && section.kind === 'visual' && s.draft?.fields?.looks ? [renderPersonaLooks({
         looks: s.draft.fields.looks, redraw: render,
         // the characters of the world the card was made in (a card of no world: all of them)
@@ -1815,10 +2052,11 @@ ${add}` : (d.fields[field.id] || add);
       })] : []),
       ...(personaMode ? [] : [whenBox]),
       ...(personaMode ? [element('p', { className: 'ku-hint', text: 'Разделы персоны уходят модели всегда: ни правил отправки, ни ключевых слов тут не нужно.' })] : []),
-      ...(personaMode ? [] : [element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-keys', text: 'Ключевые слова' }), keys, regexRow, ...(suggestRow ? [suggestRow] : []), element('p', { className: 'ku-hint', text: byKeys ? 'Раздел попадёт в запрос, только если одно из этих слов встретится в вашем последнем посте или в предыдущем ответе. Каждое слово с новой строки (или через запятую). Без слов такой раздел не уйдёт никогда. Обычное слово находится и внутри других слов («байк» найдёт и «байкер»); «Надеть регекс» делает поиск точнее: только слово с окончаниями, только целиком или любое начинающееся так. Свой регекс можно писать вручную: /байк(а|у)?/i.' : 'Поле работает, когда правило раздела — «по ключевым словам». Сейчас у раздела другое правило, слова не нужны: выберите «Своё правило» → «по ключевым словам» выше.' })])]),
+      ...(personaMode || !byKeys ? [] : [element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-keys', text: 'Ключевые слова' }), keys, regexRow, ...(suggestRow ? [suggestRow] : []), element('p', { className: 'ku-hint', text: byKeys ? 'Раздел попадёт в запрос, только если одно из этих слов встретится в вашем последнем посте или в предыдущем ответе. Каждое слово с новой строки (или через запятую). Без слов такой раздел не уйдёт никогда. Обычное слово находится и внутри других слов («байк» найдёт и «байкер»); «Надеть регекс» делает поиск точнее: только слово с окончаниями, только целиком или любое начинающееся так. Свой регекс можно писать вручную: /байк(а|у)?/i.' : 'Поле работает, когда правило раздела — «по ключевым словам». Сейчас у раздела другое правило, слова не нужны: выберите «Своё правило» → «по ключевым словам» выше.' })])]),
       ...(auRow ? [auRow] : []),
-      more,
-      tools,
+      ...(section.kind === 'skills' ? [dailyBlock(draft, section)] : []),
+      ]),
+      ...(clans ? [clans] : []),
     ]);
   }
 
@@ -2167,7 +2405,7 @@ ${add}` : (d.fields[field.id] || add);
     if (!entry) return element('p', { className: 'muted ku-small', text: 'У этой персоны ещё нет карточки.' });
     s.openId = entry.id;
     s.inside = true;
-    embed = { onGear: options.onGear, onCloset: options.onCloset };
+    embed = { onGear: options.onGear, onCloset: options.onCloset, onOpen: options.onOpen };
     try { return renderCardEditor(entry); }
     finally { embed = null; }
   }
@@ -2218,11 +2456,11 @@ ${add}` : (d.fields[field.id] || add);
     }
   }
 
-  return { resetLibrary, renderLibrary, renderCards, renderPersonas, renderEmbeddedCard, renderPeopleTools, renderFolderAuPanel, openLibraryCard, libraryPending, destroyLibrary: () => { document.removeEventListener('paste', onPaste); window.removeEventListener('beforeunload', onLeavePage); } };
+  return { resetLibrary, renderLibrary, renderCards, renderPersonas, renderEmbeddedCard, renderPeopleTools, renderFolderAuPanel, openLibraryCard, libraryPending, destroyLibrary: () => { document.removeEventListener('paste', onPaste); window.removeEventListener('beforeunload', onLeavePage); document.removeEventListener('click', onClickAway, true); } };
 }
 
 /** Styles of the library gallery (the card over the window reuses the wardrobe's). */
-export const LIBRARY_STYLE = CARD_LINKS_STYLE + `
+export const LIBRARY_STYLE = CARD_LINKS_STYLE + BOND_STYLE + `
 .ku-lib{display:flex;flex-direction:column;gap:12px;container-type:inline-size}
 .ku-lib .ku-wsec{width:210px}
 .ku-lsec .ku-folder{border:0;border-radius:8px;padding-top:0;padding-bottom:0;background:transparent;color:var(--k-muted)}
@@ -2292,7 +2530,7 @@ export const LIBRARY_STYLE = CARD_LINKS_STYLE + `
 .ku-cfoot>.ku-cfoot-tool,.ku-cfoot>.ku-cfoot-del{width:44px;min-width:44px;height:44px;align-self:center}
 .ku-hint a{color:var(--k-accent)}
 .ku-ctop-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:8px}
-.ku-cfields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.25fr);gap:10px 14px;align-items:start}
+.ku-cfields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.25fr);gap:10px 14px;align-items:start}
 .ku-ccol{display:flex;flex-direction:column;gap:8px;min-width:0}
 .ku-ctop-main{container-type:inline-size}
 @container (max-width:700px){.ku-cfields{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -2312,7 +2550,14 @@ export const LIBRARY_STYLE = CARD_LINKS_STYLE + `
 .ku-cfields input,.ku-cfields select{width:100%;min-width:0;min-height:38px}
 .ku-cfields input[type=checkbox]{width:auto;min-height:0}
 .ku-cfield{min-width:0;display:flex;flex-direction:column;gap:4px}
+.ku-cpane .ku-cbasic{display:flex;flex-direction:column;align-items:stretch;gap:12px;flex:0 0 auto;max-width:400px}
+.ku-cbirthrow{display:flex;gap:14px;align-items:flex-start}
+.ku-cbirthrow>.ku-cfield{flex:1 1 0;min-width:0}
+.ku-cbirthrow>.ku-cfield:last-child{flex:0 0 auto}
+.ku-cpane .ku-cbirthrow .ku-cbodyrow input{flex:0 0 76px;width:76px}
 .ku-cfield-note{font-size:11.5px;line-height:1.35}
+.ku-cbodyrow{display:flex;gap:6px;align-items:center}
+.ku-cbodyrow input{flex:1 1 0;min-width:0;margin:0}
 .ku-cbirth{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:0 0 auto}
 .ku-cnarr{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
 .ku-cnarr-chip{display:inline-flex;align-items:center;gap:4px}
@@ -2336,7 +2581,32 @@ export const LIBRARY_STYLE = CARD_LINKS_STYLE + `
 .ku-crec .ku-crec-title{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:break-word}
 .ku-crec .ku-crec-title.empty{color:var(--k-muted);font-style:italic}
 .ku-crec.off,.ku-cnav.off{opacity:.55}
-.ku-secoff{margin-left:auto;display:inline-flex;align-items:center;gap:8px}
+.ku-cnavrow{display:flex;align-items:center;gap:8px}
+.ku-cnavrow>.ku-cnav{flex:1 1 auto;width:auto;min-width:0}
+.ku-cnavrow>.ku-switch.ku-switch{flex:0 0 auto;display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:transparent;border:0;box-shadow:none}
+.ku-cnavrow>.ku-switch.ku-switch::before{content:none}
+.ku-cnavrow>.ku-switch.ku-switch::after{content:"✕";position:static;width:auto;height:auto;border-radius:0;background:none;opacity:1;color:var(--k-muted);font-size:16px;line-height:1;font-weight:700}
+.ku-cnavrow>.ku-switch.ku-switch:checked{background:transparent}
+.ku-cnavrow>.ku-switch.ku-switch:checked::after{content:"✓";left:auto;background:none;color:var(--k-accent)}
+.ku-chead{display:flex;gap:10px;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap}
+.ku-gfold{flex:1 1 260px;min-width:0}
+.ku-gfold>summary{cursor:pointer;font-size:13.5px;font-weight:600;padding:7px 0}
+.ku-gfold[open]>summary{margin-bottom:8px}
+.ku-copts.ku-cwhen{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px}
+.ku-cwhen>.ku-clabel{flex:1 0 100%}
+.ku-cwhen>.ku-copt{align-items:center;padding:8px 12px}
+.ku-cwhen>.ku-copt input[type=radio]{margin:0}
+.ku-cwhen>select{flex:1 1 200px;width:auto}
+.ku-cwhen>select[hidden]{display:none}
+.ku-cclanbox{max-width:560px;flex:0 0 auto}
+.ku-cclanbox .ku-cclans{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:0}
+.ku-cclanbox .ku-cclan{display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;min-height:40px;margin:0;padding:4px 6px 4px 12px;border:1px solid var(--k-line);border-radius:10px;background:var(--k-inset);font-size:13.5px}
+.ku-cclanbox .ku-cclan>span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.ku-cclanbox .ku-cclan>button.btn{flex:0 0 auto;display:grid;place-items:center;width:28px;min-width:0;height:28px;min-height:0;margin:0;padding:0;border:0;border-radius:8px;background:transparent;box-shadow:none;color:var(--k-muted)}
+.ku-cclanbox .ku-cclan>button.btn:hover{color:var(--k-text);background:var(--k-accent-soft)}
+.ku-cclanbox .ku-cclan-pick{order:1;box-sizing:border-box;width:100%;max-width:100%;min-height:40px;margin:0;border-radius:10px}
+.ku-cnavrow .ku-cnav-title{white-space:normal;line-height:1.25}
+.ku-gerror{color:var(--k-danger,var(--k-text));font-size:13px}
 .ku-crecwrap{position:relative;flex:0 0 auto}
 .ku-crecwrap .ku-crec{padding-right:34px}
 .ku-crec-x{position:absolute;top:6px;right:6px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:transparent;color:var(--k-muted);cursor:pointer;opacity:0;transition:opacity .15s ease,color .15s ease,background-color .15s ease}
@@ -2430,8 +2700,6 @@ export const LIBRARY_STYLE = CARD_LINKS_STYLE + `
 .ku-plook-opt{padding:10px 12px;border:1px solid var(--k-line);border-radius:10px;background:var(--k-inset)}
 .ku-plook-layer{z-index:2147483004;grid-template-rows:minmax(0,100%)}
 .ku-ctitle{margin:0;font-size:22px}
-.ku-ctitle-edit{flex:1 1 220px;min-width:0;font-weight:700;color:inherit;background:transparent;border:1px solid transparent;border-radius:8px;padding:2px 6px}
-.ku-ctitle-edit:hover,.ku-ctitle-edit:focus{border-color:var(--k-line);background:var(--k-inset)}
 .ku-fld{display:flex;flex-direction:column;gap:6px}
 .ku-clabel{font-size:13px;font-weight:700}
 .ku-hint{margin:0;font-size:12.5px;line-height:1.5;color:var(--k-muted)}

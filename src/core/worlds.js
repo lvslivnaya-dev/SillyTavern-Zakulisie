@@ -52,7 +52,10 @@ export const ENTRY_TYPES = Object.freeze(Object.values(ENTRY_GROUPS).flat());
 
 /** When a section goes to the model. */
 export const SECTION_RULES = Object.freeze(['always', 'mention', 'scene', 'named', 'near', 'travel', 'keys', 'secret', 'never']);
-export const SECTION_KINDS = Object.freeze(['essence', 'text']);
+export const SECTION_KINDS = Object.freeze(['essence', 'text', 'people']);
+/** The one section of an organization that holds its people; the two older text sections are folded into it. */
+export const PEOPLE_TITLE = 'Ключевые лица и управление';
+const PEOPLE_OLD = Object.freeze([PEOPLE_TITLE, 'Структура и управление', 'Ключевые лица']);
 export const EDGE_KINDS = Object.freeze(['road', 'drive', 'foot', 'sea', 'pass']);
 export const EDGE_SOURCES = Object.freeze(['manual', 'map']);
 export const ESSENCE_TITLE = 'Базовая информация';
@@ -133,7 +136,7 @@ export function makeEntrySection({ kind = 'text', title = '', text = '', when, k
   return {
     id: id || uniqueId('sec'),
     kind: pick(kind, SECTION_KINDS, 'text'),
-    title: cleanText(isEssence ? ESSENCE_TITLE : title, WORLDS_LIMITS.title),
+    title: cleanText(isEssence ? ESSENCE_TITLE : kind === 'people' ? PEOPLE_TITLE : title, WORLDS_LIMITS.title),
     text: cleanProse(text, WORLDS_LIMITS.text),
     when: pick(when, SECTION_RULES, isEssence ? 'mention' : 'near'),
     keys: cleanList(keys, WORLDS_LIMITS.keys, WORLDS_LIMITS.key),
@@ -151,6 +154,39 @@ export function normalizeEntrySections(raw) {
   const essence = list.find(section => section.kind === 'essence') || makeEntrySection({ kind: 'essence' });
   const rest = list.filter(section => section.kind !== 'essence');
   return [essence, ...rest];
+}
+
+/**
+ * An organization has exactly one section of its people («Ключевые лица и управление»): the old «Структура и управление» and «Ключевые лица» are folded
+ * into it with their texts. A secret or a switched-off one that differs from the rest stays apart, so that nothing hidden starts going out.
+ * Another type of record has no such section: what was written there stays as an ordinary text.
+ */
+export function withPeopleSection(type, sections) {
+  if (type !== 'organization') {
+    return sections.flatMap(section => (section.kind !== 'people' ? [section] : section.text.trim() ? [{ ...section, kind: 'text' }] : []));
+  }
+  const old = sections.filter(section => section.kind === 'people' || (section.kind === 'text' && PEOPLE_OLD.includes(section.title)));
+  const base = old.find(section => section.kind === 'people' && section.text.trim()) ?? old.find(section => section.text.trim()) ?? old[0];
+  const hidden = section => section.when === 'secret' || section.when === 'never';
+  const merged = old.filter(section => section === base || !section.text.trim() || section.when === base.when || (!hidden(section) && !hidden(base)));
+  if (merged.length === 1 && base.kind === 'people') return sections;
+  const texts = key => [...new Set(merged.map(section => String(section[key] ?? '').trim()).filter(Boolean))].join('\n\n');
+  const lists = key => [...new Set(merged.flatMap(section => section[key] ?? []))];
+  const people = makeEntrySection({
+    ...(base ?? {}), kind: 'people', title: PEOPLE_TITLE, text: texts('text'), ru: texts('ru'), keys: lists('keys'), knows: lists('knows'), cards: lists('cards'),
+  });
+  if (!base) return [...sections.slice(0, 2), people, ...sections.slice(2)];
+  const at = sections.indexOf(merged[0]);
+  const rest = sections.filter(section => !merged.includes(section));
+  return [...rest.slice(0, at), people, ...rest.slice(at)];
+}
+
+/** One person of an organization as the model reads it. */
+export function memberLine(member, name) {
+  const says = (label, text) => (String(text ?? '').trim() ? ` ${label}: ${String(text).trim().replace(/\s+/g, ' ').replace(/[.\s]+$/, '')}.` : '');
+  const head = `${name}${member.role ? ` — ${member.role}` : ''}${member.branch ? ` (${member.branch})` : ''}`;
+  const rest = `${says('Powers, rights and duties', member.duties)}${says('How subordinates treat them and what the public knows', member.view)}`;
+  return rest ? `${head}.${rest}` : head;
 }
 
 export function essenceOf(entry) {
@@ -207,7 +243,7 @@ function cleanEntry(raw, worldIds) {
     // how big the card is meant to be («опорная», «фон»; an ordinary one carries nothing), see world-passport.js
     ...(raw.importance === 'anchor' || raw.importance === 'background' ? { importance: raw.importance } : {}),
     ...(Array.isArray(raw.narrators) ? { narrators: cleanNarrators(raw.narrators) } : {}),
-    sections: normalizeEntrySections(raw.sections),
+    sections: withPeopleSection(pick(raw.type, ENTRY_TYPES, 'object'), normalizeEntrySections(raw.sections)),
     fields: cleanFields(raw.fields),
     tags: cleanList(raw.tags, WORLDS_LIMITS.tags, WORLDS_LIMITS.tag),
     ...(words.length ? { words } : {}),
@@ -290,6 +326,10 @@ function cleanMap(raw, worldIds, entryIds) {
   };
 }
 
+/** What is told of a person of an organization besides the position: the powers, and how the person is seen. */
+const MEMBER_NOTES = Object.freeze(['duties', 'view']);
+const memberNotes = raw => Object.fromEntries(MEMBER_NOTES.map(key => [key, cleanProse(raw?.[key], 1500)]).filter(([, text]) => text));
+
 /** Clean any parsed JSON into a valid document: broken parts are dropped, never thrown. */
 export function normalizeWorlds(input) {
   const data = emptyWorlds();
@@ -363,7 +403,7 @@ export function normalizeWorlds(input) {
     const cardId = cleanText(raw?.cardId, 80);
     const name = cleanText(raw?.name, WORLDS_LIMITS.name);
     if (!entryIds.has(clanId) || (!cardId && !name) || data.members.length >= WORLDS_LIMITS.members) continue;
-    data.members.push({ clanId, ...(cardId ? { cardId } : { name }), role: cleanText(raw.role, 80), branch: cleanText(raw.branch, 80) });
+    data.members.push({ clanId, ...(cardId ? { cardId } : { name }), role: cleanText(raw.role, 120), branch: cleanText(raw.branch, 80), ...memberNotes(raw) });
   }
   const edgeIds = new Set();
   for (const raw of Array.isArray(input.edges) ? input.edges : []) {
@@ -649,7 +689,7 @@ function buildEntry(next, { id, worldId, type = 'object', name, aliases, parentI
     ...(lang === 'en' ? { lang: 'en' } : {}),
     ...(importance === 'anchor' || importance === 'background' ? { importance } : {}),
     ...(Array.isArray(narrators) ? { narrators: cleanNarrators(narrators) } : {}),
-    sections: sectionList,
+    sections: withPeopleSection(pick(type, ENTRY_TYPES, 'object'), sectionList),
     fields: cleanFields(fields),
     tags: cleanList(tags, WORLDS_LIMITS.tags, WORLDS_LIMITS.tag),
     ...(wordList.length ? { words: wordList } : {}),
@@ -723,6 +763,7 @@ export function updateEntry(data, entryId, changes = {}) {
   }
   if ('fields' in changes) entry.fields = cleanFields(changes.fields);
   if ('sections' in changes) entry.sections = normalizeEntrySections(changes.sections);
+  if ('sections' in changes || 'type' in changes) entry.sections = withPeopleSection(entry.type, entry.sections);
   if ('essence' in changes) {
     const essence = essenceOf(entry);
     essence.text = cleanProse(changes.essence, WORLDS_LIMITS.text);
@@ -1065,7 +1106,7 @@ export function addMember(data, clanId, { cardId = '', name = '', role = '', bra
   const same = member => member.clanId === clanId && (card ? member.cardId === card : !member.cardId && member.name === plain);
   if (next.members.some(same)) return next;
   if (next.members.length >= WORLDS_LIMITS.members) throw new RangeError('Слишком много членов');
-  next.members.push({ clanId, ...(card ? { cardId: card } : { name: plain }), role: cleanText(role, 80), branch: cleanText(branch, 80) });
+  next.members.push({ clanId, ...(card ? { cardId: card } : { name: plain }), role: cleanText(role, 120), branch: cleanText(branch, 80) });
   return next;
 }
 
@@ -1074,7 +1115,8 @@ export function updateMember(data, clanId, { cardId = '', name = '' } = {}, chan
   const next = clone(data);
   const member = next.members.find(item => item.clanId === clanId && (cardId ? item.cardId === cardId : !item.cardId && item.name === name));
   if (!member) return next;
-  if (Object.hasOwn(changes, 'role')) member.role = cleanText(changes.role, 80);
+  if (Object.hasOwn(changes, 'role')) member.role = cleanText(changes.role, 120);
+  for (const key of MEMBER_NOTES) if (Object.hasOwn(changes, key)) { const text = cleanProse(changes[key], 1500); if (text) member[key] = text; else delete member[key]; }
   if (Object.hasOwn(changes, 'branch')) member.branch = cleanText(changes.branch, 80);
   return next;
 }
@@ -1083,6 +1125,36 @@ export function removeMember(data, clanId, { cardId = '', name = '' } = {}) {
   const next = clone(data);
   next.members = next.members.filter(member => !(member.clanId === clanId && (cardId ? member.cardId === cardId : member.name === name)));
   return next;
+}
+
+/**
+ * One person, one line: a member written by a plain name (from notes) who is also there as a character card is folded into the card,
+ * with the role and notes the card line lacks. The name is compared with the card's name and aliases, in any order of words
+ * («Бейфонг Тоф» is «Тоф»); two cards that fit leave the line as it is. → the same data when there is nothing to fold.
+ */
+export function tidyMembers(data, characters = []) {
+  const words = text => String(text ?? '').toLowerCase().replace(/ё/g, 'е').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const within = (a, b) => a.length > 0 && a.every(word => b.includes(word));
+  const cards = new Map(characters.map(card => [card.id, [card.name, ...(card.aliases ?? [])].map(words)]));
+  const fits = (plain, id) => (cards.get(id) ?? []).some((known, index) => (within(plain, known) && within(known, plain))
+    || (index === 0 && (within(plain, known) || within(known, plain))));
+  const members = data.members ?? [];
+  const out = members.map(member => ({ ...member }));
+  const gone = new Set();
+  const fold = (to, from) => { for (const key of ['role', 'branch', ...MEMBER_NOTES]) if (!out[to][key] && out[from][key]) out[to][key] = out[from][key]; gone.add(from); };
+  out.forEach((member, index) => {
+    if (member.cardId) {
+      const first = out.findIndex(item => item.clanId === member.clanId && item.cardId === member.cardId);
+      if (first < index) fold(first, index);
+      return;
+    }
+    const plain = words(member.name);
+    const linked = out.map((item, at) => at).filter(at => out[at].clanId === member.clanId && out[at].cardId && !gone.has(at) && fits(plain, out[at].cardId));
+    if (linked.length === 1) { fold(linked[0], index); return; }
+    const twin = out.findIndex((item, at) => at < index && !gone.has(at) && item.clanId === member.clanId && !item.cardId && within(plain, words(item.name)) && within(words(item.name), plain));
+    if (twin >= 0) fold(twin, index);
+  });
+  return gone.size ? { ...data, members: out.filter((member, index) => !gone.has(index)) } : data;
 }
 
 export function membersOf(data, clanId) {

@@ -28,7 +28,7 @@ export {
 export {
   LIBRARY_EXPORT_KIND, LIBRARY_LIMITS, cardIsEnglish, cardRussianSections, textIsRussian, cleanAuTemplates, saveAuTemplate, removeAuTemplate, LIBRARY_VERSION, RESCUE_FOLDER_NAME, addDrafts, addFolder, addItemDrafts, addLibraryItem, addLocation, duplicateLocation, emptyLibrary,
   removeLibraryItem, searchLibraryItems, updateLibraryItem,
-  addCharacterDrafts, checkCardSources, moveLibraryCharacters, personalPieces, moveLibraryEntries, noteFinder, refreshLibraryCharacter, addLibraryCharacter, duplicateLibraryCharacter, removeLibraryCharacter, searchLibraryCharacters, updateLibraryCharacter, countLatinAliases, stripLatinAliases, isLatinName, tidyAlias, ensurePersonaHome,
+  addCharacterDrafts, checkCardSources, moveLibraryCharacters, personalPieces, moveLibraryEntries, noteFinder, refreshLibraryCharacter, addLibraryCharacter, duplicateLibraryCharacter, removeLibraryCharacter, searchLibraryCharacters, updateLibraryCharacter, answerLinks, countLatinAliases, stripLatinAliases, isLatinName, tidyAlias, ensurePersonaHome,
   exportLibrary, folderContents, folderPath, importLibrary, listExport, selectFromExport,
   folderWithDescendants, normalizeLibrary, removeFolder, removeLocation, searchLocations, updateFolder, updateLocation,
 } from './location-library.js';

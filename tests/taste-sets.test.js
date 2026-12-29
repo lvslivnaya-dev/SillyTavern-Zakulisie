@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addTaste, applyTasteSet, putTasteSet, tasteTemplate } from '../src/core/tastes.js';
+import { addTaste, applyTasteSet, changeTasteSet, putTasteSet, renameTasteSet, tasteTemplate } from '../src/core/tastes.js';
 
 const state = { ui: {}, entities: { a: { name: 'А' }, b: { name: 'Б' } } };
 
@@ -40,4 +40,35 @@ test('kind and awareness are chosen when a template is put in', () => {
   const result = applyTasteSet(state, 'b', template, { kind: 'limit', aware: 'hidden' });
   assert.deepEqual(result.tastes.b.items.map(item => [item.text, item.kind, item.aware]), [['шея', 'limit', 'hidden'], ['крик', 'limit', 'hidden']]);
   assert.deepEqual(applyTasteSet(state, 'b', template).tastes.b.items.map(item => [item.kind, item.aware]), [['like', 'known'], ['like', 'known']]);
+});
+
+test('renaming a template keeps its words, refuses an empty name, a missing template and a name that is taken', () => {
+  const one = tasteTemplate('Любит держать за запястья и не отпускать', [{ text: 'держит за запястья' }]);
+  const two = tasteTemplate('Два', [{ text: 'б' }]);
+  const sets = putTasteSet(putTasteSet([], one), two);
+  const renamed = renameTasteSet(sets, one.id, '  Запястья ');
+  assert.equal(renamed[0].name, 'Запястья');
+  assert.equal(renamed[0].id, one.id);
+  assert.deepEqual(renamed[0].items, one.items);
+  assert.equal(sets[0].name, 'Любит держать за запястья и не отпускать', 'the input stays as it was');
+  assert.throws(() => renameTasteSet(sets, one.id, '   '), /название/);
+  assert.throws(() => renameTasteSet(sets, 'nope', 'Х'), /не найден/);
+  assert.throws(() => renameTasteSet(sets, one.id, 'два'), /уже есть/);
+});
+
+test('a card switches a template on and off in place: missing tastes are added, present ones only enabled, off keeps them', () => {
+  const template = tasteTemplate('Т', [{ text: 'шея' }, { text: 'крик' }]);
+  let tastes = addTaste(state, 'b', { text: 'Крик', kind: 'limit', aware: 'hidden' }).tastes;
+  const on = changeTasteSet({ ...state, ui: { tastes } }, 'b', template, { on: true, kind: 'like', aware: 'known' });
+  assert.equal(on.b.items.length, 2, 'the taste that was already there is not doubled');
+  assert.equal(on.b.items.find(item => item.text === 'Крик').kind, 'limit', 'it keeps its own kind');
+  assert.equal(on.b.items.find(item => item.text === 'шея').kind, 'like');
+  const off = changeTasteSet({ ...state, ui: { tastes: on } }, 'b', template, { on: false });
+  assert.ok(off.b.items.every(item => item.enabled === false));
+  const back = changeTasteSet({ ...state, ui: { tastes: off } }, 'b', template, { on: true });
+  assert.ok(back.b.items.every(item => item.enabled === true));
+  const moved = changeTasteSet({ ...state, ui: { tastes: back } }, 'b', template, { kind: 'dislike', aware: 'unknown' });
+  assert.ok(moved.b.items.every(item => item.kind === 'dislike' && item.aware === 'unknown'));
+  assert.equal(changeTasteSet({ ...state, ui: { tastes: back } }, 'b', template, { drop: true }).b, undefined);
+  assert.equal(state.ui.tastes, undefined);
 });

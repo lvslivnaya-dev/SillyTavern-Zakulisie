@@ -39,9 +39,9 @@ test('the front matter has only what the card has: a place has a parent, a speci
   assert.match(entryTemplate('clan'), /^члены: \[\]$/m);
 });
 
-test('the questionnaires: the template has the nine sections of the card, and its note is read as a card', () => {
+test('the questionnaires: the template has the sections of the card plus the intimate side, and its note is read as a card', () => {
   const character = read('templates/Анкета персонажа.md');
-  assert.deepEqual([...character.matchAll(/^### (.+)$/gm)].map(match => russianTitle(match[1])), TEMPLATE_SECTIONS.map(section => section.title));
+  assert.deepEqual([...character.matchAll(/^### (.+)$/gm)].map(match => russianTitle(match[1])), [...TEMPLATE_SECTIONS.map(section => section.title), 'Интим (NSFW)']);
   assert.doesNotMatch(character, /лорбук|==|Fandom|keys|glossary|romance/i);
   const filled = character.replace(/^### Basic Info$/m, '### Basic Info\nЗоро Ророноа');
   const draft = draftFromQuestionnaire('Персонажи/Ван Пис/Зоро.md', filled);

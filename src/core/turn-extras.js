@@ -7,7 +7,7 @@
  * Pure: no DOM, no SillyTavern. `noteKey` is where the notes of a reply live in message.extra.
  */
 
-export const EXTRA_LIMITS = Object.freeze({ positions: 14, offstage: 14, text: 220, thought: 500, pages: 30, forks: 3, thoughtKeep: 5 });
+export const EXTRA_LIMITS = Object.freeze({ positions: 14, offstage: 14, text: 220, thought: 500, pages: 30, thoughtKeep: 5 });
 
 const clip = (value, max) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -119,25 +119,6 @@ export function replySpeed(chat, index) {
   const before = past[0].model;
   const changed = before && now.model && before !== now.model;
   return { text, warn: `Дольше обычного в ${(now.total / usual).toFixed(1).replace('.', ',')} раза${changed ? `: сменилась модель (была ${before})` : ''}` };
-}
-
-// ---- Three ways ahead ---------------------------------------------------
-
-export function forkRequest({ scene = '', cast = [], posts = '', wishes = '' }) {
-  return [
-    { role: 'system', content: 'You help the author of a roleplay decide what happens next. Offer exactly three clearly different turns (for example: one quiet and personal, one that brings trouble or news, one unexpected), each growing out of what is already in the story, none deciding anything for the player\'s own character. Write in Russian. Output ONLY valid JSON: {"options":[{"title":"2-4 words","text":"one or two sentences: what happens","steps":["stage","stage","stage"]}]}.' },
-    { role: 'user', content: `${scene ? `${scene}\n\n` : ''}${cast.length ? `On stage: ${cast.join(', ')}.\n` : ''}${wishes ? `The author wishes: ${wishes}\n` : ''}Latest posts:\n---\n${posts}\n---\nReturn JSON only.` },
-  ];
-}
-
-export function parseForks(data) {
-  const options = (Array.isArray(data?.options) ? data.options : []).flatMap(item => {
-    const text = clip(item?.text, 600);
-    if (!text) return [];
-    return [{ title: clip(item.title, 60) || text.slice(0, 40), text, steps: (Array.isArray(item.steps) ? item.steps : []).map(step => clip(step, 300)).filter(Boolean).slice(0, 8) }];
-  }).slice(0, EXTRA_LIMITS.forks);
-  if (!options.length) throw new Error('Модель не предложила вариантов.');
-  return options;
 }
 
 // ---- A swipe with a wish -------------------------------------------------

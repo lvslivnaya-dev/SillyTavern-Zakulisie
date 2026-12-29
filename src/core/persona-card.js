@@ -18,6 +18,7 @@
  */
 import { normalizeAlias, uniqueId } from './ids.js';
 import { filledSections, sectionText } from './character-cards.js';
+import { bodyLine } from './intim.js';
 
 export const PERSONA_VERSION = 1;
 export const PERSONA_LIMITS = Object.freeze({ records: 80, name: 80, text: 700, people: 12, promptCharacters: 12000 });
@@ -181,6 +182,7 @@ export function buildPersonaPrompt(card, { present = [], presentCardIds = [], ca
   const lines = [];
   if (card.gender === 'female' || card.gender === 'male') lines.push(`gender: ${card.gender}`);
   if (race) lines.push(`race: ${race}`);
+  if (bodyLine(card)) lines.push(bodyLine(card));
   for (const section of filledSections(card)) {
     const text = sectionText(section).replace(/\s*\n\s*/g, ' ');
     const label = section.kind === 'visual' ? 'looks' : section.kind === 'voice' ? 'voice' : `info[${section.title}]`;

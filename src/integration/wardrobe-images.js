@@ -172,6 +172,34 @@ export async function deleteWardrobeImage(context, path) {
   if (!response.ok && response.status !== 404) throw new Error(`Картинка не удалилась (HTTP ${response.status}).`);
 }
 
+/**
+ * Delete every picture of the wardrobe, the ones no card points at too: the whole tree «Гардероб» and the folder
+ * user/images/kulisy-wardrobe. The folders themselves stay. → { deleted, failed }.
+ */
+export async function clearWardrobePictures(context) {
+  const paths = [];
+  let failed = 0;
+  try {
+    const plugin = await folderStorageStatus();
+    if (plugin.installed && plugin.ready) paths.push(...(await listInbox()).map(file => file.public));
+  } catch { failed += 1; }
+  try {
+    const { response, data } = await postJson(context, '/api/images/list', { folder: WARDROBE_IMAGE_FOLDER });
+    if (!response.ok || !Array.isArray(data)) failed += 1;
+    else paths.push(...data.map(name => `user/images/${WARDROBE_IMAGE_FOLDER}/${name}`));
+  } catch { failed += 1; }
+  let deleted = 0;
+  const queue = [...paths];
+  const worker = async () => {
+    for (let path = queue.pop(); path; path = queue.pop()) {
+      try { await deleteWardrobeImage(context, path); deleted += 1; }
+      catch { failed += 1; }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return { deleted, failed };
+}
+
 /** What the plugin says: { installed, folder, ready, error, canBrowse, admin, version }. Never throws. */
 export async function folderStorageStatus() {
   try {

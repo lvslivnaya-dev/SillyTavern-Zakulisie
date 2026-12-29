@@ -2,9 +2,8 @@ import { configureTags } from './src/shared/tag-hub.js';
 import { updateLibraryItem, updateLocation } from './src/core/location-library.js';
 import { updateCard, updateLook } from './src/core/wardrobe.js';
 import { initPudrenitsa } from './src/pud/start.js';
-import { parseModelObject, requestStructured } from './src/integration/analyzer.js';
 import { addToAlbum, mergeChatAlbum, normalizeAlbumBook, removeFromAlbum, updateAlbumItem } from './src/core/album.js';
-import { applyLengthFactor, LENGTH_MODES, oneShotPrompt, buildContinuityBlock, buildThoughtsBlock, buildWhereabouts, cooledDown, forkRequest, initiativeIdeas, offstageNow, parseForks, positionsNow, pruneThoughts, replySpeed, thoughtPages, wishPrompt } from './src/core/turn-extras.js';
+import { applyLengthFactor, LENGTH_MODES, oneShotPrompt, buildContinuityBlock, buildThoughtsBlock, buildWhereabouts, cooledDown, initiativeIdeas, offstageNow, positionsNow, pruneThoughts, replySpeed, thoughtPages, wishPrompt } from './src/core/turn-extras.js';
 import { formerHasHistory, releaseFormerPersonas, replyAfter, trimHandMarks, withHandMarks, withPlayerPosts } from './src/integration/scene-presence.js';
 import { watchSpaces } from './src/integration/chat-spaces.js';
 import { STORY_LIMITS, applyLength, charsLabel, storyChars, trimStory } from './src/core/story.js';
@@ -45,6 +44,7 @@ import { fixedByEntity, missingFixed,
   EVENT_KINDS,
   comingEvents,
   lastingCards,
+  composeOutfit,
   itemsToCards,
   QUEST_LIMITS,
   randomStart,
@@ -158,6 +158,7 @@ import { generateCalendarTemplate, generateHolidays } from './src/integration/ca
 import { buildScenePrompt, looksFit, sceneShortage, LOOKS_RANGE } from './src/integration/world-prompt.js';
 import { createTokenCounter } from './src/integration/token-counter.js';
 import { createTemplatesWindow } from './src/integration/templates-window.js';
+import { createIntimWindow } from './src/integration/intim-window.js';
 import { createBudget, normalizeBudget } from './src/core/budget.js';
 import { placesForChronicle, rulesForChronicle } from './src/core/worlds-facts.js';
 import { liveData } from './src/core/worlds.js';
@@ -174,19 +175,25 @@ import { cardLinks, cardNameForms, cardsByEntity, closetsByEntity } from './src/
 import { cardDigest, digestFor, introOf, mindsFor, planCards } from './src/integration/card-prompt.js';
 import { translateSections } from './src/integration/card-translate.js';
 import { generateCardSections } from './src/integration/card-generate.js';
+import { deepenCharacter, neighboursOf } from './src/integration/card-deepen.js';
 import { mentionedRecords } from './src/core/mentions.js';
 import { auParsePrompt, parseAuAnswer } from './src/core/au-notes.js';
 import { dormantItemIds } from './src/integration/item-tidy.js';
 import { createWardrobeCallbacks, createWardrobeStore } from './src/integration/wardrobe-actions.js';
+import { needsSplit } from './src/core/skills-split.js';
+import { makeSection } from './src/core/index.js';
+import { withMissingSections } from './src/core/character-cards.js';
+import { answerLinks } from './src/core/location-library.js';
+import { splitSkills } from './src/integration/skills-split.js';
 import { createHoraeCallbacks } from './src/integration/horae-import.js';
 import {
-  LIBRARY_IMAGE_FOLDER, browseImageFolder, copyImageTo, deleteWardrobeImage, folderStorageStatus, isTreeImage, listInbox, moveTreeImage, prepareInbox, removeOldShelfFolders,
+  LIBRARY_IMAGE_FOLDER, browseImageFolder, clearWardrobePictures, copyImageTo, deleteWardrobeImage, folderStorageStatus, isTreeImage, listInbox, moveTreeImage, prepareInbox, removeOldShelfFolders,
   setImageFolder, storedImageForModel, fileToDataUrl, shrinkDataUrl, VISION_MAX_SIDE, treeDirOf, uploadToTree, uploadWardrobeImage, uploadFullImage, imageUrl,
 } from './src/integration/wardrobe-images.js';
 import { inboxDirectories, newTreeFiles, placeFromPath, treeDirFor } from './src/integration/wardrobe-inbox.js';
 import { libraryDirectories, newLibraryFiles } from './src/integration/library-inbox.js';
 import { countImages, moveImages, tidyOldShelves } from './src/integration/image-move.js';
-import { TEST_IMAGE, TEST_PROMPT, askAboutImage, listVisionChoices, visionSettings } from './src/integration/vision.js';
+import { TEST_IMAGE, TEST_PROMPT, askAboutImage, dropUnseenRemarks, listVisionChoices, visionSettings } from './src/integration/vision.js';
 import { WHERE_MARKER, hideSummarized, summarizedMarks } from './src/integration/chronicle-run.js';
 import { sceneEventOperations, sceneTransaction } from './src/integration/scene-events.js';
 import { createChronicleRunner, nextSceneText } from './src/integration/chronicle-actions.js';
@@ -220,7 +227,7 @@ import { rhythmDue, sameSceneRun } from './src/core/rhythm.js';
 import { pauseLong, recapOf } from './src/core/recap.js';
 import { checkDrift } from './src/integration/drift-check.js';
 import { BOND_KINDS, STANDING_RULE, addStatus, renameWithMemory, standingLines, updateStatus } from './src/core/standing.js';
-import { TASTE_AWARE, TASTE_KINDS, TASTE_RULE, addTaste, applyTasteSet, listTastes, putTasteSet, tasteIds, tasteKey, tasteLines, tasteTemplate, updateTastes } from './src/core/tastes.js';
+import { TASTE_AWARE, TASTE_KINDS, addTaste, applyTasteSet, changeTasteSet, listTastes, putTasteSet, renameTasteSet, tasteIds, tasteKey, tasteLines, tasteTemplate, updateTastes } from './src/core/tastes.js';
 import { betweenLines, groupKey, newHook, newPast, updateCard as updateBetween, moveTop, updateWorldNotes, worldLines, mergeChanges, postsText, reviewDue, reviewEvery } from './src/core/between.js';
 import { applyReview, reviewChapter } from './src/integration/between-ai.js';
 import { applyStale, askStale, staleCandidates } from './src/integration/stale-check.js';
@@ -233,6 +240,7 @@ import { materializePlace, materializeSceneLocation } from './src/integration/wo
 import { scanAcquaintances } from './src/integration/acquaintance-scan.js';
 import { guessGenders } from './src/integration/genders.js';
 import { cleanHeight, heightOf, heightText } from './src/core/heights.js';
+import { intimBlock, intimSections, intimText, isMinor, cleanOrientation, orientationLine, orientationOf } from './src/core/intim.js';
 import { applyCycle, cycleAhead, cycleDay, cyclePrompt, describeCycle, normalizeCycle, phaseOf, withoutHidden, PHASES as CYCLE_PHASE_NAMES } from './src/core/cycle.js';
 import { cycleSignList } from './src/core/cycle.js';
 import { conditionUntil, cyclePhaseUntil } from './src/core/state-view.js';
@@ -538,6 +546,7 @@ async function initKulisy() {
         translate: structuredClone(settings.translate),
         askModel: structuredClone(settings.askModel),
         whereModel: structuredClone(settings.whereModel),
+        deepModel: structuredClone(settings.deepModel),
         askWorld: structuredClone(settings.askWorld),
         embeddings: structuredClone(settings.embeddings),
         loreGate: normalizeGate(settings.loreGate),
@@ -983,7 +992,6 @@ async function initKulisy() {
     const extras = (settings.sendHeadcanons !== false && sceneHeadcanons.length ? `\n${sceneHeadcanons.join('\n')}\n${HEADCANON_RULE}` : '')
       + betweenLines(targetState, new Set([...sceneIds, persona].filter(Boolean)), { maxCharacters: 8000 }).map(line => `\n${line}`).join('')
       + (lines => (lines.length ? `${lines.map(line => `\n${line}`).join('')}\n${WANT_RULE}` : ''))(wantLines(targetState, new Set([...sceneIds, persona].filter(Boolean)), { maxCharacters: 900 }))
-      + (settings.sendTastes === false ? '' : (lines => (lines.length ? `${lines.map(line => `\n${line}`).join('')}\n${TASTE_RULE}` : ''))(tasteLines(targetState, new Set([...sceneIds, persona].filter(Boolean)), { maxCharacters: 1400 })))
       + (lines => (lines.length ? `${lines.map(line => `\n${line}`).join('')}\n${STANDING_RULE}` : ''))(standingLines(targetState, new Set([...sceneIds, persona].filter(Boolean)), { maxCharacters: 1200, today: targetState.world?.clock?.day ?? 0 }))
       + worldLines(targetState, { maxCharacters: 8000 }).map(line => `\n${line}`).join('');
     return selectRuntimePrompt({ ...targetState, ui: { ...targetState.ui, personaId: persona } }, {
@@ -1012,8 +1020,8 @@ async function initKulisy() {
   }
 
   /**
-   * { entityId: { cm, manual } }: set by hand in «Рост», else read from the card of the library, else from the card of the tavern
-   * (or the description of the persona). cm 0 = unknown.
+   * { entityId: { cm, manual } }: the «Рост» line of the card of the library, else set by hand in «Рост», else read from the text of that
+   * card or of the card of the tavern (or the description of the persona). cm 0 = unknown.
    */
   function heightsOf(targetState) {
     try {
@@ -1025,7 +1033,9 @@ async function initKulisy() {
         const card = library.find(item => item.id === linked.get(entity.id));
         const tavern = entity.id === personaId ? String(ctx.powerUserSettings?.persona_description ?? '')
           : (() => { const found = (ctx.characters ?? []).find(character => namesMatch(entity.name, character?.name)); return found ? `${found.description ?? found.data?.description ?? ''}` : ''; })();
-        return [entity.id, heightOf(targetState.ui?.heights?.[entity.id], [card ? heightText(card) : '', tavern])];
+        // the «Рост» line of the card is first; without it the number typed under the column; without both, the text
+        const line = cleanHeight(card?.height);
+        return [entity.id, line ? { cm: line, manual: false, line: true } : heightOf(targetState.ui?.heights?.[entity.id], [card ? heightText(card) : '', tavern])];
       }));
     } catch (error) {
       console.error('[Kulisy] Heights failed.', error);
@@ -1171,6 +1181,23 @@ async function initKulisy() {
   const promptParts = { chronicle: '', scene: '', continuity: '', calendar: '', knowledge: '', cards: '', encyclopedia: '', persona: '', bonds: '', names: '', birthdays: '', quests: '', gm: '', phone: '', songs: '', relationships: '', direction: '' };
   let directionTokens = 0;
   /** Whoever a stage cue is bringing in counts as on stage for this reply. */
+  /** [INTIMATE SIDE]: the grown characters in the scene (not those left out of the dice), their card text and the fetishes of the chat. */
+  function intimNow() {
+    try {
+      const personaId = state.ui?.personaId || '';
+      const byEntity = cardsByEntity(state, locationLibrary.get());
+      const out = new Set(Object.entries(diceNow?.roles ?? {}).filter(([, role]) => role === 'out').map(([id]) => id));
+      const here = [...new Set([...presentIds(state), ...calledIds(), ...(heroPick ? [heroPick] : [])])]
+        .filter(id => state.entities?.[id] && id !== personaId && !out.has(id) && !isMinor(byEntity.get(id)));
+      const people = here.map(id => ({ name: state.entities[id].name, text: [orientationLine(orientationOf(state, id, byEntity.get(id))), intimText(state, id, byEntity.get(id))].filter(Boolean).join('\n') }));
+      const lines = settings.sendTastes === false ? [] : tasteLines(state, new Set([...here, personaId].filter(Boolean)), { maxCharacters: 4000 });
+      return intimBlock(people, lines);
+    } catch (error) {
+      console.error('[Kulisy] Intimate block failed.', error);
+      return '';
+    }
+  }
+
   function calledIds() {
     return directionState().cues.flatMap(cue => (cue.kind === 'call' || cue.kind === 'enter' ? [cue.entityId] : cue.kind === 'scene' || cue.kind === 'story' ? (cue.castIds ?? []) : []));
   }
@@ -1357,6 +1384,24 @@ async function initKulisy() {
       return fixedByEntity(new Map([...cardOfEntity()].map(([entityId, cardId]) => [entityId, byId.get(cardId)])), wardrobeStore.get());
     }
     catch (error) { console.error('[Kulisy] Locked pieces could not be read.', error); return {}; }
+  }
+
+  /** The pointers of a new chat: what is forgotten. Locked pieces, tattoos and nails do not count as being dressed. */
+  function startCheckNow() {
+    const personaId = state.ui?.personaId || '';
+    const wardrobe = wardrobeStore.get();
+    const always = [...(fixedNow()[personaId] ?? []), ...lastingCards(wardrobe, state.world?.wardrobe?.[personaId]?.cardIds ?? [])];
+    const byEntity = cardsByEntity(state, locationLibrary.get());
+    const heroes = Object.values(state.entities ?? {}).filter(entity => entity.id !== personaId && !isMinor(byEntity.get(entity.id)));
+    const present = new Set(presentIds(state));
+    const onStage = heroes.filter(entity => present.has(entity.id));
+    const intim = (onStage.length ? onStage : heroes)
+      .filter(entity => !intimText(state, entity.id, byEntity.get(entity.id)) && !orientationOf(state, entity.id, byEntity.get(entity.id)) && !state.ui?.tastes?.[entity.id]?.items?.length)
+      .map(entity => entity.name);
+    return startCheck(state, {
+      messages: (SillyTavern.getContext().chat ?? []).filter(message => !message?.is_system).length,
+      off: state.ui?.nudgeOff ?? {}, always, alwaysText: composeOutfit(wardrobe, always), intim,
+    });
   }
 
   /** A locked piece is on its owner in every chat: put on when they come, put back if something took it off. */
@@ -1801,6 +1846,7 @@ ${replyText}` });
           tracker: cardTracker,
           extraNames: cardNameForms(state, locationLibrary.get(), normalizeNames(settings.nameLibrary), recognitionForms),
           races: cardRaces(),
+          personaCardId: personaCardNow()?.id ?? '',
           maxCharacters: budget.room(),
           ...gateTexts(ctx.chat, kickNote),
         });
@@ -1808,6 +1854,7 @@ ${replyText}` });
         cardsReport = planned.report;
       }
     } catch (error) { console.error('[Kulisy] Character cards prompt failed.', error); }
+    if (settings.enabled) cardsBlock = [cardsBlock, intimNow()].filter(Boolean).join('\n\n');
     cardsTokens = budget.spend(cardsBlock);
     promptParts.cards = cardsBlock;
     updateCardsPrompt(ctx, cardsBlock);
@@ -2170,6 +2217,7 @@ ${replyText}` });
     if (patch.aux && typeof patch.aux === 'object') settings.aux = normalizeAux({ ...settings.aux, ...patch.aux });
     if (patch.translate && typeof patch.translate === 'object') settings.translate = normalizeTranslate({ ...settings.translate, ...patch.translate });
     if (patch.askModel && typeof patch.askModel === 'object') settings.askModel = normalizeAskModel({ ...settings.askModel, ...patch.askModel });
+    if (patch.deepModel && typeof patch.deepModel === 'object') settings.deepModel = normalizeAskModel({ ...settings.deepModel, ...patch.deepModel });
     if (patch.whereModel && typeof patch.whereModel === 'object') settings.whereModel = normalizeWhereModel({ ...settings.whereModel, ...patch.whereModel });
     if (patch.askSense && typeof patch.askSense === 'object') settings.askWorld = { ...settings.askWorld, ...normalizeAskSense({ ...settings.askWorld, ...patch.askSense }) };
     if (patch.wardrobeVision && typeof patch.wardrobeVision === 'object') settings.wardrobeVision = visionSettings({ ...settings.wardrobeVision, ...patch.wardrobeVision });
@@ -3686,6 +3734,62 @@ ${replyText}` });
     } catch (error) { logEvent('warn', 'Карточки персон не перенесены в библиотеку', error); }
   }
 
+  /** The cards of «Бонтен» came from notes whose «Публичная информация», «Навыки» and «Биография» were blank, so they never got them: once. */
+  /** Once: the ties chosen before they became mutual get their answering plate. */
+  function answerOldBonds() {
+    try {
+      if (settings.bondsAnswered) return;
+      const library = locationLibrary.get();
+      if (!library?.characters?.length) return;
+      const next = library.characters.reduce((done, card) => answerLinks(done, card.id), library);
+      if (next !== library) locationLibrary.set(next);
+      settings.bondsAnswered = true;
+      context.saveSettingsDebounced();
+    } catch (error) { logEvent('warn', 'Ответные плашки отношений не добавлены', error); }
+  }
+
+  function addBontenSections() {
+    try {
+      if (settings.bontenSections) return;
+      const library = locationLibrary.get();
+      const folders = new Map((library?.folders ?? []).map(folder => [folder.id, folder]));
+      const inBonten = id => { for (let folder = folders.get(id), depth = 0; folder && depth < 20; folder = folders.get(folder.parentId), depth++) if (/бонтен/i.test(folder.name)) return true; return false; };
+      const mine = (library?.characters ?? []).filter(card => !card.persona && inBonten(card.folderId));
+      if (!mine.length) return;
+      let count = 0;
+      const characters = library.characters.map(card => {
+        if (!mine.includes(card)) return card;
+        const sections = withMissingSections(card.sections);
+        if (sections.length === card.sections.length) return card;
+        count++;
+        return { ...card, sections };
+      });
+      if (count) locationLibrary.set({ ...library, characters });
+      settings.bontenSections = true;
+      context.saveSettingsDebounced();
+      if (count) logEvent('info', `Карточкам Бонтена добавлены пустые разделы: ${count}`);
+    } catch (error) { logEvent('warn', 'Разделы карточек Бонтена не добавлены', error); }
+  }
+
+  /** Descriptions written before «не видно» was forbidden lose those remarks: once. */
+  function cleanUnseenDescriptions() {
+    try {
+      if (settings.unseenCleaned) return;
+      const wardrobe = wardrobeStore.get();
+      let count = 0;
+      const cards = wardrobe.cards.map(card => {
+        const description = dropUnseenRemarks(card.description);
+        if (description === String(card.description ?? '').trim()) return card;
+        count++;
+        return { ...card, description };
+      });
+      if (count) wardrobeStore.set({ ...wardrobe, cards });
+      settings.unseenCleaned = true;
+      context.saveSettingsDebounced();
+      if (count) logEvent('info', `Из описаний гардероба убрано «не видно»: ${count}`);
+    } catch (error) { logEvent('warn', 'Описания гардероба не почищены', error); }
+  }
+
   /** The things of the old library «Вещи» become wardrobe cards (section «Предметы»): once, a new thing of the library later too; the old records stay. */
   function moveItemsToWardrobe() {
     try {
@@ -4700,18 +4804,6 @@ ${replyText}` });
     },
   };
 
-  /** «Три варианта»: one request, three ways the story could go. */
-  async function suggestForks(wishes) {
-    if (!settings.enabled) throw new Error('Закулисье выключено.');
-    const ctx = SillyTavern.getContext();
-    const posts = (ctx.chat ?? []).filter(message => !message.is_system).slice(-6).map(message => `${message.name || ''}: ${String(message.mes ?? '').slice(-2500)}`).join('\n\n');
-    const prompt = forkRequest({
-      scene: buildSceneText(state).slice(0, 4000), posts, wishes,
-      cast: presentIds(state).map(id => state.entities[id]?.name).filter(Boolean),
-    });
-    return requestStructured(routedContext(ctx, settings, 'generation'), { prompt, trimNames: false, busyLabel: 'придумываю варианты…' }, raw => parseForks(parseModelObject(raw)));
-  }
-
   /** Continuity slips the scene chronicler flagged, newest first (dismissed ones are gone from the marker). */
   function openSlips(chat = SillyTavern.getContext().chat ?? []) {
     const slips = [];
@@ -5345,6 +5437,19 @@ ${replyText}` });
     isTreeImage,
     treeDirOf,
     inbox: { list: () => listInbox() },
+    isWardrobeFile: path => /(^|\/)(kulisy-images\/wardrobe|kulisy-wardrobe)\//.test(path),
+    // the closets of the library cards hold ids of wardrobe pieces and looks: they are emptied with the wardrobe
+    clearClosets: () => {
+      const library = locationLibrary.get();
+      if (!(library.characters ?? []).some(card => card.closet)) return;
+      locationLibrary.set({ ...library, characters: library.characters.map(({ closet, ...card }) => card) });
+    },
+    clearPictures: async () => {
+      const result = await clearWardrobePictures(SillyTavern.getContext());
+      logEvent('info', `Гардероб очищен: картинок удалено ${result.deleted}, не вышло ${result.failed}`);
+      await refreshInbox();
+      return result;
+    },
     // The old folder «Гардероб/Вещи» is gone: nothing waits there any more.
     things: {
       pending: () => [],
@@ -5536,6 +5641,35 @@ ${replyText}` });
       const offered = await proposeKeyWords(routedContext(ctx, settings, 'generation'), list);
       const { texts, chats } = await collectChatTexts({ context: ctx });
       return openKeyWordsDialog(ctx, { rows: rankWords(list, offered, texts, kind), total: texts.length, chats });
+    },
+    onSplitSkills: async ({ name, text }) => {
+      if (isGenerationActive()) await waitForGenerationEnd();
+      return splitSkills(routedContext(SillyTavern.getContext(), settings, 'generation'), { name, text });
+    },
+    onSplitSkillsAll: async () => {
+      const waiting = (locationLibrary.get()?.characters ?? []).filter(card => !card.persona && needsSplit(card.sections));
+      let count = 0;
+      const failed = [];
+      for (const [index, card] of waiting.entries()) {
+        try {
+          if (isGenerationActive()) await waitForGenerationEnd();
+          globalThis.toastr?.info?.(`${index + 1} из ${waiting.length}: ${card.name}`, 'Раскладываю навыки', { timeOut: 2500 });
+          const main = needsSplit(card.sections);
+          const parts = await splitSkills(routedContext(SillyTavern.getContext(), settings, 'generation'), { name: card.name, text: main.text });
+          // the card as it stands now: it may have been edited while the model answered
+          const live = locationLibrary.get().characters.find(item => item.id === card.id);
+          if (!live || needsSplit(live.sections)?.text !== main.text) continue;
+          const sections = live.sections.filter(item => item.kind !== 'daily').map(item => (item.id === main.id ? { ...item, text: parts.combat } : item));
+          sections.splice(sections.findIndex(item => item.id === main.id) + 1, 0, makeSection({ kind: 'daily', text: parts.daily }));
+          await libraryCallbacks.onLibraryUpdateCharacter({ cardId: card.id, changes: { sections } });
+          count++;
+        } catch (error) {
+          logEvent('warn', `Навыки не разложены: ${card.name}`, error);
+          failed.push(card.name);
+          if (failed.length >= 3 && !count) break; // the model does not answer at all
+        }
+      }
+      return { count, failed };
     },
     ...diceCallbacks,
     ...questCallbacks,
@@ -6065,7 +6199,7 @@ ${replyText}` });
       await commitHeadcanons(headcanons);
       return added;
     },
-    onUpdateHeadcanon: async ({ key, id, text, enabled, pinned, knownBy, knowers, hidden, status, shelf }) => {
+    onUpdateHeadcanon: async ({ key, id, text, enabled, pinned, knownBy, knowers, reach, hidden, status, shelf }) => {
       assertHeadcanonPair(key);
       await commitHeadcanons(updateHeadcanons(state, key, entry => {
         const item = entry.items.find(candidate => candidate.id === id);
@@ -6077,6 +6211,7 @@ ${replyText}` });
         }
         if (enabled != null) item.enabled = Boolean(enabled);
         if (knowers != null) item.knowers = [...new Set((Array.isArray(knowers) ? knowers : []).map(String).filter(who => state.entities[who]))];
+        if (reach != null) { if (reach === 'all' || reach === 'world') item.reach = reach; else delete item.reach; }
         if (hidden != null) { if (hidden) item.hidden = true; else delete item.hidden; }
         if (status != null) { if (status === 'forming' || status === 'broken') item.status = status; else delete item.status; }
         if (shelf === 'open') { item.shelf = 'open'; item.knowers ??= headcanonPairIds(key); delete item.status; }
@@ -6132,7 +6267,107 @@ ${replyText}` });
     onTemplatesView: () => ({
       groups: describeGroups(settings.intimacyDice),
       sets: (settings.tasteSets ?? []).map(set => ({ id: set.id, name: set.name, items: (set.items ?? []).map(item => ({ text: item.text })) })),
+      texts: (settings.intimSets ?? []).map(item => ({ id: item.id, name: item.name, text: item.text })),
+      orientations: (settings.orientationSets ?? []).map(item => ({ id: item.id, name: item.name, text: item.text })),
     }),
+    onOrientationSetMake: ({ name, text }) => {
+      const made = cleanOrientation({ name, text });
+      if (!made) throw new Error('Нужно название ориентации.');
+      const list = (settings.orientationSets ?? []).filter(item => item.name.toLocaleLowerCase('ru-RU') !== made.name.toLocaleLowerCase('ru-RU'));
+      settings.orientationSets = [...list, { id: uniqueId('orient'), ...made }].slice(-100);
+      SillyTavern.getContext().saveSettingsDebounced();
+    },
+    onOrientationSetRemove: ({ id }) => {
+      settings.orientationSets = (settings.orientationSets ?? []).filter(item => item.id !== id);
+      SillyTavern.getContext().saveSettingsDebounced();
+    },
+    onIntimOrientation: async ({ id, orientation }) => {
+      if (!state.entities?.[id]) throw new Error('Персонаж не найден.');
+      const card = cardsByEntity(state, locationLibrary.get()).get(id);
+      if (isMinor(card)) throw new Error('Для героев младше 18 эта карточка закрыта.');
+      const chosen = cleanOrientation(orientation);
+      if (card) {
+        await libraryCallbacks.onLibraryUpdateCharacter({ cardId: card.id, changes: { orientation: chosen ?? {} } });
+      } else {
+        const next = structuredClone(state);
+        next.ui ??= {};
+        next.ui.intimNotes = { ...next.ui.intimNotes, [id]: { text: '', off: false, ...next.ui.intimNotes?.[id], orientation: chosen } };
+        await commit(next, true);
+      }
+      refreshPrompt();
+      notify();
+    },
+    onIntimSetMake: ({ name, text }) => {
+      const title = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const body = String(text ?? '').trim().slice(0, 8000);
+      if (!title || !body) throw new Error('Нужны название и текст шаблона.');
+      const list = (settings.intimSets ?? []).filter(item => item.name.toLocaleLowerCase('ru-RU') !== title.toLocaleLowerCase('ru-RU'));
+      settings.intimSets = [...list, { id: uniqueId('intimset'), name: title, text: body }].slice(-300);
+      SillyTavern.getContext().saveSettingsDebounced();
+    },
+    onIntimSetRemove: ({ id }) => {
+      settings.intimSets = (settings.intimSets ?? []).filter(item => item.id !== id);
+      SillyTavern.getContext().saveSettingsDebounced();
+    },
+    /** The window «Интим»: without ids — the gallery of the chat's heroes; with ids — the card of one, a pair or a company. */
+    onIntimView: ({ ids = [] } = {}) => {
+      const ctx = SillyTavern.getContext();
+      const personaId = state.ui?.personaId || '';
+      const byEntity = cardsByEntity(state, locationLibrary.get());
+      const present = new Set(presentIds(state));
+      const count = id => (state.ui?.tastes?.[id]?.items ?? []).length;
+      if (!ids.length) {
+        const picture = entity => {
+          const card = byEntity.get(entity.id);
+          if (card?.image) return imageUrl(card.image);
+          const found = (ctx.characters ?? []).find(character => namesMatch(entity.name, character?.name));
+          return found?.avatar && found.avatar !== 'none' ? `characters/${encodeURIComponent(found.avatar)}` : '';
+        };
+        const heroes = Object.values(state.entities ?? {}).filter(entity => entity.id !== personaId)
+          .map(entity => ({ id: entity.id, name: entity.name, image: picture(entity), present: present.has(entity.id), minor: isMinor(byEntity.get(entity.id)), hasText: Boolean(intimText(state, entity.id, byEntity.get(entity.id))), count: count(entity.id) }))
+          .sort((left, right) => Number(right.present) - Number(left.present) || left.name.localeCompare(right.name, 'ru-RU'));
+        // pairs, companies and whatever was written for the persona before: nothing that goes to the model is left without a door
+        const groups = listTastes(state).filter(subject => subject.ids.length > 1 || subject.ids[0] === personaId)
+          .map(subject => ({ ids: subject.ids, label: subject.label, count: subject.items.length }));
+        return { heroes, groups };
+      }
+      if (ids.some(id => !state.entities?.[id])) throw new Error('Персонаж не найден.');
+      if (ids.some(id => isMinor(byEntity.get(id)))) throw new Error('Для героев младше 18 эта карточка закрыта.');
+      const key = tasteKey(ids);
+      const card = ids.length === 1 ? byEntity.get(ids[0]) : null;
+      const note = state.ui?.intimNotes?.[ids[0]];
+      return {
+        ids, key,
+        name: ids.map(id => state.entities[id].name).join(' & '),
+        onCard: Boolean(card),
+        sections: ids.length > 1 ? [] : card ? intimSections(card).map(section => ({ id: section.id, text: section.text, off: Boolean(section.off) })) : note ? [{ id: '', text: note.text, off: Boolean(note.off) }] : [],
+        items: (state.ui?.tastes?.[key]?.items ?? []).map(item => ({ ...item })),
+        sets: (settings.tasteSets ?? []).map(set => ({ id: set.id, name: set.name, items: (set.items ?? []).map(item => ({ text: item.text })) })),
+        texts: (settings.intimSets ?? []).map(item => ({ id: item.id, name: item.name, text: item.text })),
+        orientation: ids.length === 1 ? orientationOf(state, ids[0], card) : null,
+        orientations: (settings.orientationSets ?? []).map(item => ({ id: item.id, name: item.name, text: item.text })),
+      };
+    },
+    onIntimText: async ({ id, sectionId, text, off }) => {
+      if (!state.entities?.[id]) throw new Error('Персонаж не найден.');
+      const card = cardsByEntity(state, locationLibrary.get()).get(id);
+      if (isMinor(card)) throw new Error('Для героев младше 18 эта карточка закрыта.');
+      if (card) {
+        const change = section => ({ ...section, ...(text === undefined ? {} : { text }), ...(off === undefined ? {} : { off }) });
+        const found = intimSections(card).some(section => section.id === sectionId);
+        const sections = found ? card.sections.map(section => (section.id === sectionId ? change(section) : section))
+          : [...card.sections, makeSection({ kind: 'nsfw', title: 'Интим', text: text ?? '' })];
+        await libraryCallbacks.onLibraryUpdateCharacter({ cardId: card.id, changes: { sections } });
+      } else {
+        const next = structuredClone(state);
+        next.ui ??= {};
+        const note = next.ui.intimNotes?.[id] ?? { text: '', off: false };
+        next.ui.intimNotes = { ...next.ui.intimNotes, [id]: { ...note, text: String(text ?? note.text).slice(0, 8000), off: off ?? note.off } };
+        await commit(next, true);
+      }
+      refreshPrompt();
+      notify();
+    },
     onTasteSetMake: ({ name, items }) => {
       const template = tasteTemplate(name, items);
       if (!template) throw new Error('Нужно имя набора и хотя бы один вкус.');
@@ -6140,9 +6375,15 @@ ${replyText}` });
       SillyTavern.getContext().saveSettingsDebounced();
       notify();
     },
-    onTaste: async ({ action, ids, key: given, id, text, kind, aware, name }) => {
+    onTaste: async ({ action, ids, key: given, id, text, kind, aware, name, on, drop }) => {
       if (action === 'removeSet') {
         settings.tasteSets = (settings.tasteSets ?? []).filter(set => set.id !== id);
+        SillyTavern.getContext().saveSettingsDebounced();
+        notify();
+        return;
+      }
+      if (action === 'renameSet') {
+        settings.tasteSets = renameTasteSet(settings.tasteSets, id, name);
         SillyTavern.getContext().saveSettingsDebounced();
         notify();
         return;
@@ -6158,7 +6399,12 @@ ${replyText}` });
         notify();
         return;
       }
-      if (action === 'applySet') {
+      if (action === 'switchSet') {
+        // a template by id, or one lone taste by its words; on / off, kind, awareness or drop
+        const template = id ? (settings.tasteSets ?? []).find(set => set.id === id) : { items: [{ text }] };
+        if (!template) throw new Error('Шаблон не найден.');
+        tastes = changeTasteSet(state, key, template, { on, kind, aware, drop });
+      } else if (action === 'applySet') {
         const template = (settings.tasteSets ?? []).find(set => set.id === id);
         if (!template) throw new Error('Шаблон не найден.');
         const result = applyTasteSet(state, key, template, { kind, aware });
@@ -6183,11 +6429,11 @@ ${replyText}` });
       await commit(next, true);
       refreshPrompt();
     },
-    onAddFact: async ({ ids, text, shelf }) => {
+    onAddFact: async ({ ids, text, shelf, knowers, reach }) => {
       const key = groupKey(ids);
       assertHeadcanonPair(key);
       const fact = shelf === 'open' || headcanonPairIds(key).length < 2;
-      const { headcanons, added } = addHeadcanons(state, key, [fact ? { text, shelf: 'open' } : { text }], { source: 'manual' });
+      const { headcanons, added } = addHeadcanons(state, key, [fact ? { text, shelf: 'open', knowers, reach } : { text }], { source: 'manual' });
       if (!added) throw new Error('Такое уже записано.');
       await commitHeadcanons(headcanons);
     },
@@ -6416,7 +6662,9 @@ ${replyText}` });
       const raw = await withBusy('разбираю АУ…', () => routedContext(SillyTavern.getContext(), settings, 'cardgen').generateRaw({ prompt: auParsePrompt(text, folderName), trimNames: false }));
       return parseAuAnswer(raw);
     },
-    onCardGenerate: ({ onProgress, onSection, ...request }) => generateCardSections(routedContext(SillyTavern.getContext(), settings, 'cardgen'), request, onProgress, onSection, text => mentionsFor(text, request.card)),
+    onCardGenerate: ({ onProgress, onSection, ...request }) => generateCardSections(routedContext(SillyTavern.getContext(), settings, 'cardgen'), request, onProgress, onSection, (text, about) => mentionsFor(text, about ? { ...request.card, links: [(request.card?.links ?? []).find(link => link.id === about) ?? { id: about }] } : request.card)),
+    /** «Углубить характер»: → { text, note }, nothing is replaced here. payload: { card, title, text, others, wishes } */
+    onCardDeepen: request => deepenCharacter(routedContext(SillyTavern.getContext(), settings, 'deepen'), { ...request, neighbours: neighboursOf(request.card, locationLibrary.get().characters) }),
     /** Переезд со старых Кулис и Пудреницы: что стоит рядом и есть ли данные (у Закулисья те же ключи настроек и чата, так что данные подхватываются сами). */
     onMoveStatus: async () => {
       const root = SillyTavern.getContext().extensionSettings;
@@ -6592,6 +6840,14 @@ ${replyText}` });
       const started = Date.now();
       const reply = await auxGenerate(SillyTavern.getContext(), { ...settings.aux, ...candidate }, [{ role: 'user', content: 'Reply with the single word OK.' }]);
       logEvent('info', `Проверка модели Сиесты: ответ за ${Date.now() - started} мс`);
+      return `Ответ получен за ${((Date.now() - started) / 1000).toFixed(1)} с: «${String(reply).trim().slice(0, 60)}»`;
+    },
+    onTestDeepModel: async ({ deepModel }) => {
+      const candidate = normalizeAskModel({ ...settings.deepModel, ...deepModel });
+      if (candidate.mode !== 'profile' && candidate.mode !== 'custom') throw new Error('Своя модель не выбрана: проверять здесь нечего.');
+      const started = Date.now();
+      const reply = await auxGenerate(SillyTavern.getContext(), { ...settings.aux, ...candidate }, [{ role: 'user', content: 'Reply with the single word OK.' }]);
+      logEvent('info', `Проверка модели «Углубить характер»: ответ за ${Date.now() - started} мс`);
       return `Ответ получен за ${((Date.now() - started) / 1000).toFixed(1)} с: «${String(reply).trim().slice(0, 60)}»`;
     },
     onTestWhereModel: async ({ whereModel }) => {
@@ -8057,7 +8313,7 @@ ${replyText}` });
           .sort((left, right) => left.name.localeCompare(right.name, 'ru')),
       },
       clock: { time: state.world?.clock?.time ?? '', day: state.world?.clock?.day ?? 0, label: state.world?.clock?.label ?? '' },
-      startCheck: (() => { try { return settings.enabled && settings.startNudge !== false && settings.trackWorld !== false ? startCheck(state, { messages: (SillyTavern.getContext().chat ?? []).filter(message => !message?.is_system).length, off: state.ui?.nudgeOff ?? {} }) : []; } catch { return []; } })(),
+      startCheck: (() => { try { return settings.enabled && settings.startNudge !== false && settings.trackWorld !== false ? startCheckNow() : []; } catch { return []; } })(),
       dice: diceView(),
       songs: songsView(),
       calendar: enabled ? calendarGlance() : null,
@@ -8156,8 +8412,11 @@ ${replyText}` });
 
   const LEAK_ACTIONS = { swipe: 'onLeakSwipe', knows: 'onLeakKnows', dismiss: 'onLeakDismiss' };
   // «Шаблоны»: the ready phrases of the intimacy dice and the saved sets of tastes, one window for the dock and for the page «Вкусы»
-  const templatesWindow = createTemplatesWindow({ call: (op, payload) => callbacks[op](payload), notify: (text, danger) => drawerNotify(text, danger) });
+  const templatesWindow = createTemplatesWindow({ call: (op, payload) => callbacks[op](payload), notify: (text, danger) => drawerNotify(text, danger), changed: () => intimWindow.refresh() });
+  // «Интим»: the heroes of the chat and their intimate cards, from the button of the dock
+  const intimWindow = createIntimWindow({ call: async (op, payload) => callbacks[op](payload), notify: (text, danger) => drawerNotify(text, danger), openTemplates: tab => templatesWindow.open(tab) });
   const chatOverlay = mountChatOverlay({
+    onIntim: () => intimWindow.open(),
     onTemplates: tab => templatesWindow.open(tab),
     onStage: payload => Promise.resolve(worldCallbacks.onSetStage(payload)).then(() => diceResend()).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onDiceRelease: ({ group, option }) => diceRelease(group, option),
@@ -8390,7 +8649,6 @@ ${replyText}` });
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onUndoChange: payload => undoChange(payload)
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
-    onFork: wishes => suggestForks(wishes),
     onWish: payload => swipeWithWish(payload)
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onIdea: (action, { messageIndex }) => onIdeaAction(action, messageIndex)
@@ -8398,7 +8656,7 @@ ${replyText}` });
     /** The arrow at the start of a chat has been seen or waved away: not shown again in this chat. */
     onNudgeOff: ({ id }) => {
       try {
-        if (!['wardrobe', 'time'].includes(id) || state.ui?.nudgeOff?.[id]) return;
+        if (!['wardrobe', 'time', 'intim'].includes(id) || state.ui?.nudgeOff?.[id]) return;
         const next = structuredClone(state);
         next.ui ??= {};
         next.ui.nudgeOff = { ...(next.ui.nudgeOff ?? {}), [id]: true };
@@ -8498,6 +8756,13 @@ ${replyText}` });
         enabled: Boolean(settings.enabled),
         state,
         tasteSets: settings.tasteSets ?? [],
+        worldCards: (() => {
+          const bound = chatBoundWorld();
+          const taken = new Set(Object.values(state.entities ?? {}).map(entity => entity.name.toLocaleLowerCase('ru-RU')));
+          const linked = new Set(cards.values());
+          return (library.characters ?? []).filter(card => !card.persona && (!bound || card.worldId === bound) && !linked.has(card.id) && !taken.has(card.name.toLocaleLowerCase('ru-RU')))
+            .map(card => card.name).sort((left, right) => left.localeCompare(right, 'ru-RU'));
+        })(),
         personaId: state.ui?.personaId || '',
         portraits: (() => { try { return portraitsOf(state); } catch { return {}; } })(),
         present: new Set(presentIds(state)),
@@ -8513,7 +8778,6 @@ ${replyText}` });
     call: (op, payload) => callbacks[op](payload),
     chatKey: () => SillyTavern.getContext().getCurrentChatId?.() ?? '',
     openStudio: () => openStudioTab('headcanons'),
-    openTemplates: tab => templatesWindow.open(tab),
     notify: drawerNotify,
   });
   extraPaneHooks.plaque = () => { between.renderPlaque(); maybeReview(); };
@@ -8733,6 +8997,9 @@ ${replyText}` });
   movePersonaCardsToLibrary();
   movePersonaPrivateToCards();
   moveItemsToWardrobe();
+  cleanUnseenDescriptions();
+  addBontenSections();
+  answerOldBonds();
   tidyAliasesOnce();
   refreshPrompt();
   notify();

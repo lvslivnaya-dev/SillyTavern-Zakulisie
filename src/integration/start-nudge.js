@@ -30,11 +30,29 @@ export function mountStartNudge({ onOff } = {}) {
     draw();
   }
 
+  /** Tiles stand close and their bubbles are taller than they are: a bubble that would lie on another one moves under it (over it at the bottom of the screen). */
+  function stack(placed) {
+    const gap = 6;
+    const done = [];
+    const meet = (one, two) => one.left < two.left + two.width && two.left < one.left + one.width && one.top < two.top + two.height + gap && two.top < one.top + one.height + gap;
+    for (const bubble of [...placed].sort((one, two) => one.top - two.top)) {
+      const from = bubble.top;
+      for (let hit = done.find(other => meet(bubble, other)); hit; hit = done.find(other => meet(bubble, other))) bubble.top = hit.top + hit.height + gap;
+      if (bubble.top + bubble.height > window.innerHeight - 4) {
+        bubble.top = from;
+        for (let hit = done.find(other => meet(bubble, other)); hit; hit = done.find(other => meet(bubble, other))) bubble.top = hit.top - bubble.height - gap;
+      }
+      done.push(bubble);
+      bubble.element.style.top = `${Math.max(4, bubble.top)}px`;
+    }
+  }
+
   function draw() {
     try {
       const wanted = current.filter(item => !gone.has(item.id));
       for (const element of bubbles()) if (!wanted.some(item => item.id === element.dataset.nudge)) element.remove();
       for (const tile of document.querySelectorAll('.ku-tile.ku-nudge-tile')) if (!wanted.some(item => item.tile === tile.dataset.slot)) tile.classList.remove('ku-nudge-tile');
+      const placed = [];
       for (const item of wanted) {
         const tile = tileOf(item.tile);
         const box = tile?.getBoundingClientRect();
@@ -64,8 +82,10 @@ export function mountStartNudge({ onOff } = {}) {
         const height = element.offsetHeight || 34;
         const left = onRight ? box.left - width - 8 : box.right + 8;
         element.style.left = `${Math.max(4, Math.min(window.innerWidth - width - 4, left))}px`;
-        element.style.top = `${Math.max(4, Math.min(window.innerHeight - height - 4, box.top + box.height / 2 - height / 2))}px`;
+        const top = Math.max(4, Math.min(window.innerHeight - height - 4, box.top + box.height / 2 - height / 2));
+        placed.push({ element, left: parseFloat(element.style.left), top, width, height });
       }
+      stack(placed);
     } catch (error) { console.warn('[Zakulisie] The nudge could not be drawn.', error); }
   }
 

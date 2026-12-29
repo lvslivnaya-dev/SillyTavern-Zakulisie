@@ -166,7 +166,7 @@ function chipButton(text, action, data = {}, title = '', className = 'ku-dir-btn
  *                  secrets: [{ eventId, label, text }] }
  * eventIdeas() → [text]: today's calendar events, offered as ready scene events.
  */
-export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceRole, onDiceAuto, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onFork, onWish, onIdea, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onNudgeOff, onCalendarSave, onCalendarRemove, onCalendarToday,
+export function mountChatOverlay({ onIntim, onTemplates, onWhere, onConditionOff, onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceRole, onDiceAuto, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onWish, onIdea, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onNudgeOff, onCalendarSave, onCalendarRemove, onCalendarToday,
   onCue, onRemoveCue, onKickNow, onToggleOpen, onRoll, onSecret, onCastLook, onCompanion, onFavorite, onNotes, onPlan, describe, eventIdeas }) {
   // The panel's own state: what is selected and typed survives every re-render.
   const fresh = () => ({ diceWho: '', diceOpen: '', pop: '', popAt: null, popPane: '', stageNote: null, diceAdd: '', diceDraft: '', clock: null, selected: '', pane: '', wait: 0, draft: '', eventDraft: '', sceneDraft: '', noteDraft: '', noteEvery: 0, frameMore: false, noteFold: {}, noteEdit: null, planAmount: 1, planUnit: 'day', planWithin: false, planText: '', planGenre: '', wxFrom: 0, wxDays: 1, wxTemp: '', wxText: '', placeDraft: '', placeId: '', skip: 'none', sceneCast: [], songFind: '', calDay: '', calForm: null, story: false, steps: [''] });
@@ -196,8 +196,7 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
   });
 
   // the frame of length stays as she set it, from story to story
-  // «Три варианта» and the opened line of changes live through redraws
-  const forks = { list: [], busy: false, error: '' };
+  // the opened line of changes lives through redraws
   const changesOpen = new Set();
   // the wish typed for a swipe, and whose earlier thoughts are unfolded in the diary
   const wishBox = { open: false, text: '' };
@@ -446,6 +445,7 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
       case 'dir-quest-new': questFocus.fresh = { push: data.push === 'yes' }; onOpenStudio?.('quests'); return true;
       case 'dir-dice-send': Promise.resolve(onDiceSend?.()).then(() => rerender()); return true;
       case 'dir-dice-templates': onTemplates?.('dice'); return true;
+      case 'dir-intim': onIntim?.(); return true;
       case 'dir-dice-clear': Promise.resolve(onDiceClear?.()).then(() => rerender()); return true;
       case 'dir-dice-add-open': ui.diceAdd = ui.diceAdd === data.group ? '' : data.group; ui.diceDraft = ''; rerender(); return true;
       case 'dir-dice-add-save': {
@@ -539,25 +539,6 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
       case 'dir-story': ui.story = data.story === 'true'; if (ui.story && ui.skip === 'plan') ui.skip = 'none'; rerender(); return true;
       case 'dir-step-add': ui.steps = [...ui.steps, '']; rerender(); return true;
       case 'dir-step-del': ui.steps = ui.steps.filter((_, index) => index !== Number(data.index)); if (!ui.steps.length) ui.steps = ['']; rerender(); return true;
-      case 'dir-fork': {
-        if (forks.busy) return true;
-        Object.assign(forks, { busy: true, error: '', list: [] });
-        rerender();
-        Promise.resolve(onFork?.(ui.sceneDraft.trim()))
-          .then(list => { forks.list = list ?? []; }, error => { forks.error = String(error?.message ?? error); })
-          .finally(() => { forks.busy = false; rerender(); });
-        return true;
-      }
-      case 'dir-fork-pick': {
-        const option = forks.list[Number(data.index)];
-        if (!option) return true;
-        ui.sceneDraft = option.text;
-        if (ui.story) ui.steps = option.steps.length ? [...option.steps] : [''];
-        forks.list = [];
-        rerender();
-        return true;
-      }
-      case 'dir-fork-close': forks.list = []; forks.error = ''; rerender(); return true;
       case 'dir-card-fold': { const key = String(data.key); if (!layout.folded.delete(key)) layout.folded.add(key); saveLayout(); rerender(); return true; }
       case 'dir-card-move': {
         const ids = [...(arranged.get(data.pane) ?? [])];
@@ -917,9 +898,9 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
     return chip;
   }
 
-  function waitRow() {
+  function waitRow(caption = 'Когда:') {
     const row = node('div', 'ku-dir-row ku-dir-when');
-    row.append(node('span', 'ku-dir-caption', 'Когда:'));
+    row.append(node('span', 'ku-dir-caption', caption));
     for (const [value, text] of [[0, 'в этом ответе'], [1, 'через 1'], [2, 'через 2'], [3, 'через 3']]) {
       const button = chipButton(text, 'dir-wait', { wait: value }, value ? `Пропустить ${value} ${value === 1 ? 'ответ' : 'ответа'}, потом сработать` : 'В следующем ответе', `ku-dir-seg${ui.wait === value ? ' on' : ''}`);
       row.append(button);
@@ -975,7 +956,7 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
       quiet.append(
         chipButton('🤐 Молчит', 'dir-cue', { kind: 'hold' }, 'В сцене, но в этом ответе без реплик'),
         chipButton('🎯 Только он', 'dir-cue', { kind: 'focus' }, 'Ответ про него, остальные на фоне'),
-        chipButton('🔥 Вкусы', 'dir-cue', { kind: 'tastes' }, 'Акцент на том, что его привлекает: вкусы и фетиши из «Канона» и карточки'),
+        chipButton('💋 Интим', 'dir-cue', { kind: 'tastes' }, 'Акцент на том, что его привлекает: вкусы и фетиши из «Канона» и карточки'),
         chipButton('🚪 Увести', 'dir-cue', { kind: 'leave' }, 'Уйдёт со сцены с понятной причиной'),
         presentToggle,
       );
@@ -1104,7 +1085,7 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
         who.append(chip);
       }
       who.append(node('span', 'ku-dir-caption', ui.sceneCast.length ? '' : '(не отмечено — решит рассказчик)'));
-      card.append(who, waitRow());
+      card.append(who);
     } else {
       const mode = node('div', 'ku-dir-row ku-dir-when');
       mode.append(
@@ -1165,19 +1146,6 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
       }
     }
 
-    // «Три варианта»: one small row (the genre icons and the dice that stood here are gone: she did not use them).
-    const genres = node('div', 'ku-dir-row ku-dir-genres');
-    const fork = chipButton(forks.busy ? '⏳ Считаю…' : '🔀 Три варианта', 'dir-fork', {}, 'Три варианта: модель предложит три разных продолжения (один запрос). Напиши текст в поле, и они будут про него.', 'ku-dir-btn');
-    fork.setAttribute('aria-label', 'Три варианта');
-    genres.append(fork);
-    if (forks.list.length || forks.error) genres.append(chipButton('✕', 'dir-fork-close', {}, 'Убрать варианты', 'ku-dir-btn ku-dir-mini'));
-    card.append(genres);
-    if (forks.error) card.append(node('span', 'ku-dir-caption', forks.error));
-    forks.list.forEach((option, index) => {
-      const choice = chipButton('', 'dir-fork-pick', { index }, 'Взять этот вариант в кадр: текст можно поправить перед отправкой', 'ku-dir-btn ku-dir-fork');
-      choice.append(node('b', null, option.title), node('span', null, option.text));
-      card.append(choice);
-    });
     if (!planning && !story) {
       let fromCalendar = [];
       try { fromCalendar = eventIdeas?.() ?? []; } catch (error) { console.error('[Kulisy] Calendar ideas failed.', error); }
@@ -1191,7 +1159,7 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
 
     // Where and when (a jump in the story time, or a plan by the story clock): at the very bottom, folded.
     const fold = node('details', 'ku-dir-more ku-dir-wherewhen');
-    fold.open = Boolean(ui.whereWhenOpen) || planning || ui.skip !== 'none' || Boolean(ui.placeId || ui.placeDraft.trim());
+    fold.open = Boolean(ui.whereWhenOpen) || planning || ui.wait > 0 || ui.skip !== 'none' || Boolean(ui.placeId || ui.placeDraft.trim());
     fold.addEventListener('toggle', () => { ui.whereWhenOpen = fold.open; });
     fold.append(node('summary', 'ku-dir-caption', 'Где и когда'));
     if (!planning) {
@@ -1220,6 +1188,8 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
       when.append(chipButton(label, 'dir-skip', { skip: value }, value === 'plan' ? 'Кадр придёт, когда время ИСТОРИИ дойдёт до срока' : '', `ku-dir-seg${ui.skip === value ? ' on' : ''}`));
     }
     fold.append(when);
+    // in which reply the frame is handed over (a plan has its own time)
+    if (!planning) fold.append(waitRow('Отправить:'));
     card.append(fold);
     return card;
   }
@@ -1958,6 +1928,7 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
       ...extraTile('threads'),
       ...extraTile('records'),
       ...extraTile('canon'),
+      tile('💋', 'Интим', '', 'dir-intim', {}, { title: 'Интим: герои чата, их интимная сторона и фетиши', slot: 'tile-intim' }),
       ...group('trifles'),
       ...[...extraPanes.keys()].filter(id => !placed.has(id)).flatMap(extraTile),
       node('div', 'ku-rail-sep'),
@@ -2521,7 +2492,7 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
       const tallest = known[0]?.cm ?? 0;
       shown.forEach(person => {
         const column = node('div', `ku-height${person.cm ? '' : ' unknown'}`);
-        column.title = person.cm ? `${person.name}: ${person.cm} см${person.manual ? ' (вписано вручную)' : ' (из карточки)'}${tallest > person.cm ? `, на ${tallest - person.cm} см ниже, чем ${known[0].name}` : ''}` : `${person.name}: рост в карточке не найден, впишите`;
+        column.title = person.cm ? `${person.name}: ${person.cm} см${person.line ? ' (строка «Рост» в карточке)' : person.manual ? ' (вписано вручную)' : ' (из текста карточки)'}${tallest > person.cm ? `, на ${tallest - person.cm} см ниже, чем ${known[0].name}` : ''}` : `${person.name}: рост в карточке не найден, впишите`;
         const stand = node('div', 'ku-height-stand');
         const bar = node('div', 'ku-height-bar');
         bar.style.height = person.cm && tallest ? `${Math.max(6, Math.round(person.cm / tallest * 100))}%` : '0';
@@ -2534,6 +2505,8 @@ export function mountChatOverlay({ onTemplates, onWhere, onConditionOff, onCycle
         input.value = ui.heightDraft?.[person.id] ?? (person.cm ? String(person.cm) : '');
         input.placeholder = 'см';
         input.dataset.kuField = `height-${person.id}`;
+        // the line of the card wins: a number typed here would do nothing
+        if (person.line) { input.readOnly = true; input.title = 'Задано в строке «Рост» карточки: меняется там'; }
         input.setAttribute('aria-label', `Рост, см: ${person.name}`);
         column.append(stand, input, node('span', 'ku-height-name', person.name));
         if (person.manual) column.append(chipButton('↺', 'dir-height-reset', { entityId: person.id }, 'Убрать вписанное: брать рост из карточки', 'ku-dir-fav-del'));

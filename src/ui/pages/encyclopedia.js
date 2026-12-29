@@ -33,6 +33,7 @@ import { createGraphView } from './encyclopedia-graph.js';
 import { createWorldsGallery } from './encyclopedia-worlds.js';
 import { renderNameWords } from '../name-words.js';
 import { syncNameWords } from '../../core/name-library.js';
+import { renderOrgPeople } from '../org-people.js';
 
 /**
  * «Энциклопедия миров»: окно знаний о мирах вместо «Локаций» и лорбука. Данные и сохранение ведёт integration/encyclopedia.js
@@ -1291,7 +1292,8 @@ export function createEncyclopediaPages(ctx) {
    * keeps only the link, the role and the branch) or just a name when there is no card yet. One person may sit in several clans.
    */
   function renderMembers(data, entry) {
-    if (!MEMBER_TYPES.includes(entry.type)) return null;
+    // an organization keeps its people inside the section «Ключевые лица и управление»
+    if (!MEMBER_TYPES.includes(entry.type) || entry.type === 'organization') return null;
     const words = MEMBER_WORDS[entry.type];
     const library = ctx.snapshot.locationLibrary ?? {};
     const characters = library.characters ?? [];
@@ -1534,7 +1536,8 @@ export function createEncyclopediaPages(ctx) {
   /** The editor of one section: the name, when it goes to the model, the key words and the text. */
   function sectionEditor(entry, section) {
     const isEssence = section.kind === 'essence';
-    const title = element('input', { type: 'text', value: isEssence ? ESSENCE_TITLE : section.title, disabled: isEssence, maxLength: 80, 'aria-label': 'Название раздела' });
+    const isPeople = section.kind === 'people';
+    const title = element('input', { type: 'text', value: isEssence ? ESSENCE_TITLE : section.title, disabled: isEssence || isPeople, maxLength: 80, 'aria-label': 'Название раздела' });
     title.addEventListener('change', () => changeSection(entry, section.id, { title: title.value }, { silent: true }));
     const text = element('textarea', { value: section.text, rows: isEssence ? 3 : 8, 'aria-label': 'Текст раздела', maxLength: 12000 });
     text.addEventListener('change', () => changeSection(entry, section.id, { text: text.value }, { silent: true }));
@@ -1551,7 +1554,7 @@ export function createEncyclopediaPages(ctx) {
       button('Надеть регекс', 'btn small', () => rewriteKeys(word => keyToRegex(word, regexMode.value)), 'Каждое слово из поля станет регулярным выражением выбранного вида'),
       button('Снять регекс', 'btn small', () => rewriteKeys(keyFromRegex), 'Вернуть обычные слова там, где регекс надела кнопка')]);
     if (section.when === 'keys') regexRow.prepend(keysButton(entry, section));
-    const remove = isEssence ? [] : [button(s.armed === section.id ? 'Точно?' : '🗑', 'ke-ib2 danger', () => {
+    const remove = isEssence || isPeople ? [] : [button(s.armed === section.id ? 'Точно?' : '🗑', 'ke-ib2 danger', () => {
       if (s.armed !== section.id) { s.armed = section.id; ctx.render(); return; }
       s.armed = ''; s.sectionId = '';
       editSections(entry.id, sections => sections.filter(item => item.id !== section.id));
@@ -1581,10 +1584,16 @@ export function createEncyclopediaPages(ctx) {
       element('div', { className: 'ke-secrow' }, [field('Название раздела', title), field('Когда отправлять модели', rule), keysField,
         button(s.translating === section.id ? '…' : '🌐', 'ke-ib2', () => translateEntry(entry.id, section.id), 'Перевести только этот раздел на английский'), ...remove]),
       ...(section.when === 'keys' ? [regexRow] : []),
-      text,
-      ruBox,
+      // the people of an organization are cards; a text written before stays folded under them and still goes to the model
+      ...(isPeople ? [
+        renderOrgPeople(enc().data, entry, {
+          characters: ctx.snapshot.locationLibrary?.characters ?? [], avatars: ctx.snapshot.tavernAvatars,
+          apply: (edit, options) => enc().apply(edit, options), redraw: () => ctx.render(), open: openCharacter, status: setStatus,
+        }),
+        ...(section.text.trim() || section.ru?.trim() ? [cardFold(entry, 'peopletext', 'Прежний текст разделов: уходит модели вместе с карточками', element('div', { className: 'ke-secedit' }, [text, ruBox]))] : []),
+      ] : [text, ruBox]),
       ...(section.when === 'secret' ? [renderKnows(entry, section)] : []),
-      element('span', { className: 'muted ku-small ke-sectok', text: isEssence ? 'Базовая информация: одна-две строки, что это. Уходит вместе с любым разделом.' : `Весит ${tokensText(Math.ceil(section.text.length / 3))}` }),
+      element('span', { className: 'muted ku-small ke-sectok', text: isEssence ? 'Базовая информация: одна-две строки, что это. Уходит вместе с любым разделом.' : isPeople ? (section.text.trim() ? `Прежний текст весит ${tokensText(Math.ceil(section.text.length / 3))}` : '') : `Весит ${tokensText(Math.ceil(section.text.length / 3))}` }),
     ]);
   }
 
@@ -1712,7 +1721,7 @@ export function createEncyclopediaPages(ctx) {
         const untranslated = leftBehind(entry).some(part => part.id === item.id);
         const node = element('button', { type: 'button', className: `ke-secbtn${item.id === section.id ? ' on' : ''}${untranslated ? ' ke-ru' : ''}`, role: 'tab', 'aria-selected': String(item.id === section.id), title: `${RULE_LABELS[item.when] ?? item.when}${item.text.trim() ? ` · ${item.text.length} зн.` : ' · пусто'}` }, [
           element('span', { className: 'ke-sectitle', text: item.kind === 'essence' ? ESSENCE_TITLE : (item.title || 'Без названия') }),
-          element('span', { className: 'ke-secmeta', text: `${RULE_LABELS[item.when] ?? item.when}${item.text.trim() ? '' : ' · пусто'}${untranslated ? ' · ⚠ не переведён' : ''}` }),
+          element('span', { className: 'ke-secmeta', text: `${RULE_LABELS[item.when] ?? item.when}${item.text.trim() || (item.kind === 'people' && membersOf(data, entry.id).length) ? '' : ' · пусто'}${untranslated ? ' · ⚠ не переведён' : ''}` }),
         ]);
         node.addEventListener('click', () => { s.sectionId = item.id; ctx.render(); });
         return node;
@@ -2320,6 +2329,17 @@ button.ke-memcover{cursor:pointer}
 .ke-mname .btn{margin-left:auto}
 .ke-mfields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ke-mfields input{width:100%}
+.ke-orglist{display:flex;flex-direction:column;gap:10px}
+.ke-orgman{display:flex;gap:12px;align-items:stretch;padding:10px;border:1px solid var(--rs-line);border-radius:12px;background:var(--k-inset)}
+.ke-orgside{flex:0 0 110px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;overflow-wrap:anywhere}
+.ke-page .ke-orgface{width:96px;height:120px;min-height:0;padding:0;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid var(--rs-line);background:var(--rs-panel)}
+.ke-orgface img{width:100%;height:100%;object-fit:cover}
+.ke-orgblocks{flex:1 1 auto;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ke-orgblock{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ke-orglabel{font-size:12px;opacity:.75}
+.ke-page .ke-secedit .ke-orgman textarea{height:96px;min-height:96px;max-height:96px;field-sizing:fixed;resize:none;overflow:auto;width:100%;box-sizing:border-box}
+@container (max-width:640px){.ke-orgblocks{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){.ke-orgblocks{grid-template-columns:minmax(0,1fr)}}
 .ke-madd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px;border:1px dashed var(--rs-line);border-radius:12px}
 .ke-madd select,.ke-madd input{flex:1 1 160px;min-width:0}
 @media (max-width:900px){.ke-members{grid-template-columns:1fr}}

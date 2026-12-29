@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { REGEN_ID, SKIP_CLASS, markTimeskips, startChat, unmarkTimeskips } from '../src/pud/ui/chat.js';
+import { DOWN_ID, REGEN_ID, SKIP_CLASS, markTimeskips, startChat, unmarkTimeskips } from '../src/pud/ui/chat.js';
 
 const page = body => new JSDOM(`<!doctype html><body>${body}</body>`, { pretendToBeVisual: true }).window;
 
@@ -90,4 +90,24 @@ test('стриминг и новые сообщения: размечается 
   doc.createTreeWalker = original;
   stop();
   assert.equal(chat.querySelectorAll(`.${SKIP_CLASS}`).length, 0);
+});
+
+test('стрелка «в самый низ» видна, только пока чат пролистан наверх, и ведёт в конец', () => {
+  const win = page('<div id="sheld"><div id="chat"><div class="mes"></div></div></div>');
+  const { document } = win;
+  const chat = document.getElementById('chat');
+  let top = 1000;
+  let asked = null;
+  Object.defineProperties(chat, { scrollHeight: { value: 1500 }, clientHeight: { value: 500 }, scrollTop: { get: () => top } });
+  chat.scrollTo = options => { asked = options.top; };
+  const undo = startChat(document);
+  const button = document.getElementById(DOWN_ID);
+  assert.equal(button.hidden, true);
+  top = 100;
+  chat.dispatchEvent(new win.Event('scroll'));
+  assert.equal(button.hidden, false);
+  button.click();
+  assert.equal(asked, 1500);
+  undo();
+  assert.equal(document.getElementById(DOWN_ID), null);
 });

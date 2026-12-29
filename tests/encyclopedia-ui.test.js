@@ -1138,11 +1138,16 @@ test('an organization holds people too; a person of a world opens among the peop
     await flush();
     [...root.querySelectorAll('.ke-tile')].find(node => node.textContent.includes('Бонтен')).querySelector('.ke-tb').click();
     await flush();
-    const block = root.querySelector('.ke-members');
-    assert.match(block.closest('details').querySelector('summary').textContent, /Участники/);
-    assert.ok(block.querySelector('input[aria-label="Должность в организации"]'));
-    assert.match(block.textContent, /Организация хранит только ссылки/);
-    assert.doesNotMatch(block.textContent, /words\./);
+    assert.equal(root.querySelector('.ke-members'), null, 'no separate «Участники» block');
+    [...root.querySelectorAll('button')].find(node => node.textContent.startsWith('Ключевые лица и управление')).click();
+    await flush();
+    assert.equal(root.querySelector('.ke-secedit textarea[aria-label="Текст раздела"]'), null, 'no general text');
+    assert.ok(root.querySelector('select[aria-label="Когда раздел уходит модели"]'));
+    assert.equal(root.querySelectorAll('.ke-orgman').length, 1);
+    const duties = root.querySelector('.ke-orgman textarea[aria-label^="Полномочия и обязанности"]');
+    duties.value = 'сбор долгов';
+    duties.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(membersOf(encyclopedia.data, gang.id)[0].duties, 'сбор долгов');
   } finally { studio.destroy(); }
 });
 

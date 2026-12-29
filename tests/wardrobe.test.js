@@ -267,3 +267,18 @@ test('things of the old library become wardrobe cards of the section «Пред�
   assert.equal(itemsToCards(first.wardrobe, library, first.moved).moved.length, 0, 'a second run takes nothing');
   assert.match(composeOutfit(first.wardrobe, [card.id]), /Портсигар/);
 });
+
+test('a description never says what the picture does not show', async () => {
+  const { describePrompt, parseDescription } = await import('../src/integration/vision.js');
+  assert.match(describePrompt('shoes'), /Never write that something is not visible/);
+  const answer = parseDescription(JSON.stringify({ name: 'Туфли', description: 'Чёрные лаковые туфли на шпильке, подошва не видна. Застёжка за кадром. Нос острый, но задник не виден.' }));
+  assert.equal(answer.description, 'Чёрные лаковые туфли на шпильке. Нос острый.');
+  assert.equal(parseDescription('{"name":"x","description":"Куртка с невидимой молнией."}').description, 'Куртка с невидимой молнией.');
+});
+
+test('a list of unseen things goes whole, the punctuation of the rest stays', async () => {
+  const { dropUnseenRemarks } = await import('../src/integration/vision.js');
+  assert.equal(dropUnseenRemarks('Тени серые. Губы, румяна, хайлайтер и контур не видны.'), 'Тени серые.');
+  assert.equal(dropUnseenRemarks('Глаза, брови, румяна и контур на снимке не видны.'), '');
+  assert.equal(dropUnseenRemarks('Блузка в клетку; мини-юбка; белые чулки; обувь не видна.'), 'Блузка в клетку; мини-юбка; белые чулки.');
+});

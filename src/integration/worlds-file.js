@@ -102,12 +102,13 @@ export function unpackWorld(data, library, pack, { paths = new Map() } = {}) {
       const added = addLibraryCharacter(folder.library, { ...fields, ...(fields.raceId ? { raceId: ids.get(fields.raceId) ?? '' } : {}), folderId: folder.folderId, sections: sections.map(({ id: _section, ...rest }) => rest), worldId: ids.get(source.world.id) });
       books = added.library;
       ids.set(id, added.character.id);
-      made.push({ id: added.character.id, records: card.records, links: card.links });
+      made.push({ id: added.character.id, records: card.records, links: card.links, sections: added.character.sections });
     } catch (error) { skipped.push(`${card.name}: ${error?.message ?? error}`); }
   }
 
   const remap = value => mapStrings(value, text => ids.get(text) ?? text);
   for (const card of made) if (card.records?.length) books = updateLibraryCharacter(books, card.id, { records: remap(card.records) });
+  for (const card of made) if (card.sections.some(section => section.about)) books = updateLibraryCharacter(books, card.id, { sections: card.sections.map(section => (section.about ? { ...section, about: ids.get(section.about) ?? section.about } : section)) });
   // links to the cards that came in the same file; a card left outside it is let go
   for (const card of made) if (card.links?.length) books = updateLibraryCharacter(books, card.id, { links: card.links.filter(link => ids.has(link.id)).map(link => ({ ...link, id: ids.get(link.id) })) });
   for (const bond of source.bonds ?? []) {
