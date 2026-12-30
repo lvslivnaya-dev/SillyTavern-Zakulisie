@@ -4,7 +4,7 @@ import { button, characterId, characterName, downloadJson, element, infoDot } fr
 import { libraryFocus, wardrobeFocus } from '../wardrobe-focus.js';
 import { icon } from '../icons.js';
 import { reflistPrompt } from '../../core/reflist-prompt.js';
-import { cardIsEnglish, cardRussianSections, textIsRussian, AU_FIELDS, CARD_SECTION_KINDS, CARD_WHEN, auIsEmpty, auPrompt, auSummary, folderAu, normalizeAu, sameAu, KEY_REGEX_MODES, tidyAlias, WARDROBE_CATEGORIES, WARDROBE_GENDERS, WARDROBE_SHELVES, cardLabel, folderPath, personalPieces, folderWithDescendants, keyFromRegex, keyToRegex, listExport, selectFromExport, makeSection, normalizeAlias, searchLibraryCharacters, searchLibraryItems, searchLocations, splitKeys } from '../../core/index.js';
+import { cardIsEnglish, cardRussianSections, looksParts, textIsRussian, AU_FIELDS, CARD_SECTION_KINDS, CARD_WHEN, auIsEmpty, auPrompt, auSummary, folderAu, normalizeAu, sameAu, KEY_REGEX_MODES, tidyAlias, WARDROBE_CATEGORIES, WARDROBE_GENDERS, WARDROBE_SHELVES, cardLabel, folderPath, personalPieces, folderWithDescendants, keyFromRegex, keyToRegex, listExport, selectFromExport, makeSection, normalizeAlias, searchLibraryCharacters, searchLibraryItems, searchLocations, splitKeys } from '../../core/index.js';
 import { GATE_SECTIONS, GATE_WHEN } from '../../integration/lore-gate.js';
 import { fileToDataUrl, imageUrl } from '../../integration/wardrobe-images.js';
 import { needsSplit } from '../../core/skills-split.js';
@@ -17,7 +17,7 @@ import { circleOf, personaGone } from '../../core/world-cards.js';
 import { BOND_STYLE, plateJobs, renderBondGallery, spreadText } from '../bond-gallery.js';
 import { isBond } from '../../integration/card-bonds.js';
 import { recordsFromDraft, recordsToDraft, renderPersonaRecords } from '../persona-records.js';
-import { renderPersonaLooks } from '../persona-looks.js';
+import { LOOKS_STYLE, renderLooks } from '../persona-looks.js';
 import { looksFromDraft, looksToDraft } from '../../core/persona-card.js';
 import { access, canRememberFolder, pickFolder, readNotes, recallFolder, rememberFolder } from '../notes-folder.js';
 
@@ -964,7 +964,7 @@ const BASICS = 'basics';
 
   /** What a draft of a card sends to the library. */
   const cardChanges = (draft, persona) => ({
-    name: draft.name, folderId: draft.folderId, aliases: draft.aliases.split(','), gender: draft.gender, birthday: draft.birthday ?? '', birthCalendar: draft.birthCalendar ?? '', raceId: draft.raceId ?? '', sections: draft.sections, keepIntim: true, age: draft.age ?? '', ageSecret: draft.ageSecret === true, height: draft.height ?? '', weight: draft.weight ?? '', words: draft.words, closet: draft.closet, links: draft.links, ...(persona ? { records: recordsFromDraft(draft.records), looks: looksFromDraft(draft.looks) } : {}),
+    name: draft.name, folderId: draft.folderId, aliases: draft.aliases.split(','), gender: draft.gender, birthday: draft.birthday ?? '', birthCalendar: draft.birthCalendar ?? '', raceId: draft.raceId ?? '', sections: draft.sections, keepIntim: true, age: draft.age ?? '', ageSecret: draft.ageSecret === true, height: draft.height ?? '', weight: draft.weight ?? '', words: draft.words, closet: draft.closet, links: draft.links, looks: looksFromDraft(draft.looks), ...(persona ? { records: recordsFromDraft(draft.records) } : {}),
   });
   const cardOf = id => (library().characters ?? []).find(card => card.id === id);
   const draftDirty = draft => Boolean(draft && draft.base !== undefined && JSON.stringify(draft.fields) !== draft.base);
@@ -1448,7 +1448,7 @@ const BASICS = 'basics';
     // ---- Language and the note the card came from
     const note = entry.source;
     const english = cardIsEnglish(entry);
-    const leftRussian = cardRussianSections({ sections: draft.sections }).length + (draft.records ?? []).filter(record => textIsRussian(record.text)).length;
+    const leftRussian = cardRussianSections({ sections: draft.sections, looks: draft.fields?.looks }).length + (draft.records ?? []).filter(record => textIsRussian(record.text)).length;
     const strip = element('div', { className: `ku-cstrip${note?.stale ? ' stale' : ''}` }, [
       element('span', { className: `ku-chip${english ? ' told' : ''}`, text: english ? 'Текст на английском' : 'Текст на русском' }),
       // A section added (or loaded again) after the translation is Russian in an English card: it is translated by itself.
@@ -1825,8 +1825,10 @@ const BASICS = 'basics';
       : null;
 
     // This section alone into English, even when the rest of the card is translated already.
-    const translateRow = entry && section.text.trim() ? element('div', { className: 'ku-row ku-sectrans' }, [
-      textIsRussian(section.text)
+    // «Внешность» holds the other two looks as well: they are translated with it
+    const russianLooks = section.kind === 'visual' && looksParts({ looks: s.draft?.fields?.looks }).some(part => textIsRussian(part.text));
+    const translateRow = entry && (section.text.trim() || russianLooks) ? element('div', { className: 'ku-row ku-sectrans' }, [
+      textIsRussian(section.text) || russianLooks
         ? Object.assign(button(s.translating?.id === entry.id ? 'Перевожу…' : 'Перевести этот раздел на английский', 'btn small', () => attempt(async () => {
           if (s.translating) return;
           const keep = s.selSection;
@@ -2034,6 +2036,13 @@ const BASICS = 'basics';
     const galleryBar = gallery ? renderSectionBar({ ...genDeps(entry, draft, genState(entry, draft)), section, openPage: () => { s.selSection = GENERATE; render(); },
       group: { count: plated.filter(item => !item.off).length + linked, has: plated.some(item => !item.off && item.text.trim()), jobs: fresh => plateJobs(draft, library().characters ?? [], fresh) } }) : null;
 
+    // «Внешность» holds three looks: the text of the section is the first of them
+    const withLooks = main => (entry && section.kind === 'visual' && s.draft?.fields?.looks ? renderLooks({
+      main, looks: s.draft.fields.looks, redraw: render,
+      // the other cards of the world the card was made in (a card of no world: all of them)
+      cards: (library().characters ?? []).filter(card => card.id !== entry.id && (!entry.persona || !card.persona) && (!entry.worldId || card.worldId === entry.worldId)).map(card => ({ id: card.id, name: card.name })).sort((left, right) => left.name.localeCompare(right.name, 'ru')),
+    }) : main);
+
     return element('div', { className: 'ku-cpane' }, [
       head(gallery ? galleryBar : entry ? renderSectionBar({ ...genDeps(entry, draft, genState(entry, draft)), section, openPage: () => { s.selSection = GENERATE; render(); }, extra: deepenBox }) : null),
       ...(nameRow ? [nameRow] : []),
@@ -2042,14 +2051,9 @@ const BASICS = 'basics';
       ...(gallery ? [gallery] : entry && /отношен|связи|relationship/i.test(section.title) ? [linksBlock(entry)] : []),
       ...(gallery ? [] : [
       ...(trimmedNote ? [trimmedNote] : []),
-      element('div', { className: 'ku-fld' }, [element('div', { className: 'ku-ctitlerow' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-text', text: section.kind === 'skills' ? 'Боевые навыки' : 'Текст раздела' }), ...(chip ? [chip] : []),
+      withLooks(element('div', { className: 'ku-fld' }, [element('div', { className: 'ku-ctitlerow' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-text', text: section.kind === 'skills' ? 'Боевые навыки' : 'Текст раздела' }), ...(chip ? [chip] : []),
         ...(section.kind === 'voice' ? [button('Заготовка досье голоса', 'btn small', () => { const template = ['Манера речи: темп, громкость, длина фраз, любимые обороты', 'Фирменные фразы: ', 'Ласковые обращения: ', 'Грубости и ругательства: ', 'Как говорит, когда злится: ', 'Как говорит, когда нежничает: ', 'Как говорит, когда смущается: ', 'Привычки в речи (слова-паразиты, междометия, смех): '].join('\n'); section.text = section.text?.trim() ? `${section.text.trim()}\n\n${template}` : template; render(); }, 'Вставляет в текст раздела готовые строки для голоса героя (манера, фирменные фразы, обращения, грубости, речь в гневе, нежности и смущении). Остаётся заполнить.')] : []),
-      ]), ...(translateRow ? [translateRow] : []), textWrap, count]),
-      ...(entry?.persona && section.kind === 'visual' && s.draft?.fields?.looks ? [renderPersonaLooks({
-        looks: s.draft.fields.looks, redraw: render,
-        // the characters of the world the card was made in (a card of no world: all of them)
-        cards: (library().characters ?? []).filter(card => !card.persona && (!entry.worldId || card.worldId === entry.worldId)).map(card => ({ id: card.id, name: card.name })).sort((left, right) => left.name.localeCompare(right.name, 'ru')),
-      })] : []),
+      ]), ...(translateRow ? [translateRow] : []), textWrap, count])),
       ...(personaMode ? [] : [whenBox]),
       ...(personaMode ? [element('p', { className: 'ku-hint', text: 'Разделы персоны уходят модели всегда: ни правил отправки, ни ключевых слов тут не нужно.' })] : []),
       ...(personaMode || !byKeys ? [] : [element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-keys', text: 'Ключевые слова' }), keys, regexRow, ...(suggestRow ? [suggestRow] : []), element('p', { className: 'ku-hint', text: byKeys ? 'Раздел попадёт в запрос, только если одно из этих слов встретится в вашем последнем посте или в предыдущем ответе. Каждое слово с новой строки (или через запятую). Без слов такой раздел не уйдёт никогда. Обычное слово находится и внутри других слов («байк» найдёт и «байкер»); «Надеть регекс» делает поиск точнее: только слово с окончаниями, только целиком или любое начинающееся так. Свой регекс можно писать вручную: /байк(а|у)?/i.' : 'Поле работает, когда правило раздела — «по ключевым словам». Сейчас у раздела другое правило, слова не нужны: выберите «Своё правило» → «по ключевым словам» выше.' })])]),
@@ -2460,7 +2464,7 @@ const BASICS = 'basics';
 }
 
 /** Styles of the library gallery (the card over the window reuses the wardrobe's). */
-export const LIBRARY_STYLE = CARD_LINKS_STYLE + BOND_STYLE + `
+export const LIBRARY_STYLE = CARD_LINKS_STYLE + BOND_STYLE + LOOKS_STYLE + `
 .ku-lib{display:flex;flex-direction:column;gap:12px;container-type:inline-size}
 .ku-lib .ku-wsec{width:210px}
 .ku-lsec .ku-folder{border:0;border-radius:8px;padding-top:0;padding-bottom:0;background:transparent;color:var(--k-muted)}

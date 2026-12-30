@@ -52,6 +52,22 @@ export const personaApi = {
   thumbUrl: avatar => `/thumbnail?type=persona&file=${encodeURIComponent(avatar)}`,
   isLocked: type => { try { return Boolean(mods?.personas.isPersonaLocked(type)); } catch { return false; } },
 
+  /**
+   * The character is left to one persona: the locks of the others to it go. Otherwise the tavern puts the locked one on in every new chat
+   * of that character, and only then the persona of the world takes over. → how many locks were removed.
+   */
+  releaseCharacter(characterId, keepAvatar) {
+    let removed = 0;
+    for (const [avatar, descriptor] of Object.entries(power().persona_descriptions ?? {})) {
+      if (avatar === keepAvatar || !descriptor?.connections?.length) continue;
+      const left = descriptor.connections.filter(item => !(item.type === 'character' && item.id === characterId));
+      removed += descriptor.connections.length - left.length;
+      descriptor.connections = left;
+    }
+    if (removed) live()?.saveSettingsDebounced?.();
+    return removed;
+  },
+
   async wear(avatar) { await mods.personas.setUserAvatar(avatar, { navigateToCurrent: true }); },
 
   /** Правка полей персоны. patch: name, title, description, position, depth, role, lorebook. */

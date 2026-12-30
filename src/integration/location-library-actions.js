@@ -9,7 +9,7 @@
 import { cloneToWorlds, moveToWorld, setWorldPersona } from '../core/world-cards.js';
 import { addWorldFolder, moveToWorldFolder, removeWorldFolder } from '../core/world-folders.js';
 import {
-  LIBRARY_LIMITS, cardIsEnglish, cardRussianSections, textIsRussian, saveAuTemplate, removeAuTemplate, addCharacterDrafts, countLatinAliases, stripLatinAliases, addName, checkCardSources, updateName, moveLibraryCharacters, moveLibraryEntries, noteFinder, refreshLibraryCharacter, addDrafts, addFolder, addItemDrafts, addLibraryCharacter, addLibraryItem, addLocation, duplicateLibraryCharacter, duplicateLocation, emptyLibrary, exportLibrary,
+  LIBRARY_LIMITS, cardIsEnglish, cardRussianSections, looksParts, withLooksTexts, textIsRussian, saveAuTemplate, removeAuTemplate, addCharacterDrafts, countLatinAliases, stripLatinAliases, addName, checkCardSources, updateName, moveLibraryCharacters, moveLibraryEntries, noteFinder, refreshLibraryCharacter, addDrafts, addFolder, addItemDrafts, addLibraryCharacter, addLibraryItem, addLocation, duplicateLibraryCharacter, duplicateLocation, emptyLibrary, exportLibrary,
   folderWithDescendants, importLibrary, normalizeLibrary, removeFolder, removeLibraryCharacter, removeLibraryItem, removeLocation, uniqueId, updateFolder, answerLinks, updateLibraryCharacter, updateLibraryItem, updateLocation,
 } from '../core/index.js';
 import { draftFromMarkdown, draftsFromMarkdownFiles, draftsFromMarkdownNote } from './location-import.js';
@@ -566,15 +566,18 @@ export function createLibraryCallbacks(deps) {
       const about = { name: card.name, gender: card.gender };
       const sent = [
         ...card.sections.map(section => ({ id: section.id, title: section.title, text: section.text, about })),
+        ...looksParts(card).map(part => ({ ...part, about })),
         ...(card.records ?? []).map((record, index) => ({ id: `record:${record.id}`, title: `Запись ${index + 1}`, text: record.text, about })),
       ];
       const translated = new Map((await deps.translateSections(sent, onProgress)).map(item => [item.id, item.text]));
       const now = (library.get().characters ?? []).find(candidate => candidate.id === cardId);
       if (!now || now.sections.some(section => sent.find(item => item.id === section.id)?.text !== section.text)
+        || looksParts(now).some(part => sent.find(item => item.id === part.id)?.text !== part.text)
         || (now.records ?? []).some(record => sent.find(item => item.id === `record:${record.id}`)?.text !== record.text)) throw new Error('Карточка изменилась во время перевода — запустите перевод ещё раз.');
       library.set(updateLibraryCharacter(library.get(), cardId, {
         sections: now.sections.map(section => ({ ...section, text: translated.get(section.id) ?? section.text })),
         ...(now.records?.length ? { records: now.records.map(record => ({ ...record, text: translated.get(`record:${record.id}`) ?? record.text })) } : {}),
+        ...(now.looks ? { looks: withLooksTexts(now.looks, translated) } : {}),
         lang: 'en',
       }));
       await syncOpenChat();
@@ -599,7 +602,11 @@ export function createLibraryCallbacks(deps) {
       const records = (card.records ?? []).filter(record => (pickedRecords ? pickedRecords.has(flat(record.text)) && record.text.trim() : textIsRussian(record.text)));
       const about = { name: card.name, gender: card.gender };
       const sent = [
-        ...(onlyRecords ? [] : (wanted ? card.sections.filter(section => wanted.has(section.id) && section.text.trim()) : cardRussianSections(card))
+        ...(onlyRecords ? [] : (wanted ? [
+          ...card.sections.filter(section => wanted.has(section.id) && section.text.trim()),
+          // «Внешность» holds the other two looks as well
+          ...(card.sections.some(section => wanted.has(section.id) && section.kind === 'visual') ? looksParts(card).filter(part => textIsRussian(part.text)) : []),
+        ] : cardRussianSections(card))
           .map(section => ({ id: section.id, title: section.title, text: section.text, about }))),
         ...(wanted ? [] : records.map((record, index) => ({ id: `record:${record.id}`, title: `Запись ${index + 1}`, text: record.text, about }))),
       ];
@@ -607,12 +614,15 @@ export function createLibraryCallbacks(deps) {
       const translated = new Map((await deps.translateSections(sent, onProgress)).map(item => [item.id, item.text]));
       const now = (library.get().characters ?? []).find(candidate => candidate.id === cardId);
       if (!now || now.sections.some(section => sent.some(item => item.id === section.id && item.text !== section.text))
+        || looksParts(now).some(part => sent.some(item => item.id === part.id && item.text !== part.text))
         || (now.records ?? []).some(record => sent.some(item => item.id === `record:${record.id}` && item.text !== record.text))) throw new Error('Раздел изменился во время перевода — запустите перевод ещё раз.');
       const sections = now.sections.map(section => ({ ...section, text: translated.get(section.id) ?? section.text }));
+      const looks = now.looks ? withLooksTexts(now.looks, translated) : null;
       library.set(updateLibraryCharacter(library.get(), cardId, {
         sections,
+        ...(looks ? { looks } : {}),
         ...(now.records?.length ? { records: now.records.map(record => ({ ...record, text: translated.get(`record:${record.id}`) ?? record.text })) } : {}),
-        ...(cardRussianSections({ sections }).length ? {} : { lang: 'en' }),
+        ...(cardRussianSections({ sections, looks }).length ? {} : { lang: 'en' }),
       }));
       await syncOpenChat();
       deps.notify?.(`«${card.name}»: переведено разделов ${translated.size}`);

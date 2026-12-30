@@ -228,6 +228,11 @@ export function createWorldPeoplePane({ ctx, enc, attempt, setStatus, invoke, op
     // cards once tied to the narrator of the chosen world: one press ticks them all
     const narrator = worldNarrator(data.worlds.find(item => item.id === s.target));
     const former = world.archive && narrator ? shown.filter(card => (card.narrators ?? []).includes(narrator)) : [];
+    const removeButton = () => button('Удалить отмеченные', 'btn small danger', () => attempt(async () => {
+      const removed = await invoke('onWorldCardsRemove', { cardIds: need() });
+      if (removed) { s.picked = new Set(); setStatus(`Карточек удалено: ${removed}`); }
+      ctx.render();
+    }), 'Стереть насовсем, вместе с персонами таверны: сначала спрошу и перечислю');
     return element('div', { className: 'ke-parch ke-pickbar on' }, [
       element('strong', { text: `Отмечено: ${ids.length}` }),
       button('Все показанные', 'btn small', () => { for (const card of shown) s.picked.add(card.id); ctx.render(); }),
@@ -256,12 +261,10 @@ export function createWorldPeoplePane({ ctx, enc, attempt, setStatus, invoke, op
       ...(world.archive ? [
         button('Не удалять', 'btn small', () => attempt(async () => { await invoke('onArchiveKeep', { ids: need(), keep: true }); done('Эти карточки по сроку не удалятся'); })),
         button('Можно удалять', 'btn small', () => attempt(async () => { await invoke('onArchiveKeep', { ids: need(), keep: false }); done('Срок Архива снова действует на отмеченные'); })),
-        button('Удалить отмеченные', 'btn small danger', () => attempt(async () => {
-          const removed = await invoke('onWorldCardsRemove', { cardIds: need() });
-          if (removed) { s.picked = new Set(); setStatus(`Карточек удалено: ${removed}`); }
-          ctx.render();
-        }), 'Стереть насовсем, вместе с персонами таверны: сначала спрошу и перечислю'),
+        removeButton(),
       ] : [button('В Архив', 'btn small', () => attempt(async () => { const moved = need(); await invoke('onWorldCardMove', { cardIds: moved, worldId: '' }); done(`Убрано в Архив: ${moved.length}`); }), 'Убрать отмеченных из мира: карточки не удаляются')]),
+      // personas are removed for good from a world as well; a character goes through the Archive
+      ...(!world.archive && s.kind === 'personas' ? [removeButton()] : []),
       button('Готово', 'btn small', () => { s.picking = false; s.picked = new Set(); s.target = ''; ctx.render(); }, 'Выйти из выбора'),
     ]);
   }

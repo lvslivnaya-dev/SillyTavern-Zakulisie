@@ -3,7 +3,7 @@ import { updateLibraryItem, updateLocation } from './src/core/location-library.j
 import { updateCard, updateLook } from './src/core/wardrobe.js';
 import { initPudrenitsa } from './src/pud/start.js';
 import { addToAlbum, mergeChatAlbum, normalizeAlbumBook, removeFromAlbum, updateAlbumItem } from './src/core/album.js';
-import { applyLengthFactor, scaleFrameLength, LENGTH_MODES, oneShotPrompt, buildContinuityBlock, buildThoughtsBlock, buildWhereabouts, cooledDown, initiativeIdeas, offstageNow, positionsNow, pruneThoughts, replySpeed, thoughtPages, wishPrompt } from './src/core/turn-extras.js';
+import { applyLengthFactor, scaleFrameLength, LENGTH_MODES, oneShotPrompt, buildContinuityBlock, buildThoughtsBlock, buildWhereabouts, cooledDown, offstageNow, positionsNow, pruneThoughts, replySpeed, thoughtPages, wishPrompt } from './src/core/turn-extras.js';
 import { formerHasHistory, releaseFormerPersonas, replyAfter, trimHandMarks, withHandMarks, withPlayerPosts } from './src/integration/scene-presence.js';
 import { watchSpaces } from './src/integration/chat-spaces.js';
 import { STORY_LIMITS, applyLength, charsLabel, storyChars, trimStory } from './src/core/story.js';
@@ -299,9 +299,8 @@ function messageMarker(message) {
 const PHONE_QUIET_MS = 15000;
 /** The note of a story on its reply: { min, max, chars, continues, full?, hidden? }. */
 const STORY_EXTRA = 'zk_story';
-/** On a reply: someone away wrote by phone after it; the idea of a hero offered under it. */
+/** On a reply: someone away wrote by phone after it. */
 const REACH_EXTRA = 'zk_reach';
-const IDEA_EXTRA = 'zk_idea';
 /** Plain on/off preferences edited as checkboxes in the Studio settings. */
 const TOGGLE_SETTINGS = ['sendBonds', 'linkedScales', 'autoCharacterLines', 'confirmPersonaLines', 'sendMemories', 'sendTensions', 'sendFactors', 'sendHeadcanons', 'autoHeadcanons', 'trackKnowledge', 'trackWorld', 'sendScene', 'sendContinuity', 'sendCalendar', 'sendQuests', 'sendCards', 'cardsReplaceLore', 'injectPrompt', 'confirmLargeChanges', 'knowledgeSeparateRequest', 'sendKnowledge', 'setupReminder', 'sendGm', 'randomStart', 'showSpeed', 'showTurnChanges'];
 let controller = null;
@@ -1193,8 +1192,8 @@ async function initKulisy() {
       const here = [...new Set([...presentIds(state), ...calledIds()])]
         .filter(id => state.entities?.[id] && id !== personaId && !out.has(id) && !isMinor(byEntity.get(id)));
       const people = here.map(id => ({ name: state.entities[id].name, text: [orientationLine(orientationOf(state, id, byEntity.get(id))), intimText(state, id, byEntity.get(id))].filter(Boolean).join('\n') }));
-      const lines = settings.sendTastes === false ? [] : tasteLines(state, new Set([...here, personaId].filter(Boolean)), { maxCharacters: 4000 });
-      return intimBlock(people, lines);
+      const lines = settings.sendTastes === false ? [] : tasteLines(state, new Set([...here, personaId].filter(Boolean)), { maxCharacters: 9000 });
+      return intimBlock(people, lines, { scene: state.world?.clock?.mode === 'intim' });
     } catch (error) {
       console.error('[Kulisy] Intimate block failed.', error);
       return '';
@@ -3556,6 +3555,8 @@ ${replyText}` });
       avatar = await personaApi.create({ name: card.name, image: card.image ? imageUrl(card.image) : '' });
       locationLibrary.set(updateLibraryCharacter(locationLibrary.get(), card.id, { avatar }));
     }
+    const narrator = currentNarrator().avatar;
+    if (narrator) personaApi.releaseCharacter(narrator, avatar);
     if (personaApi.current() === avatar) return;
     const key = `${ctx.chatId}|${card.id}`;
     if (asking === key || decided.get(key) === 'old') return;
@@ -4596,45 +4597,6 @@ ${replyText}` });
     return operation.reason || operation.type;
   }
 
-  function ideasNow(chat = SillyTavern.getContext().chat ?? []) {
-    return initiativeIdeas(state, {
-      present: presentIds(state), offstage: offstageNow(chat, MESSAGE_EXTRA_KEY, presentIds(state)),
-      personaId: state.ui?.personaId || '', seen: state.ui?.ideasSeen ?? [], dead: id => isDead(state, id),
-    });
-  }
-
-  /** Once in a while a plaque under the reply: «this hero has something on their mind». Costs no request. */
-  function offerIdea(messageIndex) {
-    const chat = SillyTavern.getContext().chat ?? [];
-    const message = chat[messageIndex];
-    if (!message || messageIndex !== chat.length - 1 || chat.length < 4) return;
-    if (!cooledDown(chat, messageIndex, IDEA_EXTRA, Number(settings.initiativeEvery ?? 5))) return;
-    const ideas = ideasNow(chat);
-    if (!ideas.length) return;
-    message.extra ??= {};
-    message.extra[IDEA_EXTRA] = ideas[Math.floor(Math.random() * Math.min(4, ideas.length))];
-  }
-
-  async function onIdeaAction(action, messageIndex) {
-    const ctx = SillyTavern.getContext();
-    const message = ctx.chat?.[messageIndex];
-    const idea = message?.extra?.[IDEA_EXTRA];
-    if (!idea || !state.entities[idea.entityId]) return;
-    const seen = [...(state.ui?.ideasSeen ?? []), idea.key].slice(-60);
-    await commit({ ...state, ui: { ...state.ui, ideasSeen: seen } }, true);
-    if (action === 'take') {
-      // the one who is away is called in as well
-      if (idea.away) await saveDirection(armCue(directionState(), { id: uniqueId('cue'), kind: 'call', entityId: idea.entityId }, Object.keys(state.entities)));
-      await saveDirection(armCue(directionState(), { id: uniqueId('cue'), kind: 'custom', entityId: idea.entityId, text: idea.cue }, Object.keys(state.entities)));
-      globalThis.toastr?.info?.('Войдёт в следующий ответ', 'Закулисье');
-    }
-    const other = action === 'other' ? ideasNow(ctx.chat)[0] : null;
-    // an empty note stays: the cooldown counts from this reply
-    message.extra[IDEA_EXTRA] = other ?? { done: true };
-    await ctx.saveChat?.();
-    notify();
-  }
-
   /**
    * Someone away from the scene texts the persona by themselves: not more often than once in `phone.every` replies, and
    * only one the persona has already written to by phone in this chat.
@@ -4693,11 +4655,9 @@ ${replyText}` });
     const speed = settings.showSpeed !== false ? replySpeed(chat, messageIndex) : null;
     const changes = settings.showTurnChanges !== false
       ? state.operations.filter(operation => operation.messageId === String(messageIndex)).map(operation => ({ id: operation.id, text: changeLabel(operation) })) : [];
-    const found = message.extra?.[IDEA_EXTRA];
-    const idea = found?.about && state.entities[found.entityId] ? { ...found, name: state.entities[found.entityId].name } : null;
     // a swipe is offered under the last reply, the opening post of the chat too
     const canSwipe = typeof SillyTavern.getContext().swipe?.right === 'function';
-    return speed || changes.length || idea || canSwipe ? { messageIndex, speed, changes, idea, canSwipe } : null;
+    return speed || changes.length || canSwipe ? { messageIndex, speed, changes, canSwipe } : null;
   }
 
   /** «Отменить» of one line: that operation leaves the journal, everything else is replayed without it. */
@@ -7266,7 +7226,7 @@ ${replyText}` });
     await commit(next, true);
     if (freshPairs.size) seedFreshPairs(freshPairs, label);
     // A fresh reply (not a re-reading): a hero may bring something up, someone away may text.
-    if (!force) { offerIdea(messageIndex); reachOut(messageIndex); }
+    if (!force) { reachOut(messageIndex); }
     if (acceptedNewCharacters.length) fillGenders();
     logEvent('info', `${label}: применено изменений — ${operations.length}${recordHints.length ? `, предложений по записям — ${recordHints.length}` : ''}, состояние сохранено`);
     if (isGenerationActive()) await waitForGenerationEnd();
@@ -8643,8 +8603,6 @@ ${replyText}` });
     onUndoChange: payload => undoChange(payload)
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onWish: payload => swipeWithWish(payload)
-      .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
-    onIdea: (action, { messageIndex }) => onIdeaAction(action, messageIndex)
       .catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     /** The arrow at the start of a chat has been seen or waved away: not shown again in this chat. */
     onNudgeOff: ({ id }) => {

@@ -164,7 +164,6 @@
 .mes_block .ku-turn-speed { opacity: .65; }
 .mes_block .ku-turn-wish summary { cursor: pointer; opacity: .8; }
 .mes_block .ku-turn-input { flex: 1 1 auto; margin: 0; min-width: 0; }
-.mes_block .ku-turn-idea { margin-top: 6px; padding: 6px 10px; border: 1px dashed color-mix(in srgb, var(--SmartThemeQuoteColor) 60%, transparent); border-radius: 10px; }
 :is(#ku-scene-chips, #ku-pop, #ku-book, #ku-cast, #ku-dock) .ku-dir-thoughts { display: flex; flex-direction: column; gap: 4px; }
 .mes_block .ku-turn-warn { color: var(--golden); }
 .mes_block .ku-turn-changes summary { cursor: pointer; opacity: .8; }

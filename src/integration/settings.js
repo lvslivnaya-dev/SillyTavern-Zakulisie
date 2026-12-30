@@ -52,7 +52,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   showSpeed: true,
   showTurnChanges: true,
   // A hero brings something up by themselves: the plaque under a reply, not more often than once in so many (0 = never).
-  initiativeEvery: 5,
   // How uploaded pictures sit in their cards (shared/picture-fit.js): { address: { x, y, z, whole } }.
   pictureFit: {},
   // What the story remembers (core/ledger.js): which kinds the chronicler writes, how rarely rumours are born and surface.

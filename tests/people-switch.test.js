@@ -25,3 +25,17 @@ test('a tile of a character and of a persona carries its switch; the Archive has
   pane.open('', 'characters');
   assert.equal(pane.render(data, { id: '', archive: true }).querySelectorAll('.ke-sw').length, 0);
 });
+
+test('ticked personas of a world are removed for good from there; characters go through the Archive', () => {
+  const world = { id: 'w', name: 'Мир' };
+  const characters = [{ id: 'a', name: 'Ран', worldId: 'w' }, { id: 'p', name: 'Судзу', worldId: 'w', persona: true }];
+  const data = { worlds: [world], entries: [] };
+  const pane = createWorldPeoplePane({ ctx: { snapshot: { locationLibrary: { characters, folders: [] }, linkedCharacterIds: [], tavernAvatars: [] }, render() {} }, enc: () => ({ data }), attempt: run => run(), setStatus() {}, invoke: () => true, run() {} });
+  const buttons = kind => {
+    pane.open('w', kind);
+    pane.render(data, world).querySelector('button[aria-label^="Выбрать несколько"]')?.click();
+    return [...pane.render(data, world).querySelectorAll('.ke-pickbar button')].map(node => node.textContent);
+  };
+  assert.ok(buttons('personas').includes('Удалить отмеченные'));
+  assert.equal(buttons('characters').includes('Удалить отмеченные'), false);
+});

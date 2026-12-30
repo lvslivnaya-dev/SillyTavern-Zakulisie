@@ -166,7 +166,7 @@ function chipButton(text, action, data = {}, title = '', className = 'ku-dir-btn
  *                  secrets: [{ eventId, label, text }] }
  * eventIdeas() → [text]: today's calendar events, offered as ready scene events.
  */
-export function mountChatOverlay({ onIntim, onTemplates, onWhere, onConditionOff, onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceRole, onDiceAuto, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onWish, onIdea, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onNudgeOff, onCalendarSave, onCalendarRemove, onCalendarToday,
+export function mountChatOverlay({ onIntim, onTemplates, onWhere, onConditionOff, onCycle, onHeight, onDiceRelease, onStage, onHeat, onQuestHint, onMediaOffer, onQuestStep, onSong, onQuestPush, onDiceRoll, onDiceToggle, onDiceLock, onDiceRole, onDiceAuto, onDiceAdd, onDiceSend, onDiceClear, onSetTime, onWeather, onSceneMode, onTogglePresent, onLeak, onSlip, onDeath, onJourney, onReveal, onSceneMove, onStory, onUndoChange, onWish, onSecretHint, onOpenStudio, onOpenPersonas, onSetupOff, onNudgeOff, onCalendarSave, onCalendarRemove, onCalendarToday,
   onCue, onRemoveCue, onKickNow, onToggleOpen, onRoll, onSecret, onCastLook, onCompanion, onFavorite, onNotes, onPlan, describe, eventIdeas }) {
   // The panel's own state: what is selected and typed survives every re-render.
   const fresh = () => ({ diceWho: '', diceOpen: '', pop: '', popAt: null, popPane: '', stageNote: null, diceAdd: '', diceDraft: '', clock: null, selected: '', pane: '', wait: 0, draft: '', eventDraft: '', sceneDraft: '', noteDraft: '', noteEvery: 0, frameMore: false, noteFold: {}, noteEdit: null, planAmount: 1, planUnit: 'day', planWithin: false, planText: '', planGenre: '', wxFrom: 0, wxDays: 1, wxTemp: '', wxText: '', placeDraft: '', placeId: '', skip: 'none', sceneCast: [], songFind: '', calDay: '', calForm: null, story: false, steps: [''] });
@@ -679,7 +679,6 @@ export function mountChatOverlay({ onIntim, onTemplates, onWhere, onConditionOff
       else if (action === 'open-personas') onOpenPersonas?.(target.dataset.avatar ?? '');
       else if (action === 'wish-send') onWish?.({ messageIndex: Number(messageIndex), wish: target.dataset.wish });
       else if (action === 'wish-own') { if (wishBox.text.trim()) onWish?.({ messageIndex: Number(messageIndex), wish: wishBox.text.trim() }); }
-      else if (action.startsWith('idea-')) onIdea?.(action.slice(5), { messageIndex: Number(messageIndex) });
       else if (action === 'turn-undo') onUndoChange?.({ messageIndex: Number(messageIndex), operationId: eventId });
       else if (action.startsWith('story-')) onStory?.(action.slice(6), { messageIndex: Number(messageIndex) });
       else if (action.startsWith('moves-')) onSceneMove?.(action.slice(6), { messageIndex: Number(messageIndex), entityId });
@@ -1328,19 +1327,6 @@ export function mountChatOverlay({ onIntim, onTemplates, onWhere, onConditionOff
       box.append(fold);
     }
     if (turn.canSwipe) box.append(wishFold(turn.messageIndex));
-    if (turn.idea) {
-      const idea = node('div', 'ku-turn-idea');
-      const data = { messageIndex: turn.messageIndex };
-      idea.append(node('span', null, `💡 ${turn.idea.name}${turn.idea.away ? ' (не на сцене)' : ''}: «${turn.idea.about}»`));
-      const actions = node('div', 'ku-leak-actions');
-      actions.append(
-        actionButton('Ввести в сцену', 'idea-take', data, 'Со следующим ответом герой сам это поднимет'),
-        actionButton('Другое', 'idea-other', data, 'Показать другую задумку'),
-        actionButton('Не сейчас', 'idea-drop', data, 'Убрать'),
-      );
-      idea.append(actions);
-      box.append(idea);
-    }
     if (box.childElementCount) block.append(box);
   }
 

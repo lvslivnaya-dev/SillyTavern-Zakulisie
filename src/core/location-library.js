@@ -310,7 +310,8 @@ function characterEntry(id, folderId, name, raw) {
     // the record of «Народы и расы» of the card's world
     ...(cleanText(raw?.raceId, 80) ? { raceId: cleanText(raw.raceId, 80) } : {}),
     ...(raw?.persona !== true && cleanNarrators(raw?.narrators).length ? { narrators: cleanNarrators(raw.narrators) } : {}),
-    ...(raw?.persona === true ? { persona: true, ...(cleanText(raw.avatar, 200) ? { avatar: cleanText(raw.avatar, 200) } : {}), ...(cleanRecords(raw.records).length ? { records: cleanRecords(raw.records) } : {}), ...(cleanLooks(raw.looks) ? { looks: cleanLooks(raw.looks) } : {}) } : {}),
+    ...(raw?.persona === true ? { persona: true, ...(cleanText(raw.avatar, 200) ? { avatar: cleanText(raw.avatar, 200) } : {}), ...(cleanRecords(raw.records).length ? { records: cleanRecords(raw.records) } : {}), } : {}),
+    ...(cleanLooks(raw?.looks) ? { looks: cleanLooks(raw.looks) } : {}),
     sections: raw?.persona === true ? withPersonaSections(normalizeSections(raw?.sections)) : normalizeSections(raw?.sections),
     ...(raw?.lang === 'en' ? { lang: 'en' } : {}),
     ...(cleanText(raw?.nameId, 80) ? { nameId: cleanText(raw.nameId, 80) } : {}),
@@ -610,8 +611,8 @@ function applyCharacterFields(next, card, fields) {
   if (card.persona) {
     if (fields.avatar !== undefined) { const avatar = cleanText(fields.avatar, 200); if (avatar) card.avatar = avatar; else delete card.avatar; }
     if (fields.records !== undefined) { const records = cleanRecords(fields.records); if (records.length) card.records = records; else delete card.records; }
-    if (fields.looks !== undefined) { const looks = cleanLooks(fields.looks); if (looks) card.looks = looks; else delete card.looks; }
   }
+  if (fields.looks !== undefined) { const looks = cleanLooks(fields.looks); if (looks) card.looks = looks; else delete card.looks; }
   if (fields.worldId !== undefined) { const worldId = cleanText(fields.worldId, 80); if (worldId) card.worldId = worldId; else { delete card.worldId; delete card.active; } }
   if (fields.active !== undefined) { if (fields.active === true && card.persona && card.worldId) card.active = true; else delete card.active; }
   if (fields.closet !== undefined) { const closet = cleanCloset(fields.closet); if (closet) card.closet = closet; else delete card.closet; }
@@ -666,9 +667,26 @@ export function textIsRussian(text) {
   return (value.match(/[А-Яа-яЁё]/g) ?? []).length > (value.match(/[A-Za-z]/g) ?? []).length;
 }
 
-/** The sections of a card that are written in Russian (whatever the card's own mark says): what is left to translate. */
+/** The texts of the other two looks: they are kept apart from the sections, and are translated with them. → [{ id, title, text }] */
+export function looksParts(card) {
+  const looks = card?.looks;
+  return [
+    { id: 'looks:then', title: 'Внешность в прошлом', text: looks?.then?.text },
+    { id: 'looks:recognize', title: 'По чему узнать', text: looks?.then?.recognize },
+    { id: 'looks:after', title: 'Внешность после смены облика', text: looks?.after?.text },
+  ].filter(part => String(part.text ?? '').trim());
+}
+
+/** The looks with the translated texts (a Map by the ids of looksParts) put in; the rest stays. */
+export const withLooksTexts = (looks, texts) => ({
+  ...looks,
+  then: { ...looks?.then, text: texts.get('looks:then') ?? looks?.then?.text ?? '', recognize: texts.get('looks:recognize') ?? looks?.then?.recognize ?? '' },
+  after: { ...looks?.after, text: texts.get('looks:after') ?? looks?.after?.text ?? '' },
+});
+
+/** The sections of a card that are written in Russian (whatever the card's own mark says), the other looks too: what is left to translate. */
 export function cardRussianSections(card) {
-  return (card?.sections ?? []).filter(section => String(section.text ?? '').trim() && textIsRussian(section.text));
+  return [...(card?.sections ?? []), ...looksParts(card)].filter(section => String(section.text ?? '').trim() && textIsRussian(section.text));
 }
 
 /** Add a character card (the template's sections, empty, unless `sections` is given). It must sit in an existing folder. */
@@ -765,7 +783,11 @@ export function moveLibraryEntries(library, kind, ids, folderId) {
 export function removeLibraryCharacter(library, cardId) {
   const next = clone(library);
   next.characters = (next.characters ?? []).filter(card => card.id !== cardId);
-  for (const card of next.characters) if (card.links) setLinks(card, card.links.filter(link => link.id !== cardId));
+  for (const card of next.characters) {
+    if (card.links) setLinks(card, card.links.filter(link => link.id !== cardId));
+    // the plate of «Отношения» about the one who is gone goes with them
+    if (card.sections?.some(section => section.about === cardId)) card.sections = card.sections.filter(section => section.about !== cardId);
+  }
   return next;
 }
 

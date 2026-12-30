@@ -95,7 +95,13 @@ export function createHud({ onClosePopover, bind }) {
       lift = (strip.offsetHeight || 46) + 6;
     }
     dock.style.bottom = `${bottom + lift}px`;
-    dock.style.setProperty('--ku-dock-room', `${Math.max(160, window.innerHeight - bottom - lift - 280)}px`);
+    // The dock grows upward from its bottom edge, so what does not fit would climb out of the window and take the top with it.
+    // The room is counted by what is really there: the screen above the dock's foot, minus everything in the dock that is not the open drawer's scroll.
+    const reach = Math.max(120, window.innerHeight - bottom - lift - 8);
+    dock.style.maxHeight = `${reach}px`;
+    const openInner = dock.querySelector('.ku-dk-drawer.open .ku-dk-inner');
+    const chrome = openInner ? Math.max(0, dock.scrollHeight - openInner.offsetHeight) : 0;
+    dock.style.setProperty('--ku-dock-room', `${Math.max(120, reach - chrome - 2)}px`);
   }
 
   function renderDock(nodes) {

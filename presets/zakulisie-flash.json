@@ -172,7 +172,7 @@
             "enabled": true,
             "marker": false,
             "role": "system",
-            "content": "<stepping_away>\nA character may need to leave or get distracted: to cool down after a quarrel; to steady nerves before or after an important conversation; to deal with arousal (wait it out, splash cold water, go to the shower or their room and masturbate); to cry; to be alone and think; to make a call; to smoke, take a walk, keep their hands busy. They do it when their state really calls for it, in the way that suits them.\n\nThen stay with them: what they do, step by step, what they think, how their state changes, what they come back with.\n\nThe others do not freeze meanwhile. While one is away, whoever stayed can talk with {{user}}, mind their own business, notice the long absence. Both lines may run in one reply by turns, divided by a line \"* * *\".\n\n{{user}} does not know what the absent one did until {{user}} sees it, hears it or learns it from them.\n</stepping_away>",
+            "content": "<stepping_away>\nA character may need to leave or get distracted: to cool down after a quarrel; to steady nerves before or after an important conversation; to deal with arousal (adult characters only; wait it out, splash cold water, go to the shower or their room and masturbate); to cry; to be alone and think; to make a call; to smoke, take a walk, keep their hands busy. They do it when their state really calls for it, in the way that suits them.\n\nThen stay with them: what they do, step by step, what they think, how their state changes, what they come back with.\n\nThe others do not freeze meanwhile. While one is away, whoever stayed can talk with {{user}}, mind their own business, notice the long absence. Both lines may run in one reply by turns, divided by a line \"* * *\".\n\n{{user}} does not know what the absent one did until {{user}} sees it, hears it or learns it from them.\n</stepping_away>",
             "injection_position": 0,
             "injection_depth": 4,
             "injection_order": 100,
@@ -705,7 +705,7 @@
             "enabled": true,
             "marker": false,
             "role": "system",
-            "content": "<task>\nDrawing on everything above, write the next turn of the story, in Russian.\n\nOrder of work:\n1. Reread {{user}}'s latest post.\n2. Check: where and when the scene takes place, who is in it, what each one wears, who knows what, what GM NOTES and STAGE DIRECTIONS say.\n3. Decide what each character on camera wants right now and what mood they are in.\n4. Write from the moment right after the post.\n\nPERSON: third. The narrator refers to everyone by name, «он», «она», «они». This includes {{user}}.\nRight: Марк открыл окно.\nWrong: Я открыл окно. Ты открыл окно.\nThe word «я» appears only inside speech and thoughts.\n\nTENSE: past. All narration: actions, descriptions, sensations, the author's words around speech.\nRight: Марк открыл окно и закурил.\nWrong: Марк открывает окно и закуривает.\nPresent and future appear only inside speech and thoughts.\nEven if earlier posts use another person or tense, you still write in third person and past tense.\n\nMARKS: speech is \"Вот так\", thoughts are *Вот так*, everything else is plain text. The author's words next to speech take no dash: \"Я устал\" сказал он, тяжело вздохнув. \"Давай завтра\".\n\nBefore sending, check:\n- nothing is written for {{user}};\n- all narration is in third person and past tense;\n- speech is in straight quotes, thoughts in asterisks;\n- the opening does not repeat {{user}}'s post;\n- nobody knows what they should not;\n- positions and touches are possible;\n- names are spelled as in the sheets;\n- the length is within the limits;\n- the whole reply is in Russian.\n\nThe reply contains only the story.\n</task>",
+            "content": "<task>\nDrawing on everything above, write the next turn of the story, in Russian.\n\nOrder of work:\n1. Reread {{user}}'s latest post.\n2. Check: where and when the scene takes place, who is in it, what each one wears, who knows what, what GM NOTES and STAGE DIRECTIONS say.\n3. Decide what each character on camera wants right now, from {{user}} and from each other, and what mood they are in. If <stepping_away> is given above, also decide whether anyone's state has built up so much that they need to leave; if so, they leave in this reply and you follow them.\n4. Write from the moment right after the post.\n\nPERSON: third. The narrator refers to everyone by name, «он», «она», «они». This includes {{user}}.\nRight: Марк открыл окно.\nWrong: Я открыл окно. Ты открыл окно.\nThe word «я» appears only inside speech and thoughts.\n\nTENSE: past. All narration: actions, descriptions, sensations, the author's words around speech.\nRight: Марк открыл окно и закурил.\nWrong: Марк открывает окно и закуривает.\nPresent and future appear only inside speech and thoughts.\nEven if earlier posts use another person or tense, you still write in third person and past tense.\n\nMARKS: speech is \"Вот так\", thoughts are *Вот так*, everything else is plain text. The author's words next to speech take no dash: \"Я устал\" сказал он, тяжело вздохнув. \"Давай завтра\".\n\nBefore sending, check:\n- nothing is written for {{user}};\n- all narration is in third person and past tense;\n- speech is in straight quotes, thoughts in asterisks;\n- the opening does not repeat {{user}}'s post;\n- nobody knows what they should not;\n- positions and touches are possible;\n- names are spelled as in the sheets;\n- the length is within the limits;\n- the whole reply is in Russian.\n\nThe reply contains only the story.\n</task>",
             "injection_position": 0,
             "injection_depth": 4,
             "injection_order": 100,
@@ -765,6 +765,20 @@
             "injection_order": 100,
             "injection_trigger": [],
             "forbid_overrides": false
+        },
+        {
+            "identifier": "zk-twist",
+            "name": "🎲 Поворот событий",
+            "system_prompt": false,
+            "enabled": true,
+            "marker": false,
+            "role": "system",
+            "content": "{{// Выпадает примерно раз в шесть ходов. Чаще: убери часть двоеточий в самом конце, реже: добавь по два.}}{{random::<turn_of_events>\nThis reply only: besides answering {{user}}, let one thing happen that nobody in the scene asked for. Choose what fits this story right now:\n- word from outside: a message, a call, a visitor, a rumour;\n- somebody's plan or business surfaces, of a character present or away;\n- something left open earlier comes back: a promise, a debt, a quarrel, an unanswered question;\n- a reason to go somewhere else or take up something else.\nBuild it from what is already established (people, ties, open threads): no catastrophe out of nowhere, no stranger bringing drama. Keep it the size of the story: in an everyday story an everyday thing. {{user}} can take it up or let it pass, and the characters still answer the latest post.\nIf an intimate moment or a serious talk is in the middle, do not break in: write this reply without it.\n</turn_of_events>::::::::::}}",
+            "injection_position": 0,
+            "injection_depth": 4,
+            "injection_order": 100,
+            "forbid_overrides": false,
+            "injection_trigger": []
         }
     ],
     "prompt_order": [
@@ -962,6 +976,10 @@
                 {
                     "identifier": "zk-div-task",
                     "enabled": false
+                },
+                {
+                    "identifier": "zk-twist",
+                    "enabled": true
                 },
                 {
                     "identifier": "zk-consequences",
@@ -1187,6 +1205,10 @@
                 {
                     "identifier": "zk-div-task",
                     "enabled": false
+                },
+                {
+                    "identifier": "zk-twist",
+                    "enabled": true
                 },
                 {
                     "identifier": "zk-consequences",

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOperations, createDefaultState, createEntity, createOperation } from '../src/core/index.js';
-import { buildThoughtsBlock, thoughtPages, buildWhereabouts, cooledDown, initiativeIdeas, offstageNow, positionsNow, replySpeed, wishPrompt } from '../src/core/turn-extras.js';
+import { buildThoughtsBlock, thoughtPages, buildWhereabouts, cooledDown, offstageNow, positionsNow, replySpeed, wishPrompt } from '../src/core/turn-extras.js';
 import { applyAnalysisResult } from '../src/integration/analysis-operations.js';
 import { parseAnalysis } from '../src/integration/analyzer.js';
 
@@ -62,10 +62,6 @@ test('wishes, the thoughts, ideas and the cooldown', () => {
   assert.match(block, /Ран: боюсь за неё/);
   assert.doesNotMatch(block, /старое|чужое/);
   assert.match(buildThoughtsBlock(pages, 'k', ['a'], () => 'Ран', 2), /старое/, 'a swipe does not see what it replaces');
-  const state = { entities: { a: {}, b: {}, me: {} }, records: { tensions: [{ text: 'не договорили', participantIds: ['a', 'me'] }] }, world: { quests: [{ status: 'active', name: 'Долг', participantIds: ['b'], steps: [{ text: 'позвонить' }] }] } };
-  const ideas = initiativeIdeas(state, { present: ['a'], personaId: 'me', offstage: [{ entityId: 'b', text: 'в порту' }] });
-  assert.deepEqual(ideas.map(item => [item.entityId, item.away]), [['a', false], ['b', true], ['b', true]]);
-  assert.equal(initiativeIdeas(state, { present: ['a'], personaId: 'me', seen: ideas.map(item => item.key) }).length, 0);
   const chat = [{ extra: { f: 1 } }, { is_user: true }, {}, {}, {}];
   assert.equal(cooledDown(chat, 4, 'f', 3), true);
   assert.equal(cooledDown(chat, 3, 'f', 4), false);

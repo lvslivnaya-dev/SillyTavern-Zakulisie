@@ -43,16 +43,24 @@ export function button(label, className, onClick, title = label) {
  * `note` is the element that unfolds (it starts hidden); the dot is returned.
  */
 export function infoDot(note, label = 'Пояснение') {
-  note.hidden = true;
-  note.classList.add('ku-info-note');
   const dot = element('button', { type: 'button', className: 'ku-info-dot', text: '?', title: label, 'aria-label': label, 'aria-expanded': 'false' });
+  dot.notes = [];
+  addNote(dot, note);
   dot.addEventListener('click', event => {
     event.preventDefault();
     event.stopPropagation();
-    note.hidden = !note.hidden;
-    dot.setAttribute('aria-expanded', String(!note.hidden));
+    const open = dot.getAttribute('aria-expanded') !== 'true';
+    for (const item of dot.notes) item.hidden = !open;
+    dot.setAttribute('aria-expanded', String(open));
   });
   return dot;
+}
+
+/** One «?» may unfold several notes of the same block. */
+function addNote(dot, note) {
+  note.hidden = dot.getAttribute('aria-expanded') !== 'true';
+  note.classList.add('ku-info-note');
+  dot.notes.push(note);
 }
 
 /** A title with the round «?» after it and its explanation folded under: [title ?] / text. */
@@ -119,7 +127,12 @@ function attachDot(anchor, dot) {
 /** With no heading to stand at: the short title right above the note, or the row of buttons above it. */
 function neighbourAnchor(note) {
   const before = note.previousElementSibling;
-  return before?.matches?.('strong,b,.ku-row,.row') && !before.querySelector('.ku-info-dot') ? before : null;
+  return before?.matches?.('strong,b,header,.ku-row,.row') && !before.querySelector('.ku-info-dot') ? before : null;
+}
+
+/** A note with no place of its own goes to the heading of its block (its own, or the one of the block right above). */
+function blockHead(note) {
+  return note.parentElement?.querySelector(':scope > .ku-ctitlerow') ?? note.previousElementSibling?.querySelector('.ku-ctitlerow') ?? null;
 }
 
 /**
@@ -130,7 +143,14 @@ export function collapseHints(root, minLength = 60) {
   if (!root?.querySelectorAll) return;
   for (const note of root.querySelectorAll('p.ku-hint:not(.keep):not(.ku-info-note), p.muted.ku-small:not(.keep), p.muted[style*="font-size"]:not(.keep):not(.factors-status)')) {
     if (note.closest('.ku-info-note') || (note.textContent ?? '').trim().length < minLength) continue;
-    const anchor = hintAnchor(note) ?? neighbourAnchor(note);
+    let anchor = hintAnchor(note) ?? neighbourAnchor(note);
+    if (!anchor) {
+      // never a column of lone «?»: one of the block takes this note too
+      anchor = blockHead(note);
+      const above = anchor ?? note.previousElementSibling?.previousElementSibling;
+      const near = anchor ? anchor.querySelector('.ku-info-dot') : (note.previousElementSibling?.matches('.ku-info-note') && above?.matches('.ku-inforow.alone') ? above.querySelector('.ku-info-dot') : null);
+      if (near?.notes) { addNote(near, note); continue; }
+    }
     const dot = infoDot(note, 'Пояснение');
     if (anchor) attachDot(anchor, dot);
     else note.before(element('div', { className: 'ku-inforow alone' }, [dot]));

@@ -494,3 +494,26 @@ test('embedded cards: opening another card over an unsaved one saves what was ty
     assert.equal(studio.element.shadowRoot.querySelector('.ku-cname').value, 'Рин');
   } finally { studio?.destroy(); place.remove(); }
 });
+
+test('«Внешность» of a character shows three looks, each with who has seen it', async () => {
+  const place = document.createElement('div');
+  document.body.append(place);
+  const card = { id: 'c1', folderId: 'f1', name: 'Судзу', aliases: [], records: [], words: [], sections: [{ id: 'a', kind: 'visual', title: 'Внешность', text: 'Высокая.' }] };
+  const other = { id: 'c2', folderId: 'f1', name: 'Ран', aliases: [], sections: [] };
+  const snapshot = { ...sample(), locationLibrary: { folders: [{ id: 'f1', name: 'Папка' }], locations: [], items: [], characters: [card, other] } };
+  let studio;
+  try {
+    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, container: place });
+    studio.showWindow('cards', 'cards');
+    const root = studio.element.shadowRoot;
+    root.querySelector('.ku-place-open').click();
+    [...root.querySelectorAll('.ku-cnav')].find(node => node.textContent.includes('Внешность'))?.click();
+    const boxes = [...root.querySelectorAll('.ku-lookcard')];
+    assert.equal(boxes.length, 3);
+    assert.equal(boxes[0].querySelector('#ku-card-text').value, 'Высокая.');
+    assert.equal(boxes.filter(box => box.querySelector('.ku-lookwho select')).length, 3);
+  } finally {
+    studio?.destroy?.();
+    place.remove();
+  }
+});

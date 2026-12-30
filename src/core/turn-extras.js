@@ -243,39 +243,6 @@ export function buildThoughtsBlock(chat, noteKey, present, nameOf, before) {
   return lines.length ? `[PRIVATE THOUGHTS — what was on their minds as the last reply ended. Nobody else knows them, nobody quotes or repeats them; they show only in how that character behaves, and they move on]\n${lines.join('\n')}` : '';
 }
 
-// ---- Heroes take the initiative ------------------------------------------
-
-/**
- * Things a hero could bring into the scene by themselves, from what is already written down:
- * unresolved tensions, quests in play, what the absent are busy with. No model is asked.
- * → [{ key, entityId, away, about, cue }] newest material first.
- */
-export function initiativeIdeas(state, { present = [], offstage = [], personaId = '', seen = [], dead = () => false } = {}) {
-  const here = new Set(present);
-  const used = new Set(seen);
-  const ideas = [];
-  const add = (entityId, kind, about, cue) => {
-    const key = `${entityId}|${about}`.slice(0, 300);
-    if (!state.entities?.[entityId] || entityId === personaId || dead(entityId) || used.has(key) || !about) return;
-    used.add(key);
-    ideas.push({ key, entityId, away: !here.has(entityId), kind, about: clip(about, 200), cue: clip(cue, 380) });
-  };
-  const tensions = [
-    ...(state.records?.tensions ?? []).map(item => ({ item, who: item.participantIds ?? [] })),
-    ...Object.values(state.relationships ?? {}).flatMap(relation => (relation.tensions ?? []).map(item => ({ item, who: [relation.from] }))),
-  ].filter(entry => !entry.item.disabled).sort((a, b) => String(b.item.createdAt ?? '').localeCompare(String(a.item.createdAt ?? '')));
-  for (const { item, who } of tensions) {
-    for (const id of who) add(id, 'tension', item.text, `acts on this unresolved matter on their own initiative: ${item.text}`);
-  }
-  for (const quest of (state.world?.quests ?? []).filter(item => item.status === 'active')) {
-    const step = quest.steps?.find(item => !item.done)?.text;
-    for (const id of quest.participantIds ?? []) add(id, 'quest', `${quest.name}${step ? `: ${step}` : ''}`, `moves this matter forward on their own initiative: ${quest.name}${step ? ` (next: ${step})` : ''}`);
-  }
-  for (const line of offstage) add(line.entityId, 'away', line.text, `shows up or gets in touch, coming from what they were busy with: ${line.text}`);
-  // those on stage and those away take turns, so one source does not crowd out the rest
-  return ideas.slice(0, 12);
-}
-
 /** True when at least `every` replies passed since one carried `flag` in its extra. `every` 0 = never. */
 export function cooledDown(chat, index, flag, every) {
   if (!(every > 0)) return false;

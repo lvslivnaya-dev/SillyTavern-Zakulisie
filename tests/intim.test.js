@@ -28,6 +28,15 @@ test('блок «Интим»: пустой без содержимого, с п
   const block = intimBlock([{ name: 'Ран', text: 'любит шею' }], ['taste[Ран] likes: руки']);
   assert.match(block, /^\[INTIMATE SIDE\]\n## Ран\nлюбит шею\ntaste\[Ран\]/);
   assert.match(block, /does something/);
+  assert.doesNotMatch(block, /intimacy stage and the direction/);
+});
+
+test('блок «Интим» в интимной сцене: своё правило главнее, без «не больше одной детали»', () => {
+  const block = intimBlock([{ name: 'Ран', text: 'любит шею' }], ['taste[Ран] likes: руки'], { scene: true });
+  assert.match(block, /the scene is intimate now: the intimacy stage and the direction of the scene come first/);
+  assert.match(block, /HARD|hard «no» is a wall/);
+  assert.doesNotMatch(block, /undercurrent|At most one detail/);
+  assert.match(block, /^\[INTIMATE SIDE\]\n## Ран\nлюбит шею\ntaste\[Ран\]/);
 });
 
 test('окно: галерея, младший закрыт, карточка героя сохраняет текст и фетиш', async () => {

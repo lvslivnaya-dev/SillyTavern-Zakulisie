@@ -99,9 +99,17 @@ export const INTIM_RULE = [
   '- A hard «no» is a wall. Hidden tastes show only as involuntary tells. Do not list or explain these entries.',
 ].join('\n');
 
-/** The block: people = [{ name, text }], lines = the fetish lines of the chat. '' when there is nothing to say. */
-export function intimBlock(people, lines = []) {
+/** The same entries once the scene IS intimate: the scene rules and the stage line rule; this only says what the entries are for. */
+export const INTIM_SCENE_RULE = [
+  'intimate side rules (the scene is intimate now: the intimacy stage and the direction of the scene come first and override any hint to hold back; for adult characters only; if the story shows someone is under 18, ignore their entry entirely):',
+  '- These entries are what each character wants, likes, hides and refuses: let them steer what the character does and how they react, and keep every character different.',
+  '- Orientation is a fact about who can attract the character: never contradict it and never announce it.',
+  '- A hard «no» is a wall even now. Hidden tastes show only as involuntary tells until the scene itself brings them out. Do not list or explain these entries.',
+].join('\n');
+
+/** The block: people = [{ name, text }], lines = the fetish lines of the chat; scene = the scene is intimate (its own rule leads). '' when there is nothing to say. */
+export function intimBlock(people, lines = [], { scene = false } = {}) {
   const sheets = (people ?? []).filter(person => person.text).map(person => `## ${person.name}\n${person.text}`);
   if (!sheets.length && !lines.length) return '';
-  return `[INTIMATE SIDE]\n${[...sheets, ...lines, INTIM_RULE].join('\n')}\n[/INTIMATE SIDE]`;
+  return `[INTIMATE SIDE]\n${[...sheets, ...lines, scene ? INTIM_SCENE_RULE : INTIM_RULE].join('\n')}\n[/INTIMATE SIDE]`;
 }

@@ -1200,3 +1200,34 @@ test('missing template sections come back empty at their places, what the card h
   assert.ok(own.every(section => full.includes(section)), 'the same sections, untouched');
   assert.equal(withMissingSections(full).length, full.length);
 });
+
+test('translation: the looks of the past and after a change go into English with the card, and alone by the button of «Внешность»', async () => {
+  const settings = {};
+  const store = createLocationLibraryStore({ settings: () => settings, save: () => {} });
+  let state = chat();
+  const callbacks = createLibraryCallbacks({
+    library: store,
+    getState: () => state,
+    commitOperations: async operations => { state = applyOperations(state, operations); },
+    replaceState: async next => { state = importState(next); },
+    confirm: async () => true,
+    notify: () => {},
+    translateSections: async sections => sections.map(section => ({ id: section.id, text: `EN ${section.id} ${'english '.repeat(10)}` })),
+  });
+  const folder = callbacks.onLibraryAddFolder({ name: 'МБ' });
+  callbacks.onLibraryImportMarkdown({ files: [{ path: 'Анкеты/МБ/Годжо.md', text: NOTE }], folderId: folder.id, kind: 'characters' });
+  const id = store.get().characters[0].id;
+  const looks = { seenByIds: [], then: { text: 'Был ребёнком.', recognize: 'Шрам.', byIds: [] }, after: { text: 'Крылья.', byIds: [] } };
+  callbacks.onLibraryUpdateCharacter({ cardId: id, changes: { looks } });
+  await callbacks.onLibraryTranslateCard({ cardId: id });
+  const card = () => store.get().characters[0];
+  assert.match(card().looks.then.text, /^EN looks:then/);
+  assert.match(card().looks.then.recognize, /^EN looks:recognize/);
+  assert.match(card().looks.after.text, /^EN looks:after/);
+  // a look typed again in Russian after the card was translated: the button of «Внешность» takes it
+  callbacks.onLibraryUpdateCharacter({ cardId: id, changes: { looks: { ...card().looks, after: { text: 'Снова крылья.', byIds: [] } } } });
+  assert.deepEqual(cardRussianSections(card()).map(part => part.id), ['looks:after']);
+  await callbacks.onLibraryTranslateSections({ cardId: id });
+  assert.match(card().looks.after.text, /^EN looks:after/);
+  assert.deepEqual(cardRussianSections(card()), []);
+});

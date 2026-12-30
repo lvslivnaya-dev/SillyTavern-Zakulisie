@@ -8,38 +8,38 @@ const names = new Map([['c1', 'Майки'], ['c2', 'Ран'], ['c3', 'Сано'
 const card = looks => ({ name: 'Рика', sections: [{ kind: 'visual', title: 'Visual', text: 'a tall woman of twenty' }], looks: cleanLooks(looks) });
 const looks = { seenByIds: ['c2'], then: { text: 'a thin girl of ten with braids', recognize: 'grey eyes, a mole by the temple', byIds: ['c1', 'c2'] } };
 
-test('those who remember her as she was, and have not seen her now, are told so, and may know her again', () => {
-  const lines = looksLines(card(looks), { presentCardIds: ['c1'], cardNames: names });
-  assert.equal(lines.length, 3);
-  assert.match(lines[0], /thin girl of ten/);
-  assert.match(lines[1], /Майки/);
-  assert.match(lines[1], /do not know what she looks like now/);
-  assert.match(lines[2], /CAN be known/);
-  assert.match(lines[2], /grey eyes, a mole by the temple/);
-});
-
-test('without the signs written, the model still gets to let her be known', () => {
-  const lines = looksLines(card({ then: { text: 'a girl of ten', byIds: ['c1'] } }), { presentCardIds: ['c1'], cardNames: names });
-  assert.match(lines[2], /her eyes, her voice/);
+test('those who remember the earlier look are named and may recognize', () => {
+  const text = looksLines(card(looks), { presentCardIds: ['c1'], cardNames: names }).join('\n');
+  assert.match(text, /thin girl of ten/);
+  assert.match(text, /remembered like this by: Майки/);
+  assert.match(text, /CAN recognize/);
+  assert.match(text, /grey eyes, a mole by the temple/);
 });
 
 test('names typed in are not read at all: only the cards chosen count', () => {
-  assert.deepEqual(cleanLooks({ seenBy: ['Ран'], then: { text: 'x', by: ['Майки'] } }), { seenByIds: [], then: { text: 'x', recognize: '', byIds: [] } });
+  assert.deepEqual(cleanLooks({ seenBy: ['Ран'], then: { text: 'x', by: ['Майки'] } }), { seenByIds: [], then: { text: 'x', recognize: '', byIds: [] }, after: { text: '', byIds: [] } });
 });
 
-test('nobody who remembers her on stage: nothing about the earlier look goes out', () => {
-  assert.deepEqual(looksLines(card(looks), { presentCardIds: ['c3'], cardNames: names }), []);
-  assert.deepEqual(looksLines(card({ seenByIds: ['c2'] }), { presentCardIds: ['c2'], cardNames: names }), []);
+test('nobody marked: the earlier and the new look are unknown to the characters', () => {
+  const text = looksLines(card({ then: { text: 'a child' }, after: { text: 'white cropped hair' } }), { presentCardIds: ['c3'], cardNames: names }).join('\n');
+  assert.match(text, /nobody in the scene saw or knows of this earlier look/);
+  assert.match(text, /white cropped hair/);
+  assert.match(text, /nobody in the scene has seen or heard of this new look/);
+  assert.deepEqual(looksLines(card(undefined), { presentCardIds: ['c3'], cardNames: names }), []);
 });
 
-test('one who has seen her as she is now is named apart from the rest', () => {
-  const lines = looksLines(card(looks), { presentCardIds: ['c1', 'c2'], cardNames: names });
-  assert.match(lines[1], /except those who have already seen her as she is now: Ран/);
+test('who has seen the usual and the new look is named, only of those on stage', () => {
+  const card2 = card({ seenByIds: ['c2'], after: { text: 'a suit', byIds: ['c1'] } });
+  const text = looksLines(card2, { presentCardIds: ['c1', 'c2'], cardNames: names }).join('\n');
+  assert.match(text, /usual looks already seen by: Ран/);
+  assert.match(text, /new look already seen by: Майки/);
+  assert.doesNotMatch(looksLines(card2, { presentCardIds: ['c3'], cardNames: names }).join('\n'), /Майки|Ран/);
 });
 
-test('the earlier look goes with the persona block', () => {
-  assert.match(buildPersonaPrompt(card(looks), { presentCardIds: ['c1'], cardNames: names }), /looks earlier/);
-  assert.doesNotMatch(buildPersonaPrompt(card(looks), { presentCardIds: ['c3'], cardNames: names }), /looks earlier/);
+test('the looks go with the persona block, with the rule about who knows', () => {
+  const text = buildPersonaPrompt(card(looks), { presentCardIds: ['c1'], cardNames: names });
+  assert.match(text, /looks earlier/);
+  assert.match(text, /Looks are not common knowledge/);
 });
 
 test('the shared past of a pair is settled canon and stands first', () => {
