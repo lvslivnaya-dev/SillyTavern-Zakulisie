@@ -144,7 +144,7 @@ test('страница героя: поля и фетиши на одной ст
   await tick();
   document.querySelector('.ku-in-tile').click();
   await tick();
-  assert.equal(document.querySelectorAll('[data-in-field]').length, 14);
+  assert.equal(document.querySelectorAll('[data-in-field]').length, 18);
   const press = text => [...document.querySelectorAll('[data-in-field="turnon"] button')].find(item => item.textContent === text);
   press('прикосновения').click();
   await tick();
@@ -228,4 +228,12 @@ test('alone with themselves is told in any scene, with its own rule', () => {
   assert.match(text, /before sleep, out of boredom/);
   assert.match(intimBlock([{ name: 'Ран', text }]), /only when that character is alone/);
   assert.doesNotMatch(intimBlock([{ name: 'Ран', text: 'sex drive: often' }]), /self-pleasure/);
+});
+
+test('jealousy reaches the model in an ordinary scene, with its rule', () => {
+  const text = fieldLines(cleanIntim({ jealousy: { on: ['own'] }, jealousyShow: { on: ['sting', 'mark'], own: 'ломает чужой телефон' } }), { scene: false });
+  assert.match(text, /jealousy, how strong: possessive/);
+  assert.match(text, /jealousy, how it shows: .*sarcasm.*ломает чужой телефон/);
+  assert.match(intimBlock([{ name: 'Ран', text }]), /«jealousy» entries/);
+  assert.doesNotMatch(intimBlock([{ name: 'Ран', text: 'sex drive: low' }]), /«jealousy» entries/);
 });

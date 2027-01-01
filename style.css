@@ -1286,6 +1286,7 @@ body {
 .ku-cw.ku-tpl.ku-in .ku-in-part[data-sign="🧭"] > b:first-child::before { content: "🧭  "; }
 .ku-cw.ku-tpl.ku-in .ku-in-part[data-sign="🔥"] > b:first-child::before { content: "🔥  "; }
 .ku-cw.ku-tpl.ku-in .ku-in-part[data-sign="🌙"] > b:first-child::before { content: "🌙  "; }
+.ku-cw.ku-tpl.ku-in .ku-in-part[data-sign="💔"] > b:first-child::before { content: "💔  "; }
 .ku-cw.ku-tpl.ku-in .ku-in-part[data-sign="💋"] > b:first-child::before { content: "💋  "; }
 .ku-cw.ku-tpl.ku-in .ku-in-part[data-sign="🛏️"] > b:first-child::before { content: "🛏️  "; }
 .ku-in-ready { padding: 3px 9px; border-radius: 6px; background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); font-size: .92em; }

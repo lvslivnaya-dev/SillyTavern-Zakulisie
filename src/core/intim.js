@@ -80,7 +80,7 @@ export const orientationOf = (state, entityId, card) => cleanOrientation(card ? 
 
 /**
  * The fields of the intimate page, one item each. group «always»: shapes the character outside bed too;
- * «solo»: alone with themselves, told in any scene;
+ * «jealousy» and «solo» (alone with themselves): told in any scene;
  * «scene»: goes to the model only while the scene is intimate. options: [id, shown to her, told to the model].
  */
 export const INTIM_FIELDS = [
@@ -92,6 +92,18 @@ export const INTIM_FIELDS = [
     ['say', 'говорит прямо', 'says it outright'], ['flirt', 'флиртует и дразнит', 'flirts and teases'], ['casual', 'касается как бы случайно', 'finds accidental touches'], ['care', 'заботится делом', 'takes care of them by deeds'], ['watch', 'смотрит и ждёт', 'watches and waits'], ['pick', 'задирает и спорит', 'picks fights'], ['hide', 'делает вид, что всё равно', 'pretends not to care']] },
   { id: 'restraint', group: 'always', label: 'Когда хочет, а нельзя', model: 'wanting when it cannot happen', hint: '', multi: true, options: [
     ['calm', 'держится спокойно', 'keeps composed'], ['leave', 'уходит или отвлекается', 'leaves or finds a distraction'], ['snap', 'раздражается и цепляется', 'gets irritable and picks at things'], ['quiet', 'становится тише и внимательнее', 'grows quiet and attentive'], ['alone', 'ищет повод остаться наедине', 'looks for a way to get them alone'], ['hint', 'изводит намёками', 'torments with hints']] },
+  { id: 'jealousy', group: 'jealousy', label: 'Ревность: насколько', model: 'jealousy, how strong', hint: 'кого и когда ревнует сильнее', options: [
+    ['none', 'почти не ревнует', 'hardly ever jealous, trusts easily'], ['slight', 'чуть-чуть', 'a little, passes quickly'], ['normal', 'в меру', 'an ordinary amount, when there is a real reason'], ['strong', 'сильно', 'strongly jealous'], ['own', 'собственник', 'possessive: what is theirs is not shared'],
+  ] },
+  { id: 'jealousyWhat', group: 'jealousy', label: 'Ревность: что задевает', model: 'jealousy, what sets it off', hint: '', multi: true, options: [
+    ['flirt', 'чужой флирт', 'someone flirting with the partner'], ['touch', 'чужие прикосновения', 'others touching the partner'], ['time', 'время не со мной', 'time given to others instead'], ['praise', 'восхищение другими', 'the partner admiring someone else'], ['ex', 'бывшие', 'former lovers'], ['secret', 'секреты и недомолвки', 'secrets and half-answers'], ['friends', 'близкая дружба', 'a close friendship of the partner'],
+  ] },
+  { id: 'jealousyShow', group: 'jealousy', label: 'Ревность: как проявляет', model: 'jealousy, how it shows', hint: '', multi: true, options: [
+    ['hide', 'молчит и копит', 'says nothing and stores it up'], ['sting', 'язвит и подкалывает', 'stings with sarcasm and jabs'], ['cold', 'холодеет и отстраняется', 'turns cold and distant'], ['mark', 'метит своё', 'stakes a claim: touches and holds the partner in front of others'], ['say', 'говорит прямо', 'says it outright'], ['ask', 'допытывается', 'questions the partner closely'], ['rival', 'осаживает соперника', 'steps in and puts the rival in their place'], ['effort', 'старается быть лучше', 'tries harder to be the better choice'], ['back', 'заставляет ревновать в ответ', 'makes the partner jealous in return'], ['bed', 'вымещает в постели', 'takes it out in bed'],
+  ] },
+  { id: 'jealousyCalm', group: 'jealousy', label: 'Ревность: что успокаивает', model: 'jealousy, what calms it', hint: '', multi: true, options: [
+    ['words', 'прямые заверения', 'plain reassurance'], ['touch', 'близость и ласка', 'closeness and touch'], ['talk', 'честный разговор', 'an honest talk'], ['time', 'время наедине с собой', 'time alone to cool off'], ['attention', 'всё внимание себе', 'the partner\'s undivided attention'], ['nothing', 'не успокаивается, помнит долго', 'does not let it go and remembers for long'],
+  ] },
   { id: 'soloOften', group: 'solo', label: 'Наедине: как часто', model: 'self-pleasure, how often', hint: 'как часто', options: [
     ['never', 'почти никогда', 'almost never'], ['seldom', 'изредка, когда припрёт', 'seldom, only when it gets unbearable'], ['weekly', 'пару раз в неделю', 'a couple of times a week'], ['daily', 'почти каждый день', 'nearly every day'], ['more', 'чаще, чем признается', 'more often than they would admit']] },
   { id: 'soloWhen', group: 'solo', label: 'Наедине: что подталкивает', model: 'self-pleasure, what brings it on', hint: '', multi: true, options: [
@@ -236,8 +248,10 @@ export const INTIM_SCENE_RULE = [
 /** The block: people = [{ name, text }], lines = the fetish lines of the chat; scene = the scene is intimate (its own rule leads). '' when there is nothing to say. */
 export const SOLO_RULE = '- «self-pleasure» entries: show the act itself only when that character is alone and there is a reason for it in the story. Otherwise it may at most be hinted by a small trace (a long shower, leaving early, a rough voice), rarely, not in every reply.';
 
+export const JEALOUSY_RULE = '- «jealousy» entries are part of the character in every kind of scene: when something that sets it off happens in the story, it shows in this reply the way the entry says, at the strength it says. Do not invent rivals or causes just to use it, and do not let it take over the whole scene.';
+
 export function intimBlock(people, lines = [], { scene = false } = {}) {
   const sheets = (people ?? []).filter(person => person.text).map(person => `## ${person.name}\n${person.text}`);
   if (!sheets.length && !lines.length) return '';
-  return `[INTIMATE SIDE]\n${[...sheets, ...lines, scene ? INTIM_SCENE_RULE : INTIM_RULE, ...(sheets.some(sheet => sheet.includes('self-pleasure')) ? [SOLO_RULE] : [])].join('\n')}\n[/INTIMATE SIDE]`;
+  return `[INTIMATE SIDE]\n${[...sheets, ...lines, scene ? INTIM_SCENE_RULE : INTIM_RULE, ...(sheets.some(sheet => sheet.includes('self-pleasure')) ? [SOLO_RULE] : []), ...(sheets.some(sheet => sheet.includes('jealousy, ')) ? [JEALOUSY_RULE] : [])].join('\n')}\n[/INTIMATE SIDE]`;
 }

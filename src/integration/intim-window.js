@@ -167,7 +167,7 @@ export function createIntimWindow({ call, notify, openTemplates }) {
   /** One group of fields: ready variants, her permanent ones and the ones typed in this chat, all as buttons. Saved at once. */
   function fieldsBlock(view, group, title, note) {
     const block = node('div', 'ku-in-section ku-in-part');
-    block.dataset.sign = { always: '🔥', solo: '🌙', scene: '🛏️' }[group];
+    block.dataset.sign = { always: '🔥', jealousy: '💔', solo: '🌙', scene: '🛏️' }[group];
     const grid = node('div', `ku-in-cols${group === 'solo' ? ' ku-in-three' : ''}`);
     block.append(node('b', 'ku-in-title', title), node('div', 'ku-lg-note', note), grid);
     const id = view.ids[0];
@@ -177,7 +177,7 @@ export function createIntimWindow({ call, notify, openTemplates }) {
       const send = (action, kind, text) => act('onIntimChoice', { id, field: field.id, action, kind, value: text });
       const row = node('div', 'ku-tpl-make ku-in-field');
       row.dataset.inField = field.id;
-      row.append(node('b', null, field.label.replace(/^Наедине: (.)/, (match, letter) => letter.toUpperCase())));
+      row.append(node('b', null, field.label.replace(/^(?:Наедине|Ревность): (.)/, (match, letter) => letter.toUpperCase())));
       const chips = node('div', 'ku-tpl-chips');
       const chip = (name, on, press) => {
         const element = choiceButton(name, press);
@@ -386,6 +386,7 @@ export function createIntimWindow({ call, notify, openTemplates }) {
     scene.querySelector('.ku-in-cols').append(textBlock(view));
     page.append(orientationBlock(view),
       fieldsBlock(view, 'always', 'Влияет и вне постели', 'Модель видит это всегда, когда герой в сцене.'),
+      fieldsBlock(view, 'jealousy', 'Ревность', 'Модель видит это всегда, когда герой в сцене.'),
       fieldsBlock(view, 'solo', 'Наедине с собой', 'Само действие показывается, только когда герой один; иначе лишь намёками.'),
       fetishBlock(view),
       scene);
