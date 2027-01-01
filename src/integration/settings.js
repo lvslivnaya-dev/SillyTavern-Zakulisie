@@ -118,8 +118,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   weatherClimates: [],
   // The user's own calendars (core/calendar-system.js): shared by all chats; a chat keeps its own copy of the one it uses.
   calendarSystems: [],
-  // The intimacy dice (core/intimacy-dice.js): groups, hidden and own options, the last rolls. Shared by all chats.
-  intimacyDice: { avoidRepeat: true, groups: {}, history: [] },
   nameLibrary: { version: 1, enabled: true, entries: [] },
   // The switch «send the persona» (core/persona-card.js): shared by all chats.
   personaCards: { version: 1, enabled: true, cards: [] },
@@ -251,6 +249,7 @@ export function getSettings(context) {
   const settings = settingsRoot[MODULE_ID];
   // the separate limits became one volume: theirs together, so that nothing that fitted is cut now
   if (settings.promptBudget === undefined) settings.promptBudget = budgetFromOld(settings);
+  delete settings.intimacyDice; // the dice was removed on 2027-01-01
   mergeMissing(settings, DEFAULT_SETTINGS);
   // 2400 was the old built-in limit and was never editable, so it is never a user's choice.
   if (settings.maxPromptCharacters === 2400) settings.maxPromptCharacters = DEFAULT_SETTINGS.maxPromptCharacters;

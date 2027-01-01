@@ -3,7 +3,7 @@ import { applyOperation, createEntity, createOperation, isDead, relationshipId, 
 import { coupledDeltas } from './coupling.js';
 import { materializeKnowledge } from './knowledge-analysis.js';
 import { presentIds } from '../core/knowledge.js';
-import { confirmSlips, materializeClock, materializePlace, materializeHeat, materializeSceneLocation, materializeWeather, materializeWorldRest, questProposals, stageProposals, lookProposals, makeoverWitnesses } from './world-analysis.js';
+import { confirmSlips, materializeClock, materializePlace, materializeHeat, materializeSceneLocation, materializeWeather, materializeWorldRest, questProposals, lookProposals, makeoverWitnesses } from './world-analysis.js';
 
 function normalizedName(value) {
   return String(value ?? '').trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
@@ -334,7 +334,7 @@ export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCha
   // so someone walking in "three days later" may have changed clothes.
   // when it is in the story now (after this reply's clock): new events carry it
   const when = () => { try { return String(options.storyWhen?.(next) ?? ''); } catch { return ''; } };
-  const api = { state: () => next, add, resolveId, when, text: options.text ?? '', reply: options.reply ?? options.text ?? '', messageIndex: metadata.messageIndex ?? null, library: options.library ?? null, wardrobe: options.wardrobe ?? null, places: options.places ?? [] };
+  const api = { state: () => next, add, resolveId, when, text: options.text ?? '', textBefore: options.textBefore ?? '', reply: options.reply ?? options.text ?? '', messageIndex: metadata.messageIndex ?? null, library: options.library ?? null, wardrobe: options.wardrobe ?? null, places: options.places ?? [] };
   const world = options.trackWorld === false ? null : result.world;
   const beforeWorld = next;
   // a place marked by hand in the drawer is not moved by the chronicler
@@ -360,7 +360,7 @@ export function applyAnalysisResult(state, result, metadata = {}, acceptedNewCha
   const slips = world ? confirmSlips(world, api, beforeWorld) : [];
   // Quests are only proposed: the plaque under the reply asks, nothing is written before.
   // The intimate stage is a proposal of the same kind (the plaque asks); it travels with the quests.
-  const quests = world ? [...questProposals(world, api), ...stageProposals(world, api), ...lookProposals(world, api)] : [];
+  const quests = world ? [...questProposals(world, api), ...lookProposals(world, api)] : [];
   // Where everyone is and what the absent are up to: not journaled, they live in the note of the reply.
   const named = lines => (lines ?? []).map(line => ({ ...line, entityId: resolveId(line.entityId) })).filter(line => line.entityId);
   return { state: next, operations, headcanons, tastes, renames, statuses, wants, wantDone, records, leaks, deaths, reveals, secrets, slips, quests, sceneMoves, ledger: resolveLedger(world?.ledger, resolveId), positions: named(world?.positions), offstage: named(world?.offstage), thoughts: named(world?.thoughts).filter(line => line.entityId !== next.ui?.personaId) };

@@ -1,6 +1,7 @@
 import { tagFilter as tagBar, tagRow } from '../tag-ui.js';
 import { collectTags, hasTags, tagKey } from '../../core/tags.js';
-import { createTags, listOf } from '../../shared/tag-hub.js';
+import { createTags, listOf, removeTagFrom, setTags } from '../../shared/tag-hub.js';
+import { lacksTags, tagGroupsFor } from '../../core/wardrobe-tags.js';
 import { personaGone } from '../../core/world-cards.js';
 import { button, characterId, characterName, element } from '../helpers.js';
 import { icon } from '../icons.js';
@@ -49,6 +50,7 @@ export function createWardrobePages(ctx) {
   let closetWorld = ''; // first the world, then the hero: '' = every world, '__archive' = cards of no world, else a world id
   let closetOnly = false; // show only what is already in the closet
   let closetTag = '';
+  let tagging = null; // the run of «Подобрать теги»
   let bulkTag = ''; // the tag picked for the ticked pieces
   let goneOpen = false;
   let closetTab = ''; // 'chat' | 'characters' | 'personas'; '' = the tab of the open closet
@@ -106,6 +108,35 @@ export function createWardrobePages(ctx) {
     }, 'Сразу, без вопросов: стереть все карточки, образы, шкафы персонажей и все картинки в папках гардероба. Вернуть нельзя');
     node.disabled = clearing;
     return node;
+  }
+
+  /** What the model is busy with, and how its last answer went, per card: the status line is behind the open card. */
+  const thinking = new Map();
+  const answered = new Map();
+  async function ofModel(cardId, text, work, done) {
+    if (thinking.has(cardId)) return;
+    thinking.set(cardId, text);
+    answered.delete(cardId);
+    render();
+    await attempt(async () => {
+      try {
+        const result = await work();
+        const said = typeof done === 'function' ? done(result) : done;
+        if (said) answered.set(cardId, { text: said });
+        return result;
+      } catch (error) {
+        answered.set(cardId, { text: error?.message || String(error), bad: true });
+        throw error;
+      } finally {
+        thinking.delete(cardId);
+      }
+    }, done);
+  }
+  function modelBadge(cardId) {
+    const busy = thinking.get(cardId);
+    if (busy) return element('div', { className: 'ku-genbadge', role: 'status' }, [element('span', { className: 'ku-genspin', 'aria-hidden': 'true' }), element('span', { text: busy })]);
+    const said = answered.get(cardId);
+    return said ? element('p', { className: said.bad ? 'ku-gerror' : 'ku-small muted', role: 'status', text: said.text }) : null;
   }
 
   async function attempt(work, done) {
@@ -322,6 +353,46 @@ export function createWardrobePages(ctx) {
       render();
     });
     return node;
+  }
+
+  /** The categories of this piece: a press puts a tag on or takes it off. */
+  function tagChips(card) {
+    return tagGroupsFor(card.category).map(item => element('div', { className: 'ku-tags-row', role: 'group', 'aria-label': item.title }, [
+      element('span', { className: 'ku-tags-label', text: item.title }),
+      ...item.tags.map(tag => {
+        const on = hasTag(card, tag);
+        const chip = element('button', { type: 'button', className: `ku-tag pick${on ? ' on' : ''}`, 'aria-pressed': String(on), text: tag });
+        chip.addEventListener('click', () => attempt(async () => {
+          await setTags('wardrobe', card.id, on ? card.tags.filter(own => tagKey(own) !== tagKey(tag)) : [...(card.tags ?? []), tag]);
+        }));
+        return chip;
+      }),
+    ]));
+  }
+
+  /** «Подобрать теги» for what is shown, and a tag renamed everywhere. */
+  function tagTools(list) {
+    const lacking = list.filter(card => card.image && lacksTags(card));
+    const auto = Object.assign(button(tagging ? tagging.text : `🏷 Подобрать теги (${lacking.length})`, 'btn small', () => {
+      if (tagging) return;
+      tagging = { text: 'Подбираю теги…' };
+      render();
+      attempt(() => act('onWardrobeAutoTags', {
+        cardIds: list.map(card => card.id),
+        onProgress: (done, total) => { if (tagging) { tagging.text = `Подбираю теги: ${done + 1} из ${total}…`; render(); } },
+      }, 'wardrobe-tags'), result => (result === null ? '' : `Теги подобраны: ${result.tagged}${result.failed ? `, не вышло: ${result.failed}` : ''}`)).finally(() => { tagging = null; render(); });
+    }, 'Модель посмотрит на картинки и отметит категории там, где они пустые. Уже отмеченное не меняется.'), { disabled: Boolean(tagging) || !lacking.length });
+    const tags = wardrobeTags(wardrobe());
+    if (!tags.length) return element('div', { className: 'ku-row' }, [auto]);
+    const from = element('select', { 'aria-label': 'Какой тег переименовать' }, [element('option', { value: '', text: 'Переименовать тег…' }), ...tags.map(tag => element('option', { value: tag, text: `#${tag}` }))]);
+    const to = element('input', { type: 'text', maxLength: 40, placeholder: 'новое название', 'aria-label': 'Новое название тега', hidden: true });
+    const apply = Object.assign(button('Переименовать', 'btn small', () => attempt(async () => {
+      const old = from.value;
+      const done = await act('onWardrobeRenameTag', { from: old, to: to.value }, 'wardrobe-tags');
+      if (tagKey(old) !== tagKey(done.name)) { await removeTagFrom('wardrobe', '', old); createTags('wardrobe', '', [done.name]); }
+    }, 'Тег переименован'), 'Если такой тег уже есть, два сольются в один'), { hidden: true });
+    from.addEventListener('change', () => { to.hidden = apply.hidden = !from.value; if (from.value) to.focus(); });
+    return element('div', { className: 'ku-row' }, [auto, from, to, apply]);
   }
 
   /** «Все теги» and the tags of the wardrobe; null while no piece has one. */
@@ -598,14 +669,10 @@ export function createWardrobePages(ctx) {
     return pane;
   }
 
-  /** A tag for all the ticked pieces at once: put it on or take it off. Picked from the tags of their sections. */
+  /** A tag for all the ticked pieces at once: put it on or take it off. Picked from the tags of the whole wardrobe. */
   function tagChosen() {
     if (!chosen.size) return [];
-    const sections = new Set(wardrobe().cards.filter(card => chosen.has(card.id)).map(card => card.category));
-    const known = collectTags([
-      { tags: [...sections].flatMap(category => listOf('wardrobe', category).map(entry => entry.tag)) },
-      ...wardrobe().cards.filter(card => sections.has(card.category)),
-    ]).map(entry => entry.tag);
+    const known = collectTags([{ tags: listOf('wardrobe').map(entry => entry.tag) }, ...wardrobe().cards]).map(entry => entry.tag);
     const NEW = '__new';
     const pick = element('select', { 'aria-label': 'Тег для отмеченных' }, [
       element('option', { value: '', text: 'Выберите тег' }),
@@ -621,7 +688,7 @@ export function createWardrobePages(ctx) {
         const tags = (card.tags ?? []).filter(item => tagKey(item) !== tagKey(tag));
         await act('onWardrobeUpdateCard', { cardId: card.id, changes: { tags: add ? [...tags, tag] : tags } }, 'wardrobe-update');
       }
-      if (add) { try { for (const category of sections) createTags('wardrobe', category, [tag]); } catch { /* tags are not set up: the cards keep theirs anyway */ } }
+      if (add) { try { createTags('wardrobe', '', [tag]); } catch { /* tags are not set up: the cards keep theirs anyway */ } }
       bulkTag = tag;
       render();
     }, add ? 'Тег добавлен отмеченным' : 'Тег убран у отмеченных');
@@ -710,6 +777,7 @@ export function createWardrobePages(ctx) {
     const filterRow = tagBar(cardsOf(wardrobe(), { gender }).filter(card => !section || card.category === section), galleryTags, render);
     if (filterRow) gallery.append(filterRow);
     const list = visibleCards();
+    gallery.append(tagTools(selecting && chosen.size ? list.filter(card => chosen.has(card.id)) : list));
     const title = element('p', { className: 'section-title', text: `${query.trim() ? 'Найдено' : (section ? SECTION[section] : 'Всё')} · ${list.length}` });
     // The translation of what is shown here (the open shelf, gender and section): always on the page, even for cards without pictures.
     const targets = selecting && chosen.size ? list.filter(card => chosen.has(card.id)) : list;
@@ -772,7 +840,7 @@ export function createWardrobePages(ctx) {
 
   function renderCard(card, list) {
     const layer = element('div', { className: 'ku-wlayer' });
-    const close = () => { openId = ''; askReplace = false; draft = null; focusedId = ''; render(); };
+    const close = () => { answered.delete(card.id); openId = ''; askReplace = false; draft = null; focusedId = ''; render(); };
     layer.addEventListener('click', event => { if (event.target === layer) close(); });
     const dialog = element('section', { className: 'ku-wcard', role: 'dialog', 'aria-modal': 'true', 'aria-label': cardLabel(card) });
     dialog.addEventListener('keydown', event => {
@@ -827,20 +895,20 @@ export function createWardrobePages(ctx) {
       return saved;
     };
     // Saved first, so a name typed by hand stays: the model renames only a card it named itself.
-    const describe = () => attempt(async () => { await saveFirst(); askReplace = false; return act('onWardrobeDescribe', { cardId: card.id, overwrite: true }, 'wardrobe-describe'); }, 'Описание готово — проверьте и поправьте, если нужно');
+    const describe = () => ofModel(card.id, 'Модель думает: смотрит на картинку…', async () => { await saveFirst(); askReplace = false; return act('onWardrobeDescribe', { cardId: card.id, overwrite: true }, 'wardrobe-describe'); }, 'Описание готово — проверьте и поправьте, если нужно');
     const describeButton = button('Описать по картинке', 'btn small', () => {
       if (description.value.trim()) { askReplace = true; render(); return; }
       describe();
     });
-    describeButton.disabled = !card.image;
+    describeButton.disabled = !card.image || thinking.has(card.id);
     if (!card.image) describeButton.title = 'Сначала добавьте картинку';
     // This card only: saved first (what is typed is what gets translated), then the model translates the description into English.
-    const translateOne = button('Перевести на английский', 'btn small', () => attempt(async () => {
+    const translateOne = button('Перевести на английский', 'btn small', () => ofModel(card.id, 'Модель думает: переводит…', async () => {
       await saveFirst();
       return act('onWardrobeTranslateMissing', { cardIds: [card.id] }, 'wardrobe-translate');
     }, result => (result === null ? '' : result?.missing ? 'Описание переведено' : 'Описание уже на английском, переводить нечего')), `Перевести описание только этой карточки. Переводит: ${modelOfTranslation()}`);
-    translateOne.disabled = !description.value.trim();
-    description.addEventListener('input', () => { translateOne.disabled = !description.value.trim(); });
+    translateOne.disabled = !description.value.trim() || thinking.has(card.id);
+    description.addEventListener('input', () => { translateOne.disabled = !description.value.trim() || thinking.has(card.id); });
     const replaceRow = askReplace ? element('div', { className: 'ku-row ku-ask' }, [
       element('span', { className: 'ku-small', text: 'Описание уже есть. Заменить его новым?' }),
       button('Заменить описание', 'btn primary small', describe),
@@ -870,9 +938,11 @@ export function createWardrobePages(ctx) {
         element('span', { className: 'ku-push' }),
         Object.assign(element('button', { type: 'button', className: 'ku-ib', 'aria-label': 'Закрыть', title: 'Закрыть' }, [icon('close')]), { onclick: close }),
       ]),
+      modelBadge(card.id),
       element('div', { className: 'field' }, [element('label', { text: 'Название' }), name]),
       element('div', { className: 'ku-row ku-wselects' }, [genderSelect, sectionSelect]),
       placementField,
+      ...tagChips(card),
       tagRow('wardrobe', card.id, { changed: render, report: setStatus }),
       element('div', { className: 'field' }, [element('div', { className: 'ku-row' }, [element('label', { text: 'Описание' }), element('span', { className: 'ku-push' }), translateOne, describeButton]), description, counter]),
       replaceRow,

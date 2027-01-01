@@ -6,7 +6,7 @@ import { LEGACY_METADATA_KEY, METADATA_KEY } from './settings.js';
  * pending debounced metadata write — debounced persistence loses data on
  * chat switch, so all commits must flush synchronously.
  */
-export function createChatStorage(contextProvider, createState, normalizeState) {
+export function createChatStorage(contextProvider, createState, normalizeState, onUnreadable = () => {}) {
   function context() {
     const value = contextProvider();
     if (!value) throw new Error('SillyTavern context is unavailable.');
@@ -16,13 +16,16 @@ export function createChatStorage(contextProvider, createState, normalizeState) 
   // The chat the state in memory was read from. On a new chat SillyTavern empties the metadata before it says the chat
   // has changed: a save in between would carry the whole old story into the new one.
   let loadedFrom;
+  // A chat whose saved state cannot be read: it is never written over, so nothing is lost while the cause is repaired.
+  let unreadable = false;
   const chatId = ctx => ctx.chatId ?? ctx.getCurrentChatId?.();
-  const current = () => loadedFrom === undefined || chatId(context()) === loadedFrom;
+  const current = () => !unreadable && (loadedFrom === undefined || chatId(context()) === loadedFrom);
 
   function load() {
     try {
       const ctx = context();
       loadedFrom = chatId(ctx);
+      unreadable = false;
       const raw = ctx.chatMetadata?.[METADATA_KEY];
       if (raw) return normalizeState(structuredClone(raw));
       // A chat started under Relationship Engine: adopt a copy of its state.
@@ -38,6 +41,8 @@ export function createChatStorage(contextProvider, createState, normalizeState) 
       return createState();
     } catch (error) {
       console.error('[Kulisy] Failed to load chat state.', error);
+      unreadable = true;
+      onUnreadable(error);
       return createState();
     }
   }
@@ -53,6 +58,7 @@ export function createChatStorage(contextProvider, createState, normalizeState) 
 
   async function clear() {
     const ctx = context();
+    unreadable = false;
     delete ctx.chatMetadata[METADATA_KEY];
     await ctx.saveMetadata();
   }

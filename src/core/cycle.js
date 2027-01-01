@@ -38,7 +38,7 @@ export const INFECTIONS = Object.freeze({
 });
 
 export const PHASES = Object.freeze({
-  period: { ru: 'Месячные', en: 'menstruation (bleeding, cramps, tiredness possible)' },
+  period: { ru: 'Месячные', en: 'menstruation (an ordinary monthly thing she is used to and manages herself; not an illness)' },
   calm: { ru: 'Спокойные дни', en: 'follicular phase (energy returns)' },
   fertile: { ru: 'Фертильные дни', en: 'fertile window (libido tends to rise)' },
   ovulation: { ru: 'Овуляция', en: 'ovulation (most fertile; some feel a dull ache on one side)' },
@@ -369,7 +369,7 @@ export function cyclePrompt(raw, today, name, yearDays) {
     else hidden.push(`infected with ${INFECTIONS[item.kind].en}, no clear signs yet`);
   }
   const signs = [...signsToday(cycle, today).map(id => SIGNS[id].en), ...(cycle.signs.custom ? [cycle.signs.custom] : [])];
-  if (signs.length) lines.push(`visible signs today: ${name} ${signs.join(', ')}. A character who is close enough and attentive may notice and react in their own way; show it through details, do not name the cause for them`);
+  if (signs.length) lines.push(`visible signs today: ${name} ${signs.join(', ')}. These are small everyday things, not an event (a high fever excepted): one passing detail at most, and many replies need none. A close and attentive character may notice once and answer briefly and practically, without alarm or pity; what has already been noticed is not brought up again. Never make it the subject of the reply, and do not name the cause for them`);
   if (hidden.length) lines.push(`hidden (nobody in the story knows yet, ${name} included; never state or confirm it, at most a faint sign that is easy to explain otherwise): ${hidden.join('; ')}`);
   return [lines.join('\n'), kids].filter(Boolean).join('\n\n');
 }

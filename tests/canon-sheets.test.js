@@ -24,3 +24,10 @@ test('without a past or canon facts nothing is taken out', () => {
   const lines = ['relations: ...', 'between[A & B] now: x'];
   assert.deepEqual(canonSheets(lines), { rest: lines, block: '' });
 });
+
+test('a fact she wrote herself goes under the canon rules too', () => {
+  const fact = 'fact[Эмма] (known only to Эмма, Юки): Юки учится на программиста';
+  const { rest, block } = canonSheets(['relations: ...', fact]);
+  assert.deepEqual(rest, ['relations: ...']);
+  assert.ok(block.includes(`## Canon facts\n${fact}`));
+});

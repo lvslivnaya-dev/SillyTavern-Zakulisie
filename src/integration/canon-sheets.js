@@ -4,7 +4,8 @@
  * The lines come from betweenLines() and selectHeadcanons(); this only takes them out of the relationship block and lays them out.
  */
 const PAST_LINE = /^between\[(.+?)\] shared past \((?:[^()]*)\):\s*(.*)$/;
-const HEADCANON_LINE = /^headcanon\[/;
+// «fact[…]» is a fact of the open shelf (what she writes herself), «headcanon[…]» a habit: both are canon
+const HEADCANON_LINE = /^(?:headcanon|fact)\[/;
 const HEADCANON_RULE_LINE = /^headcanon rule:/;
 
 export const CANON_SHEETS_RULES = [

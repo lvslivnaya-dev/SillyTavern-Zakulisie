@@ -14,7 +14,7 @@
  * The model only proposes. Everything is resolved to registered characters and
  * checked against the current dossiers here before it becomes journal operations.
  */
-import { PLAYER_HEAD, PLAYER_POSTS_NOTE, decidePresence, handPins, namedInText, placeChanged } from './scene-presence.js';
+import { PLAYER_HEAD, PLAYER_POSTS_NOTE, decidePresence, fadedOut, handPins, namedInText, placeChanged } from './scene-presence.js';
 import { acquaintanceOf, howKnows, isDead, pairKey, presentIds, uniqueId } from '../core/index.js';
 import { joinEventTexts, mergeTarget } from '../core/secret-tools.js';
 import { mentionedEntities } from './headcanon-retrieval.js';
@@ -243,6 +243,7 @@ export function materializeKnowledge(chronicle, api) {
         pins: handPins(state, api.messageIndex),
         personaId: state.ui?.personaId || '',
         follow: Boolean(acting),
+        quiet: fadedOut(state, present, text, api.textBefore),
       });
       nextPresent = moves.presentIds;
       // The first cast of a chat is not news.

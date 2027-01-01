@@ -9,6 +9,7 @@ import {
   uniqueId, updateCard, updateLook,
 } from '../core/index.js';
 import { describePrompt, parseDescription } from './vision.js';
+import { lacksTags, mergeTags, respell, tagRules } from '../core/wardrobe-tags.js';
 import { newTreeFiles, placeFromPath, treeDirFor } from './wardrobe-inbox.js';
 
 /** settings.wardrobe, repaired once per session and cached. */
@@ -113,6 +114,7 @@ export function createWardrobeCallbacks(deps) {
     if (!descriptionOnly && answer.name && (!fresh.name || fresh.autoName || fresh.name === PLACEHOLDER)) { changes.name = answer.name; changes.autoName = true; }
     if (adoptSection && answer.category) changes.category = answer.category;
     if (adoptGender && answer.gender) changes.gender = answer.gender;
+    if (answer.tags) changes.tags = mergeTags({ category: changes.category ?? fresh.category, tags: fresh.tags }, answer.tags);
     if (Object.keys(changes).length) store.set(updateCard(store.get(), cardId, changes));
     if (changes.category || changes.gender) await settle(cardId);
     return cardOf(cardId);
@@ -165,6 +167,57 @@ export function createWardrobeCallbacks(deps) {
       return cardOf(cardId);
     },
     onWardrobeDescribe: ({ cardId, overwrite = true }) => describe(cardId, { overwrite }),
+    /**
+     * Tags by the pictures for the pieces that have a category with nothing picked in it. Old spellings are put right first.
+     * → { tagged, failed, noImage } or null when declined. Three failures in a row stop the run.
+     */
+    onWardrobeAutoTags: async ({ cardIds, onProgress = () => {} } = {}) => {
+      const wanted = new Set(cardIds);
+      const lacking = store.get().cards.filter(card => wanted.has(card.id) && lacksTags(card));
+      const todo = lacking.filter(card => card.image);
+      if (todo.length && !await deps.confirm('Подобрать теги', `Модель посмотрит на картинки: ${todo.length}. На каждую уйдёт один запрос.`)) return null;
+      // Saved once: every save redraws the whole page.
+      let spelled = store.get();
+      for (const card of store.get().cards) {
+        if (!wanted.has(card.id) || !card.tags?.length) continue;
+        const tags = respell(card.tags);
+        if (tags.join('\n') !== card.tags.join('\n')) spelled = updateCard(spelled, card.id, { tags });
+      }
+      if (spelled !== store.get()) store.set(spelled);
+      const result = { tagged: 0, failed: 0, noImage: lacking.length - todo.length };
+      let inRow = 0;
+      for (const [index, { id }] of todo.entries()) {
+        const card = cardOf(id);
+        onProgress(index, todo.length, card.name);
+        try {
+          const prompt = `This is a piece of a roleplay wardrobe, section ${card.category}: «${card.name}». ${card.description ?? ''}\n${tagRules(card.category)}\nReturn JSON only: {"name":${JSON.stringify(card.name)},"tags":["tags from the lists"]}.`;
+          const answer = parseDescription(await deps.ask(await deps.imageForModel(card.image), prompt));
+          if (!answer.tags) throw new Error('Модель не назвала теги.');
+          store.set(updateCard(store.get(), id, { tags: mergeTags(cardOf(id), answer.tags) }));
+          result.tagged += 1;
+          inRow = 0;
+        } catch (error) {
+          deps.log?.('warn', `Теги для «${card.name}» не подобрались`, error);
+          result.failed += 1;
+          if (++inRow >= 3) break;
+        }
+      }
+      return result;
+    },
+    /** One tag renamed on every piece and outfit; a name that is already there joins the two. */
+    onWardrobeRenameTag: ({ from, to }) => {
+      const name = String(to ?? '').replace(/\s+/g, ' ').trim().replace(/^#+\s*/, '');
+      const old = String(from ?? '').toLocaleLowerCase('ru-RU');
+      if (!old || !name) throw new Error('Выберите тег и впишите новое название.');
+      const has = item => (item.tags ?? []).some(tag => tag.toLocaleLowerCase('ru-RU') === old);
+      const swap = tags => tags.map(tag => (tag.toLocaleLowerCase('ru-RU') === old ? name : tag));
+      let next = store.get();
+      let count = 0;
+      for (const card of next.cards.filter(has)) { next = updateCard(next, card.id, { tags: swap(card.tags) }); count += 1; }
+      for (const look of next.looks.filter(has)) next = updateLook(next, look.id, { tags: swap(look.tags) });
+      store.set(next);
+      return { count, name };
+    },
     /**
      * Pictures dropped into the folder «Гардероб» become cards. The picture stays where it
      * lies: the card points at that file. The folder gives the shelf, gender and section

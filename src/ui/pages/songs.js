@@ -25,6 +25,8 @@ export function createSongsPages(ctx) {
   const EMPTY_DRAFT = { title: '', artist: '', aliases: '', keys: '', mood: '', sound: '', lyrics: '', folderId: '' };
   let draft = { ...EMPTY_DRAFT };
   let adding = false;
+  /** «Найти по названию»: what is typed, what was found, what is being waited for. */
+  let search = { query: '', found: null, busy: '', note: '', bad: false };
   let probe = '';
   let sheet = ''; // the little window over the page: 'settings' | 'probe'
   // the settings and the check of recognition live behind two small buttons of the header
@@ -93,6 +95,58 @@ export function createSongsPages(ctx) {
     return element('div', { className: 'card' }, [element('h3', { text: 'Проверить узнавание' }), area, result]);
   }
 
+  // ---- Find by the title -----------------------------------------------------------
+
+  async function find() {
+    const query = search.query.trim();
+    if (!query || search.busy) return;
+    search = { query, found: null, busy: 'Ищу песню…', note: '', bad: false };
+    render();
+    try {
+      const found = await invoke('onSongSearch', { query });
+      search = { ...search, busy: '', found, note: found.length ? '' : 'Ничего не нашлось. Попробуйте добавить исполнителя или заполните песню вручную.' };
+    } catch (error) {
+      search = { ...search, busy: '', note: `Поиск не удался: ${error?.message || error}`, bad: true };
+    }
+    render();
+  }
+
+  /** The artist and the words come from the base as they are; how it feels and sounds is asked from the model. */
+  async function take(choice) {
+    if (search.busy) return;
+    const filled = { ...draft, title: choice.title, artist: choice.artist, lyrics: choice.lyrics, mood: '', sound: '' };
+    draft = filled;
+    search = { ...search, found: null, busy: 'Модель думает: описывает атмосферу и звучание…', note: '', bad: false };
+    render();
+    try {
+      const { mood, sound } = await invoke('onSongDescribe', { title: choice.title, artist: choice.artist, lyrics: choice.lyrics });
+      // cancelled or saved meanwhile: the answer belongs to nothing
+      if (draft !== filled) return;
+      filled.mood ||= mood;
+      filled.sound ||= sound;
+      search = { ...search, busy: '', note: sound ? 'Готово. Проверьте описание перед сохранением: саму песню модель не слышит.' : 'Как звучит эта запись, модель не знает: мелодию опишите сами.' };
+    } catch (error) {
+      if (draft !== filled) return;
+      search = { ...search, busy: '', note: `Слова подставлены, а описание не вышло: ${error?.message || error}`, bad: true };
+    }
+    render();
+  }
+
+  function renderSearch() {
+    const input = element('input', { type: 'search', value: search.query, placeholder: 'Название и исполнитель: Кукушка Кино', 'aria-label': 'Найти песню по названию' });
+    input.addEventListener('input', () => { search.query = input.value; });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); find(); } });
+    const go = button('Найти по названию', 'btn small', find, 'Исполнитель и слова берутся из открытой базы lrclib.net, атмосферу и звучание описывает модель');
+    go.disabled = Boolean(search.busy);
+    const time = seconds => (seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '');
+    return element('div', { className: 'ku-songs-find' }, [
+      element('div', { className: 'ku-songs-find-row' }, [input, go]),
+      search.busy ? element('div', { className: 'ku-genbadge', role: 'status' }, [element('span', { className: 'ku-genspin', 'aria-hidden': 'true' }), element('span', { text: search.busy })]) : null,
+      search.note ? element('p', { className: search.bad ? 'ku-gerror' : 'ku-small muted', role: 'status', text: search.note }) : null,
+      ...(search.found ?? []).map(choice => button(`${songLabel(choice)}${[choice.album, time(choice.duration)].filter(Boolean).length ? ` (${[choice.album, time(choice.duration)].filter(Boolean).join(', ')})` : ''}`, 'btn small ku-songs-choice', () => take(choice))),
+    ]);
+  }
+
   // ---- Add -----------------------------------------------------------------------
 
   function renderAdd() {
@@ -118,12 +172,14 @@ export function createSongsPages(ctx) {
       const song = await invoke('onSongAdd', { ...draft, aliases: listOf(draft.aliases), keys: listOf(draft.keys) });
       if (song?.id) open.add(song.id);
       draft = { ...EMPTY_DRAFT, folderId: draft.folderId };
+      search = { query: '', found: null, busy: '', note: '', bad: false };
       adding = false;
       render();
     }, 'Песня добавлена.');
-    const cancel = () => { draft = { ...EMPTY_DRAFT, folderId: draft.folderId }; adding = false; render(); };
+    const cancel = () => { draft = { ...EMPTY_DRAFT, folderId: draft.folderId }; search = { query: '', found: null, busy: '', note: '', bad: false }; adding = false; render(); };
     return element('div', { className: 'card' }, [
       element('h3', { text: 'Новая песня' }),
+      renderSearch(),
       element('div', { className: 'ku-songs-head' }, [input('title', 'Название: Ласточка', 'Название песни'), input('artist', 'Кто поёт (можно пусто)', 'Исполнитель'), folder]),
       field('Другие названия', 'Через запятую: перевод, сокращение, латиница.', input('aliases', 'Через запятую', 'Другие названия')),
       field('Атмосфера', 'Что это за песня по ощущению: светлая грусть, злость, ночной разговор.', area('mood', 3, 'Например: светлая грусть, как расставание на вокзале.', 'Атмосфера песни')),
@@ -322,5 +378,9 @@ export const SONGS_STYLE = `
 .ku-songs .field small{font-size:11px}
 .ku-songs textarea{width:100%}
 .ku-songs-probe{margin:6px 0 0;color:var(--k-muted)}
+.ku-songs-find{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.ku-songs-find-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.ku-songs-find input{min-width:0;width:100%}
+.ku-songs .ku-songs-choice{text-align:left;justify-content:flex-start;white-space:normal}
 @container (max-width:560px){.ku-songs-add,.ku-songs-head{grid-template-columns:1fr}}
 `;

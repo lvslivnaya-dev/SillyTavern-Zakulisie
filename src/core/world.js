@@ -32,7 +32,6 @@
 
 import { cleanWeather } from './weather.js';
 import { nextHeat } from './heat.js';
-import { nextStage } from './intimacy-stage.js';
 import { MAKEOVER_LIMIT, cleanMakeover } from './makeover.js';
 import { markVital } from './vitals.js';
 import { QUEST_OPERATION_TYPES, applyQuestMutation, forgetQuestEntity, mergeQuestEntity, validateQuests } from './quests.js';
@@ -114,6 +113,7 @@ function dayNumber(value) {
 function worldOf(next) {
   next.world ??= emptyWorld();
   const world = next.world;
+  delete world.intimacy; // the stage of the retired dice
   world.clock ??= { label: '', day: 0, time: '', part: '' };
   world.clock.time ??= '';
   world.locations ??= [];
@@ -283,9 +283,8 @@ export function applyWorldMutation(next, operation) {
       break;
     }
     case 'intimacy.set': {
-      // { stage } sets, { delta: ±1 } steps, { lock } holds the ladder, { clear } ends the scene (core/intimacy-stage.js).
-      const intimacy = nextStage(world.intimacy, payload);
-      if (intimacy) world.intimacy = intimacy; else delete world.intimacy;
+      // Retired with the intimacy dice (2027-01-01): old chats still carry these records; they only drop what they once set.
+      delete world.intimacy;
       break;
     }
     case 'location.add': {

@@ -22,7 +22,6 @@ export const SETTINGS_MENU = Object.freeze([
   { title: 'Вспомогательное соединение', open: 'k-models' },
   { title: 'Что получает модель', open: 'k-prompt' },
   { title: 'Данные', open: 'k-data' },
-  { title: 'Кубик', open: 'k-dice' },
   { title: 'Отношения', open: 'relgraph' },
   { title: 'Нити', open: 'threads' },
   { title: 'Слива', open: 'peek' },

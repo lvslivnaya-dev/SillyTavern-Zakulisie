@@ -327,65 +327,6 @@ test('«Время» holds the clock: type the time, change the day by a double 
   } finally { overlay.unmount(); }
 });
 
-test('the dice appear in «Сцена» only in an intimate scene; options are chips, the chosen ones burn, your own can be added', async () => {
-  const calls = [];
-  const groups = [
-    { id: 'initiative', label: 'Кто ведёт', icon: '👑', multi: false, options: [{ id: 'npc:ran', text: 'ведёт Ран' }, { id: 'npc:mikey', text: 'ведёт Майки' }] },
-    { id: 'act', label: 'Тип секса', icon: '🔥', multi: true, options: [{ id: 'vaginal', text: 'вагинальный' }, { id: 'oral-asks', text: 'оральный: просит персону' }, { id: 'oral-demands', text: 'оральный: требует от персоны, нажимает' }] },
-  ];
-  const dice = (picks, extra = {}) => ({ groups, picks, locked: [], sent: false, ...extra });
-  const overlay = mountChatOverlay({
-    onTogglePresent: () => {}, onLeak: () => {},
-    onDiceRoll: payload => { calls.push(['roll', payload]); },
-    onDiceToggle: payload => { calls.push(['pick', payload]); },
-    onDiceLock: payload => { calls.push(['lock', payload]); },
-    onDiceAdd: payload => { calls.push(['add', payload]); },
-    onDiceSend: () => { calls.push(['send']); },
-    onDiceClear: () => { calls.push(['clear']); },
-  });
-  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
-  try {
-    overlay.render(view({ sceneMode: 'calm', dice: null, director: { open: true } }));
-    const bar = withDock(document.getElementById('ku-scene-chips'));
-    assert.equal(document.querySelector('#ku-scene-chips .ku-dice-chip'), null, 'no dice in a calm scene');
-    overlay.render(view({ sceneMode: 'intim', dice: dice([]), director: { open: true } }));
-    tileOf(bar, 'Кубик').click();
-    const chips = () => [...document.querySelectorAll('#ku-scene-chips .ku-dice-chip')];
-    assert.deepEqual(chips().map(chip => chip.textContent), ['ведёт Ран', 'ведёт Майки', 'вагинальный', 'оральный: просит персону', 'оральный: требует от персоны, нажимает']);
-    assert.equal(chips().filter(chip => chip.classList.contains('on')).length, 0);
-    // The oral options that the persona is asked for and pressed into are there.
-    chips()[3].click();
-    await settle();
-    assert.deepEqual(calls.at(-1), ['pick', { group: 'act', option: 'oral-asks' }]);
-    // What came back as chosen burns (two in a multi group).
-    overlay.render(view({ sceneMode: 'intim', dice: dice([{ group: 'initiative', id: 'npc:ran', text: 'ведёт Ран' }, { group: 'act', id: 'vaginal', text: 'вагинальный' }, { group: 'act', id: 'oral-asks', text: 'оральный: просит персону' }]), director: { open: true } }));
-    assert.deepEqual(chips().filter(chip => chip.classList.contains('on')).map(chip => chip.textContent), ['ведёт Ран', 'вагинальный', 'оральный: просит персону']);
-    assert.deepEqual(chips().filter(chip => chip.getAttribute('aria-pressed') === 'true').length, 3);
-    // Roll, lock, re-roll a group, send, clear.
-    const press = label => [...document.querySelectorAll('#ku-scene-chips .ku-dir-dice button')].find(item => item.textContent.startsWith(label));
-    press('🎲 Перебросить').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['roll', { only: '' }]);
-    [...document.querySelectorAll('#ku-scene-chips .ku-dir-dice-row')][1].querySelector('[data-ku-action="dir-dice-lock"]').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['lock', { group: 'act' }]);
-    [...document.querySelectorAll('#ku-scene-chips .ku-dir-dice-row')][0].querySelector('[data-ku-action="dir-dice-roll"]').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['roll', { only: 'initiative' }]);
-    press('▶ Отправить').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['send']);
-    press('Сбросить').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['clear']);
-    // Her own option: «+» opens a field, Enter adds it to the group.
-    [...document.querySelectorAll('#ku-scene-chips .ku-dir-dice-row')][1].querySelector('[data-ku-action="dir-dice-add-open"]').click();
-    const field = document.querySelector('#ku-scene-chips [data-ku-field="dice-add"]');
-    field.value = 'с повязкой на глазах';
-    field.dispatchEvent(new window.Event('input', { bubbles: true }));
-    field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await settle();
-    assert.deepEqual(calls.at(-1), ['add', { group: 'act', text: 'с повязкой на глазах' }]);
-    assert.equal(document.querySelector('#ku-scene-chips [data-ku-field="dice-add"]'), null, 'the field folds after');
-    // A sent roll is shown as sent.
-    overlay.render(view({ sceneMode: 'intim', dice: dice([{ group: 'act', id: 'vaginal', text: 'вагинальный' }], { sent: true }), director: { open: true } }));
-  } finally { overlay.unmount(); }
-});
 
 test('the quests tile lists what is in play: tick the current step, bring it in, open the page', async () => {
   const calls = [];
@@ -468,7 +409,7 @@ test('there is no strip above the message box; «Что уходит модел�
   const overlay = mountChatOverlay({ onTogglePresent: () => {}, onLeak: () => {}, onToggleOpen: open => toggles.push(open) });
   try {
     overlay.render(view({ time: 'вт 22:20', location: 'палуба', director: { open: false, cues: [{ id: 'c1', badge: '⚡', label: 'Событие: шторм', used: false, wait: 0 }] },
-      sceneMode: 'intim', dice: { groups: [], picks: [{ group: 'mood', id: 'j', text: 'с ревностью', ahead: false }], locked: [], sent: false, stage: { id: 'touch', label: 'Касания', ru: 'только касания', note: 'тихо', stages: [] } } }));
+      sceneMode: 'intim' }));
     assert.equal(document.getElementById('ku-scene-strip'), null, 'no strip above the message box: the drawer has all of it');
     const sent = view2 => {
       overlay.render(view2);
@@ -476,15 +417,13 @@ test('there is no strip above the message box; «Что уходит модел�
       if (!bar.querySelector('.ku-dir-sent')) openPage(bar, 'Что уходит');
       return bar.querySelector('.ku-dir-sent');
     };
-    const card = sent(view({ director: { open: true, cues: [{ id: 'c1', badge: '⚡', label: 'Событие: шторм', used: false, wait: 0 }] },
-      dice: { groups: [], picks: [{ group: 'mood', id: 'j', text: 'с ревностью', ahead: false }], locked: [], sent: false, stage: { id: 'touch', label: 'Касания', ru: 'только касания', note: 'тихо', stages: [] } } }));
-    assert.match(card.querySelector('.ku-ss-out').textContent, /Уйдёт модели: .*Касания: только касания · заметка: тихо.*с ревностью \(не отправлен\)/, 'the stage and the roll');
+    const card = sent(view({ director: { open: true, cues: [{ id: 'c1', badge: '⚡', label: 'Событие: шторм', used: false, wait: 0 }] } }));
     assert.match(card.parentElement.querySelector('.ku-dir-queue').textContent, /Событие: шторм/, 'the queued directions are listed here, with a cross each');
     assert.match(sent(view({ director: { open: true } })).querySelector('.ku-ss-out').textContent, /ничего заготовленного/);
     assert.equal(sent(view({ director: { open: true } })).querySelector('.ku-ss-last'), null, 'nothing was sent yet');
-    assert.match(sent(view({ director: { open: true }, lastSent: { stage: { label: 'Касания', note: 'тихо' }, cues: ['⚡ Событие: шторм'] } })).querySelector('.ku-ss-last').textContent, /В последний запрос ушло: стадия «Касания», заметка «тихо» · ⚡ Событие: шторм/);
-    assert.match(sent(view({ director: { open: true }, lastSent: { stage: null, cues: [] } })).querySelector('.ku-ss-last').textContent, /ничего от Закулисья, кроме обычной сцены/);
-    const lib = sent(view({ director: { open: true }, lastSent: { stage: null, cues: [], cards: [{ name: 'Инуи', sent: ['Голос'], held: [{ title: 'Внешность', why: 'уже была' }] }, { name: 'Кокону', sent: [], held: [] }], place: { name: 'Кафе', parts: ['описание'] }, things: ['Шарф'], noCard: [{ name: 'Изана', inLibrary: true }, { name: 'Кай', inLibrary: false }] } })).querySelector('.ku-ss-lib');
+    assert.match(sent(view({ director: { open: true }, lastSent: { cues: ['⚡ Событие: шторм'] } })).querySelector('.ku-ss-last').textContent, /В последний запрос ушло: ⚡ Событие: шторм/);
+    assert.match(sent(view({ director: { open: true }, lastSent: { cues: [] } })).querySelector('.ku-ss-last').textContent, /ничего от Закулисья, кроме обычной сцены/);
+    const lib = sent(view({ director: { open: true }, lastSent: { cues: [], cards: [{ name: 'Инуи', sent: ['Голос'], held: [{ title: 'Внешность', why: 'уже была' }] }, { name: 'Кокону', sent: [], held: [] }], place: { name: 'Кафе', parts: ['описание'] }, things: ['Шарф'], noCard: [{ name: 'Изана', inLibrary: true }, { name: 'Кай', inLibrary: false }] } })).querySelector('.ku-ss-lib');
     assert.match(lib.textContent, /Из библиотеки ушло: .*Инуи: Голос.*Кокону: ничего.*Кафе: описание.*Шарф/, 'which entries of the library went with the request');
     assert.match(lib.textContent, /Изана: карточка есть, но не подключена к нему.*Кай: карточки нет/, 'who is on stage but has no card in the request, and why');
     assert.match(lib.querySelector('.ku-ss-tag').title, /Не ушло: Внешность \(уже была\)/, 'and why the rest did not');
@@ -827,7 +766,7 @@ test('the one drawer has its column in the set order; «Пнуть» is at the f
   try {
     overlay.render(view({ director: { open: true }, sceneMode: 'intim', cycle: { name: 'Уно' } }));
     const names = selector => [...document.querySelectorAll(selector)].map(item => item.textContent);
-    assert.deepEqual(names('#ku-hud-right .ku-tile-name'), ['Секреты', 'Квесты', 'Настройка', 'Сцена', 'Кубик', 'Медиа', 'Состояние', 'Одежда', 'Нити', 'Интим', 'Мелочи', 'Время', 'Пнуть'], 'secrets, under them the quests, then the settings, then the other pages: all are icons on the right');
+    assert.deepEqual(names('#ku-hud-right .ku-tile-name'), ['Секреты', 'Квесты', 'Настройка', 'Сцена', 'Медиа', 'Состояние', 'Одежда', 'Нити', 'Интим', 'Мелочи', 'Время', 'Пнуть'], 'secrets, under them the quests, then the settings, then the other pages: all are icons on the right');
     assert.deepEqual(names('#ku-dock .ku-dk-head .ku-tile-name'), ['Новый кадр'], 'a new frame is a drawer of the dock, not an icon');
     const left = withDock(document.getElementById('ku-scene-chips'));
     assert.ok(left.querySelector('.ku-rail2 > .pud-sidebar'), 'the small buttons of Закулисье live under the tiles');
@@ -1195,51 +1134,3 @@ test('the weather card of the drawer has a climate list; choosing one is sent wi
   } finally { overlay.unmount(); }
 });
 
-test('«Близость» in the dock: the ladder, the people with roles, a line per group that unfolds, the roll and «авто»', async () => {
-  const calls = [];
-  const groups = [
-    { id: 'initiative', label: 'Кто ведёт', icon: '👑', multi: true, options: [{ id: 'npc:ran', text: 'ведёт Ран' }] },
-    { id: 'act', label: 'Тип секса', icon: '🔥', multi: true, options: [{ id: 'vaginal', text: 'вагинальный' }, { id: 'manual', text: 'руками' }] },
-    { id: 'pace', label: 'Темп', icon: '🕰', multi: false, options: [{ id: 'tender', text: 'нежно' }] },
-  ];
-  const stages = [{ id: 'spark', label: 'Искра', icon: '✨', hint: 'взгляды' }, { id: 'touch', label: 'Касания', icon: '🤝', hint: 'касания' }];
-  const dice = { groups, picks: [{ group: 'act', id: 'manual', text: 'руками' }], locked: [], sent: false, autoEach: false, stage: { id: 'touch', label: 'Касания', hint: 'касания', lock: false, stages },
-    people: [{ id: 'ran', name: 'Ран', role: '' }, { id: 'mikey', name: 'Майки', role: 'watch' }] };
-  const overlay = mountChatOverlay({
-    onTogglePresent: () => {}, onLeak: () => {},
-    onDiceRoll: payload => { calls.push(['roll', payload]); },
-    onDiceToggle: payload => { calls.push(['pick', payload]); },
-    onDiceLock: payload => { calls.push(['lock', payload]); },
-    onDiceRole: payload => { calls.push(['role', payload]); },
-    onDiceAuto: () => { calls.push(['auto']); },
-    onStage: payload => { calls.push(['stage', payload]); },
-  });
-  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
-  try {
-    overlay.render(view({ sceneMode: 'calm', dice: null, director: { open: true } }));
-    assert.ok(![...document.querySelectorAll('#ku-dock .ku-dk-head .ku-tile-name')].some(item => item.textContent === 'Близость'), 'no drawer in a calm scene');
-    overlay.render(view({ sceneMode: 'intim', dice, director: { open: true } }));
-    const head = [...document.querySelectorAll('#ku-dock .ku-dk-head')].find(item => item.textContent.includes('Близость'));
-    assert.ok(head, 'the drawer is in the dock');
-    head.click();
-    assert.equal(document.querySelectorAll('#ku-dock .ku-db-st[data-ku-action="dir-stage"]').length, 2);
-    document.querySelector('#ku-dock .ku-db-st[data-ku-action="dir-stage"]').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['stage', { stage: 'spark' }]);
-    assert.deepEqual([...document.querySelectorAll('#ku-dock .ku-db-who .ku-db-nm')].map(item => item.textContent), ['Ран', 'Майки']);
-    document.querySelector('#ku-dock .ku-db-who').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['role', { id: 'ran' }]);
-    // «Кто ведёт» is the roles, not a line; the other groups are lines with the picked values
-    const lines = [...document.querySelectorAll('#ku-dock .ku-db-line')];
-    assert.equal(lines.length, 2);
-    assert.match(lines[0].textContent, /Тип секса.*руками/);
-    assert.equal(document.querySelectorAll('#ku-dock .ku-db-opt').length, 0, 'folded: no options');
-    lines[0].querySelector('.ku-db-val').click();
-    assert.deepEqual([...document.querySelectorAll('#ku-dock .ku-db-opt')].map(item => item.textContent), ['вагинальный', 'руками']);
-    document.querySelector('#ku-dock .ku-db-opt').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['pick', { group: 'act', option: 'vaginal' }]);
-    document.querySelector('#ku-dock .ku-db-roll').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['roll', { only: '' }]);
-    document.querySelector('#ku-dock .ku-db-auto').click(); await settle();
-    assert.deepEqual(calls.at(-1), ['auto']);
-  } finally { overlay.unmount(); }
-});

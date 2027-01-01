@@ -36,7 +36,12 @@ function personFields(data) {
   const forms = [].concat(data['склонения'] ?? data['падежи'] ?? []).map(line => clip(line, 400)).filter(Boolean);
   // «убрать_разделы»: sections of the card to be removed whole
   const drop = [].concat(data['убрать_разделы'] ?? data['убрать разделы'] ?? []).map(title => clip(title, 120)).filter(Boolean);
-  return { ...(gender ? { genderText: gender } : {}), ...(birthday ? { birthdayText: birthday } : {}), ...(forms.length ? { formsText: forms } : {}), ...(drop.length ? { dropSections: drop } : {}) };
+  // «возраст», «рост» (см), «вес» (кг): the numbers of the card's own fields, as written
+  const age = first('возраст') || first('age');
+  const height = first('рост') || first('height');
+  const weight = first('вес') || first('weight');
+  const body = { ...(age ? { age } : {}), ...(height ? { height } : {}), ...(weight ? { weight } : {}) };
+  return { ...(gender ? { genderText: gender } : {}), ...(birthday ? { birthdayText: birthday } : {}), ...(Object.keys(body).length ? { bodyText: body } : {}), ...(forms.length ? { formsText: forms } : {}), ...(drop.length ? { dropSections: drop } : {}) };
 }
 
 /** Questions of the questionnaire left unanswered («- **Имя:** » and nothing after it) are not text. */

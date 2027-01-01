@@ -32,7 +32,6 @@ import { ALBUM_STYLE, createAlbumPages } from './pages/album.js';
 import { SETUP_STYLE, createSetupPage } from './pages/setup.js';
 import { PERSONA_CARD_STYLE, createPersonaCardPage } from './pages/persona-card.js';
 import { WEATHER_STYLE, createWeatherPages } from './pages/weather.js';
-import { DICE_STYLE, createDicePages } from './pages/dice.js';
 import { QUESTS_STYLE, createQuestsPages } from './pages/quests.js';
 import { ENCYCLOPEDIA_STYLE, createEncyclopediaPages } from './pages/encyclopedia.js';
 import { createEncyclopediaToolPages } from './pages/encyclopedia-tools.js';
@@ -50,7 +49,7 @@ const TABS = NAV_TABS;
 const PAGE_TITLES = Object.freeze({
   scene: 'Сейчас', characters: 'Персонажи', persona: 'Персона', leaks: 'Проверка ответов', events: 'Лента событий', secrets: 'Секреты',
   chronicle: 'Хроника', encyclopedia: 'Энциклопедия миров', emap: 'Карта', egraph: 'Связи', places: 'Локации', items: 'Вещи', cards: 'Библиотека персонажей', wardrobe: 'Гардероб', calendar: 'Календарь',
-  weather: 'Погода', dice: 'Кубик близости', names: 'Имена', songs: 'Песни', player: 'Плеер', album: 'Альбом', quests: 'Квесты', setup: 'Настройка чата',
+  weather: 'Погода', names: 'Имена', songs: 'Песни', player: 'Плеер', album: 'Альбом', quests: 'Квесты', setup: 'Настройка чата',
   overview: 'Все отношения', headcanons: 'Между ними',
   help: 'Справочник', journal: 'История изменений', settings: 'Настройки',
 });
@@ -86,7 +85,7 @@ export function createRelationshipStudio(options = {}) {
   /** The window carried out to a window of the browser of its own (shared/popout.js), or null. */
   let popped = null;
 
-  const style = element('style', { text: STYLE + KNOWLEDGE_STYLE + SETTINGS_STYLE + WORLD_STYLE + WARDROBE_STYLE + LIBRARY_STYLE + CALENDAR_STYLE + CALENDAR_BUILDER_STYLE + NAMES_STYLE + SONGS_STYLE + TAGS_STYLE + TAG_MANAGER_STYLE + MEDIA_STYLE + ALBUM_STYLE + SETUP_STYLE + PERSONA_CARD_STYLE + WEATHER_STYLE + DICE_STYLE + QUESTS_STYLE + ENCYCLOPEDIA_STYLE + HELP_STYLE + `
+  const style = element('style', { text: STYLE + KNOWLEDGE_STYLE + SETTINGS_STYLE + WORLD_STYLE + WARDROBE_STYLE + LIBRARY_STYLE + CALENDAR_STYLE + CALENDAR_BUILDER_STYLE + NAMES_STYLE + SONGS_STYLE + TAGS_STYLE + TAG_MANAGER_STYLE + MEDIA_STYLE + ALBUM_STYLE + SETUP_STYLE + PERSONA_CARD_STYLE + WEATHER_STYLE + QUESTS_STYLE + ENCYCLOPEDIA_STYLE + HELP_STYLE + `
     .relationship-card{min-width:0;overflow:hidden}.relationship-card .grid{display:flex;flex-direction:column;gap:14px}.relationship-card .card{min-width:0;width:100%;position:static;grid-area:auto}.relationship-card .metric{grid-template-columns:minmax(80px,110px) minmax(0,1fr) 42px}.relationship-card input[type=range]{min-width:0;width:100%}.item p{overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.chips .active{border-color:var(--rs-accent)}.triangle-edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.header{flex-wrap:wrap}
     input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;accent-color:var(--rs-accent)}
     input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:4px;background:var(--rs-track);border:1px solid var(--rs-line)}
@@ -564,7 +563,7 @@ export function createRelationshipStudio(options = {}) {
   let pageStale = false;
   function drawPage() {
     pageStale = false;
-    const pages = { help: renderHelp, leaks: renderChecks, dice: renderDice, names: renderNames, setup: renderSetup, journal: renderJournal, settings: renderSettings };
+    const pages = { help: renderHelp, leaks: renderChecks, names: renderNames, setup: renderSetup, journal: renderJournal, settings: renderSettings };
     const content = element('main', { className: 'content page-embed' });
     try { content.append(pages[tab]?.() ?? element('div', { className: 'empty', text: 'Страница не найдена.' })); }
     catch (error) { console.error('[Kulisy] The embedded page failed.', error); content.append(element('div', { className: 'empty', text: 'Не получилось показать страницу.' })); }
@@ -848,7 +847,7 @@ export function createRelationshipStudio(options = {}) {
       ...(tab === 'overview' ? [element('span', { className: 'muted', text: 'Направление важно: обратная связь редактируется отдельно.' })] : []),
     ]);
     if (scope.tabs.length !== 1) content.append(hero);
-    const knowledgePage = { scene: renderNow, characters: renderCharacters, events: renderEvents, secrets: renderSecrets, leaks: renderChecks, chronicle: renderChronicle, places: renderPlaces, encyclopedia: renderEncyclopedia, emap: renderEncyclopediaMap, egraph: renderEncyclopediaGraph, help: renderHelp, cards: renderCards, wardrobe: renderWardrobe, calendar: renderCalendar, names: renderNames, songs: renderSongs, player: renderPlayer, album: renderAlbum, weather: renderWeather, dice: renderDice, quests: renderQuests, setup: renderSetup }[tab];
+    const knowledgePage = { scene: renderNow, characters: renderCharacters, events: renderEvents, secrets: renderSecrets, leaks: renderChecks, chronicle: renderChronicle, places: renderPlaces, encyclopedia: renderEncyclopedia, emap: renderEncyclopediaMap, egraph: renderEncyclopediaGraph, help: renderHelp, cards: renderCards, wardrobe: renderWardrobe, calendar: renderCalendar, names: renderNames, songs: renderSongs, player: renderPlayer, album: renderAlbum, weather: renderWeather, quests: renderQuests, setup: renderSetup }[tab];
     if (knowledgePage) {
       // a page that fails must not take the whole window with it: the menu stays and other pages open
       try { content.append(knowledgePage()); } catch (error) {
@@ -998,7 +997,7 @@ export function createRelationshipStudio(options = {}) {
     get triangleSetupId() { return triangleSetupId; },
     set triangleSetupId(value) { triangleSetupId = value; },
   };
-  for (const create of [createDialogs, createCharactersPage, createOverviewPage, createRecordsPage, createTrianglesPage, createSystemPages, createKnowledgePages, createWorldPages, createWardrobePages, createLibraryPages, createCalendarPages, createNamesPages, createSongsPages, createMediaPages, createAlbumPages, createSetupPage, createPersonaCardPage, createWeatherPages, createDicePages, createQuestsPages, createEncyclopediaPages, createEncyclopediaToolPages, createHelpPage]) Object.assign(ctx, create(ctx));
+  for (const create of [createDialogs, createCharactersPage, createOverviewPage, createRecordsPage, createTrianglesPage, createSystemPages, createKnowledgePages, createWorldPages, createWardrobePages, createLibraryPages, createCalendarPages, createNamesPages, createSongsPages, createMediaPages, createAlbumPages, createSetupPage, createPersonaCardPage, createWeatherPages, createQuestsPages, createEncyclopediaPages, createEncyclopediaToolPages, createHelpPage]) Object.assign(ctx, create(ctx));
   cleanups.push(() => ctx.destroyWardrobe?.(), () => ctx.destroyLibrary?.());
   const pillTimer = setInterval(refreshPill, 700);
   pillTimer?.unref?.(); // a test process may end while the page is still «open»
@@ -1007,7 +1006,7 @@ export function createRelationshipStudio(options = {}) {
     renderFactorsDialog, renderTriangleDialog, renderAllRelationships, renderCollection, renderJournal,
     renderTriangles, renderSettings,
     renderCharacters, renderEvents, renderSecrets,
-    renderNow, renderPlaces, renderCards, renderPersonas, renderEmbeddedCard, renderChronicle, renderChecks, renderWardrobe, renderCalendar, renderNames, renderSongs, renderPlayer, renderAlbum, renderSetup, renderPersonaCard, renderWeather, renderDice, renderQuests, renderEncyclopedia, renderEncyclopediaMap, renderEncyclopediaGraph, renderHelp,
+    renderNow, renderPlaces, renderCards, renderPersonas, renderEmbeddedCard, renderChronicle, renderChecks, renderWardrobe, renderCalendar, renderNames, renderSongs, renderPlayer, renderAlbum, renderSetup, renderPersonaCard, renderWeather, renderQuests, renderEncyclopedia, renderEncyclopediaMap, renderEncyclopediaGraph, renderHelp,
   } = ctx;
 
   document.addEventListener('keydown', onKeyDown);

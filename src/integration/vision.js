@@ -13,6 +13,7 @@
 import { NO_VOICE_EFFECT, stripVoiceEffects } from '../core/voice-text.js';
 import { auxGenerate, sendByProfile } from './llm.js';
 import { PLACED_CATEGORIES, WARDROBE_CATEGORIES } from '../core/index.js';
+import { tagRules } from '../core/wardrobe-tags.js';
 
 /** A 16×16 red square: enough to check that a model sees pictures at all. */
 export const TEST_IMAGE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGO4oKBAEmIY1TCqQWHYagAAS38QED44ZPAAAAAASUVORK5CYII=';
@@ -38,11 +39,11 @@ export const SECTION_SCOPE = Object.freeze({
   outerwear: 'the OUTER LAYER only (coat, jacket, blazer, cardigan, kimono, cape, uniform coat, vest worn over clothes). Leave out what is worn under it, trousers, shoes, hair, skin, body.',
   underwear: 'the UNDERWEAR, lingerie, nightwear, socks, tights or stockings only. Leave out other clothing, hair, skin and the body itself; describe the garment, never the body.',
   shoes: 'the SHOES only (shoes, boots, sneakers, sandals, heels). Leave out socks, tights, trousers, the legs.',
-  headwear: 'the HEADWEAR only (hat, cap, beanie, beret, helmet, bandana or scarf worn on the head, a hood that is a separate piece). Leave out the hair, the face and clothing.',
+  headwear: 'the HEADWEAR only (hat, cap, beanie, beret, helmet, bandana or scarf worn on the head, a hood that is a separate piece), with its veil, flowers and other trimmings. Leave out the hair, the face and clothing.',
   bags: 'the BAG only (handbag, backpack, shoulder bag, clutch, sports bag), with its charms and straps. Leave out clothing, hands, the body.',
   jewelry: 'the JEWELLERY only (earrings, piercings, necklaces, chains, pendants, rings, bracelets, anklets, brooches). Leave out hair accessories (they belong to the hairstyle), the nails, clothing, skin, the body.',
-  accessories: 'the ACCESSORY only (belt, gloves, scarf, tie, glasses, watch, mask, armband, choker made of fabric, suspenders). Leave out clothing it is worn with, hair, skin, the body.',
-  makeup: 'the MAKE-UP only: eyes (shadow, liner, lashes), brows if styled, lips, blush, highlight, contour — products, colours, finish, placement. Leave out the nails (they have their own section), natural skin tone, face shape, eye colour, tattoos, hair, jewellery and clothing.',
+  accessories: 'the ACCESSORY only (belt, gloves, scarf, tie, glasses, watch, mask, armband, choker made of fabric, suspenders, veil, umbrella, parasol, fan, or any other thing the picture is mainly about: a card in this section always describes that main object). Leave out clothing it is worn with, hair, skin, the body, a mannequin or a wig.',
+  makeup: 'the MAKE-UP only: eyes (shadow, liner, lashes), lips, blush, highlight, contour — products, colours, finish, placement. NEVER mention the eyebrows. Leave out the nails (they have their own section), natural skin tone, face shape, eye colour, tattoos, hair, jewellery and clothing.',
   nails: 'the MANICURE only: nail length and shape (almond, square, stiletto…), colour, finish (glossy, matte, chrome), design and nail art, extensions or press-ons, decorations on the nails. Leave out rings, bracelets, the hands themselves, skin tone, tattoos and clothing.',
   tattoos: 'the TATTOOS only: what each design shows, its style (fine line, blackwork, colour, Japanese irezumi, lettering…), colours, size and where it sits (the placement is part of the tattoo, e.g. "on the left forearm"). Leave out the body itself, skin tone, scars, piercings, jewellery, make-up, hair and clothing.',
   sets: 'the WHOLE OUTFIT shown together, as one card: every garment, the shoes and the accessories that are part of it, listed from top to bottom with colours and materials. Leave out the hair, make-up, skin, body, face, pose and background.',
@@ -68,14 +69,16 @@ export function describePrompt(category = null, { placement = '' } = {}) {
     return `You fill a card of a roleplay wardrobe from this picture. Section: ${category}. Describe ${scope}${where}
 ${NEVER}
 ${STYLE}
-Return JSON only: {"name":"short Russian name of this piece, 2-6 words${category === 'hair' ? ', without the hair colour' : ''}","gender":"female, unisex or male (unisex: worn by anyone the same way)","description":"Russian, 1-3 short factual sentences, at most 300 characters: ${contents}"}.`;
+${tagRules(category)}
+Return JSON only: {${tagRules(category) ? '"tags":["tags from the lists"],' : ''}"name":"short Russian name of this piece, 2-6 words${category === 'hair' ? ', without the hair colour' : ''}","gender":"female, unisex or male (unisex: worn by anyone the same way)","description":"Russian, 1-3 short factual sentences, at most 300 characters: ${contents}"}.`;
   }
   return `You fill a card of a roleplay wardrobe from this picture. First decide which ONE section the picture is about: ${CATEGORY_LIST}. A picture of a complete outfit the user wants as one card is "sets".
 Then describe only what that section covers:
 ${Object.entries(SECTION_SCOPE).map(([id, text]) => `- ${id}: ${text}`).join('\n')}
 ${NEVER}
 ${STYLE}
-Return JSON only: {"name":"short Russian name, 2-6 words","category":"the section ID","gender":"female, unisex or male (unisex: worn by anyone the same way)","description":"Russian, 1-3 short factual sentences, at most 300 characters: what it is, colour, material, cut or shape, notable details, how it is worn"}.`;
+${tagRules()}
+Return JSON only: {"tags":["tags from the lists"],"name":"short Russian name, 2-6 words","category":"the section ID","gender":"female, unisex or male (unisex: worn by anyone the same way)","description":"Russian, 1-3 short factual sentences, at most 300 characters: what it is, colour, material, cut or shape, notable details, how it is worn"}.`;
 }
 
 /** A picture of a place for the location library: the place itself, never the people in it. */
@@ -248,6 +251,7 @@ export function parseDescription(text) {
   if (!data) {
     // A model that ignored the format still gave a description: keep it as is.
     // But a reply that tried JSON and broke (reasoning, cut by the token limit) is not one.
+    if (/"description"\s*:\s*"\s*"\s*\}/.test(raw)) throw new Error('Модель ничего не описала: по её мнению, на картинке нет вещи из этого раздела. Проверьте подраздел карточки.');
     if (raw.includes('{')) throw new Error('Модель вернула размышления или обрезанный ответ вместо JSON. Увеличьте лимит токенов в «Настройки → Модели и API → Картинки» или выберите модель без размышлений.');
     if (UNSEEN.test(raw)) throw new Error(UNSEEN_ERROR);
     return { name: '', category: '', gender: '', description: dropUnseenRemarks(raw.replace(/^```\w*|```$/g, '')).slice(0, 3000) };
@@ -259,6 +263,7 @@ export function parseDescription(text) {
     category: categories.has(data.category) ? data.category : '',
     gender: ['female', 'unisex', 'male'].includes(data.gender) ? data.gender : '',
     description: dropUnseenRemarks(data.description).slice(0, 3000),
+    ...(Array.isArray(data.tags) ? { tags: data.tags.map(tag => String(tag ?? '').trim()).filter(Boolean).slice(0, 20) } : {}),
     ...(Array.isArray(data.traits) ? { traits: data.traits.map(trait => String(trait ?? '').trim()).filter(Boolean).slice(0, 8) } : {}),
   };
 }
@@ -269,7 +274,8 @@ export function parseDescription(text) {
  */
 function lastJsonObject(text) {
   const flat = text.replace(/\r?\n/g, ' ');
-  for (let start = flat.lastIndexOf('{'); start >= 0; start = flat.lastIndexOf('{', start - 1)) {
+  for (let start = flat.lastIndexOf('{'); start >= 0; start = start ? flat.lastIndexOf('{', start - 1) : -1) {
+    // At 0 there is nothing before: lastIndexOf(…, -1) would find the same brace for ever and hang the page.
     const end = closingBrace(flat, start);
     if (end < 0) continue;
     let parsed;

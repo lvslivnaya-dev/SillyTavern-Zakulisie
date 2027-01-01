@@ -40,6 +40,7 @@ import { entryTemplate, parseSet, serializeSet, typesForPrompt } from '../src/in
 import { TYPE_INFO } from '../src/core/worlds-hints.js';
 import { INBOX_FILE, INBOX_PARTS } from '../src/integration/inbox.js';
 import { genderOf, isCalendarNote, readBirthday, readCalendarNote } from '../src/integration/calendar-note.js';
+import { bodyFields } from '../src/core/intim.js';
 import { READY_SYSTEMS, normalizeSystems } from '../src/core/calendar-system.js';
 
 const args = process.argv.slice(2);
@@ -240,6 +241,8 @@ if (command === 'worlds') {
     const persona = asPersonas || file.path.split(/[\\/]/).includes(INBOX_PARTS.personas);
     const person = (persona ? draftFromPersonaNote : draftFromQuestionnaire)(file.path, file.text);
     if (person?.genderText && !genderOf(person.genderText)) { console.log(`ОШИБКА  ${file.path}\n    пол «${person.genderText}»: нужно «м» или «ж»`); errors.push(file); continue; }
+    const badBody = person?.bodyText ? Object.entries(person.bodyText).find(([key, value]) => !bodyFields({ [key]: value })[key]) : null;
+    if (badBody) { console.log(`ОШИБКА  ${file.path}\n    ${{ age: 'возраст', height: 'рост', weight: 'вес' }[badBody[0]]} «${badBody[1]}»: нужно число (рост в сантиметрах, вес в килограммах)`); errors.push(file); continue; }
     if (person?.birthdayText && birthSystem !== undefined && !readBirthday(person.birthdayText, birthSystem)) {
       console.log(`ОШИБКА  ${file.path}\n    день рождения «${person.birthdayText}» не день календаря ${birthSystem ? `«${birthSystem.name}» (месяцы: ${birthSystem.months.map(month => month.of || month.name).join(', ')})` : 'земного'}`);
       errors.push(file); continue;

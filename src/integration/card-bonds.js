@@ -14,6 +14,34 @@ export const bondsOf = card => (card?.sections ?? []).filter(isBond);
 export const bondTitle = name => `Отношения: ${String(name ?? '').trim()}`.slice(0, 80);
 export const makeBond = (card, text = '') => makeSection({ kind: 'relationships', about: card.id, title: bondTitle(card.name), text });
 
+/**
+ * Plates that came in as loose «Отношения: Имя» sections are tied to their cards, and a card with plates gets back the
+ * section «Отношения» the gallery lives in. → the list of cards, the same one when nothing was wrong.
+ */
+export function repairPlates(cards) {
+  let changed = false;
+  const result = cards.map(card => {
+    const people = cards.filter(other => other.id !== card.id && other.worldId === card.worldId);
+    let mended = false;
+    let sections = (card.sections ?? []).map(section => {
+      const name = !section.about && /^отношения\s*:\s*(.+)$/i.exec(section.title)?.[1];
+      const other = name && cardByName(name, people);
+      if (!other) return section;
+      mended = true;
+      return { ...section, kind: 'relationships', about: other.id };
+    });
+    if (sections.some(isBond) && !sections.some(section => section.kind === 'relationships' && !section.about)) {
+      const voice = sections.findIndex(section => section.kind === 'voice');
+      sections = sections.toSpliced(voice < 0 ? sections.length : voice + 1, 0, makeSection({ kind: 'relationships', title: 'Отношения', text: '' }));
+      mended = true;
+    }
+    if (!mended) return card;
+    changed = true;
+    return { ...card, sections };
+  });
+  return changed ? result : cards;
+}
+
 const rough = value => String(value ?? '').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\s-]/gu, ' ')
   .split(/\s+/).filter(Boolean).map(roughName);
 

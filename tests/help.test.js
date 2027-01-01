@@ -84,12 +84,12 @@ test('the sections of the help stand like the top bar: a button each, and inside
   assert.ok(byId.has('rail'), 'the drawer is a section of its own');
   assert.ok(!categories.flatMap(category => category.sections.flatMap(section => section.cards.map(card => card.id))).includes('start-help'), 'the card about the search and the own edits of the help is gone');
   // the settings go like their menu: a button, and its tab inside
-  assert.deepEqual(byId.get('settings').sections.map(item => item.title), ['Таверна', 'Помощники → Ассистенты и телефон', 'Помощники → Кнопки, промпты, повторы', 'Помощники → Имена', 'Модули', 'Диагностика и проверки', 'Вспомогательное соединение', 'Что получает модель', 'Данные', 'Кубик, отношения, нити, Слива', 'Оформление']);
+  assert.deepEqual(byId.get('settings').sections.map(item => item.title), ['Таверна', 'Помощники → Ассистенты и телефон', 'Помощники → Кнопки, промпты, повторы', 'Помощники → Имена', 'Модули', 'Диагностика и проверки', 'Вспомогательное соединение', 'Что получает модель', 'Данные', 'Отношения, нити, Слива', 'Оформление']);
   assert.ok(!byId.has('analysis') && !byId.has('world') && !byId.has('other'), 'the old mixed sections are gone and nothing is left over');
   const ids = categories.flatMap(category => category.sections.flatMap(section => section.cards.map(card => card.id)));
   assert.equal(new Set(ids).size, ids.length, 'a card stands in one place');
   assert.ok(!ids.includes('scene-heat'), 'the separate «Накал» card is gone');
-  for (const id of ['scene-rail', 'start-setup', 'rel-overview', 'w-dice', 'an-aux']) assert.ok(ids.includes(id), `the card ${id} is still there`);
+  for (const id of ['scene-rail', 'start-setup', 'rel-overview', 'an-aux']) assert.ok(ids.includes(id), `the card ${id} is still there`);
 });
 
 test('every card of the help has an id, a cover, a title and a short line; ids do not repeat; every type of record and every rule is explained', async () => {

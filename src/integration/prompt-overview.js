@@ -237,8 +237,6 @@ function readableScene(text) {
     if (plain && labels[plain[1]]) return { head: labels[plain[1]], text: plain[1] === 'time' ? humanTime(plain[2]) : plain[2] };
     const heat = /^scene heat:\s*(.*)$/.exec(line);
     if (heat) return { head: 'Накал сцены', text: heat[1] };
-    const stage = /^intimacy stage:\s*(.*)$/.exec(line);
-    if (stage) return { head: 'Стадия близости', text: stage[1] };
     return { head: '', text: line };
   });
   return { sections: [{ title: 'Состояние сцены', items }], rules };

@@ -1,17 +1,24 @@
-/** Теги вещей гардероба: несколько на вещь, без повторов, находятся поиском. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addCard, cleanTags, emptyWardrobe, hasTag, normalizeWardrobe, searchCards, updateCard, wardrobeTags } from '../src/core/index.js';
+import { lacksTags, mergeTags, respell, tagGroupsFor, tagRules } from '../src/core/wardrobe-tags.js';
+import { describePrompt, parseDescription } from '../src/integration/vision.js';
 
-test('tags: a line or a list, unique whatever the case, kept through loading, found by the search', () => {
-  assert.deepEqual(cleanTags('зима, Школа; зима,  '), ['зима', 'Школа']);
-  const made = addCard(emptyWardrobe(), { name: 'Шарф', tags: 'зима, вечер' });
-  let wardrobe = normalizeWardrobe(made.wardrobe);
-  assert.deepEqual(wardrobe.cards[0].tags, ['зима', 'вечер']);
-  assert.deepEqual(wardrobeTags(wardrobe), ['вечер', 'зима']);
-  assert.ok(hasTag(wardrobe.cards[0], 'ЗИМА'));
-  assert.equal(searchCards(wardrobe, 'вечер').length, 1);
-  wardrobe = updateCard(wardrobe, made.card.id, { tags: [] });
-  assert.equal(wardrobe.cards[0].tags, undefined);
-  assert.equal(updateCard(made.wardrobe, made.card.id, { name: 'Шарф 2' }).cards[0].tags.length, 2, 'another change leaves the tags');
+test('only listed words of the section are taken; a filled category stays; style is never empty', () => {
+  assert.deepEqual(mergeTags({ category: 'skirts', tags: [] }, ['милое', 'женственное', 'мини-юбка', 'худи', 'выдумка']), ['милое', 'женственное', 'мини-юбка']);
+  assert.deepEqual(mergeTags({ category: 'skirts', tags: ['моё', 'женств'] }, ['милое', 'холодное']), ['моё', 'женственное', 'холодное']);
+  assert.deepEqual(mergeTags({ category: 'top', tags: [] }, []), ['универсальное']);
+  assert.deepEqual(mergeTags({ category: 'weapons', tags: [] }, ['милое']), []);
+  assert.deepEqual(respell(['тепло', 'теплое']), ['теплое']);
+  assert.equal(lacksTags({ category: 'makeup', tags: ['милое'] }), true);
+  assert.equal(lacksTags({ category: 'makeup', tags: ['милое', 'губы'] }), false);
+  assert.equal(tagGroupsFor('gadgets').length, 0);
+});
+
+test('the request names the lists and no brows; the answer keeps the tags', () => {
+  assert.match(describePrompt('shoes'), /ботфорты/);
+  assert.doesNotMatch(describePrompt('shoes'), /мини-юбка/);
+  assert.match(describePrompt('makeup'), /NEVER mention the eyebrows/);
+  assert.doesNotMatch(describePrompt('makeup'), /brows if styled/);
+  assert.equal(tagRules('weapons'), '');
+  assert.deepEqual(parseDescription('{"name":"a","description":"b","tags":["милое"]}').tags, ['милое']);
 });

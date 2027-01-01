@@ -269,7 +269,6 @@ export default async api => {
   await safe('scene', async () => { await tab(leftY.scene); await tab(leftY.scene); await api.shot('x1'); await picture(api, 'rail-scene', { clip: L }); });
   await safe('chip', async () => { await click([360, 135]); await sleep(900); await picture(api, 'rail-kick', { clip: [0, 40, 425, 900] }); await click([360, 135]); });
   await safe('growth', async () => { await press(api, '📏 Рост'); await sleep(900); await picture(api, 'rail-height', { clip: [0, 40, 425, 860] }); await press(api, '📏 Рост'); });
-  await safe('near', async () => { await press(api, '🔥 Близость'); await sleep(1200); await press(api, 'css:button[title*="Кубик"]').catch(async () => click([40, 172])); await sleep(900); await picture(api, 'rail-dice', { clip: [0, 40, 425, 940] }); await open(); await tab(leftY.scene); await press(api, '☕ Быт'); });
   for (const [key, name] of [['frame', 'rail-frame'], ['quests', 'rail-quests'], ['media', 'rail-media'], ['clothes', 'rail-clothes'], ['places', 'rail-places'], ['way', 'rail-way'], ['threads', 'rail-threads'], ['mood', 'rail-mood'], ['bonds', 'rail-bonds'], ['secrets', 'rail-secrets']]) {
     await safe(name, async () => { await tab(leftY[key]); await picture(api, name, { clip: L }); });
     if (key === 'media') await safe('songs', async () => { await press(api, 'Песни для рассказчика'); await sleep(700); await picture(api, 'rail-songs', { clip: L }); });

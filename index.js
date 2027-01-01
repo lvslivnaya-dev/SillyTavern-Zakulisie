@@ -4,7 +4,7 @@ import { updateCard, updateLook } from './src/core/wardrobe.js';
 import { initPudrenitsa } from './src/pud/start.js';
 import { addToAlbum, mergeChatAlbum, normalizeAlbumBook, removeFromAlbum, updateAlbumItem } from './src/core/album.js';
 import { applyLengthFactor, scaleFrameLength, LENGTH_MODES, oneShotPrompt, buildContinuityBlock, buildThoughtsBlock, buildWhereabouts, cooledDown, offstageNow, positionsNow, pruneThoughts, replySpeed, thoughtPages, wishPrompt } from './src/core/turn-extras.js';
-import { formerHasHistory, releaseFormerPersonas, replyAfter, trimHandMarks, withHandMarks, withPlayerPosts } from './src/integration/scene-presence.js';
+import { formerHasHistory, releaseFormerPersonas, replyAfter, trimHandMarks, previousReading, withHandMarks, withPlayerPosts } from './src/integration/scene-presence.js';
 import { watchSpaces } from './src/integration/chat-spaces.js';
 import { STORY_LIMITS, applyLength, charsLabel, storyChars, trimStory } from './src/core/story.js';
 import { cleanContinueEnd, continueInstruction, joinContinuation, seamTail } from './src/core/continue-seam.js';
@@ -75,14 +75,6 @@ import { fixedByEntity, missingFixed,
   weatherBadge,
   weatherFor,
   weekForecast,
-  describeGroups,
-  diceCue,
-  normalizeDice,
-  recordDice,
-  rollDice,
-  updateDice,
-  togglePick,
-  viewGroups,
   addName,
   addNameFolder,
   changeNames,
@@ -90,7 +82,7 @@ import { fixedByEntity, missingFixed,
   updateNameFolder,
   buildNamesPrompt,
   addSong, addSongFolder, importSongs, muteSong, normalizeSongState, normalizeSongs, pinSong, planSongs, recentText, removeSongFolder, removeSongs, unmuteSong, unpinSong, updateSong, updateSongFolder,
-  INTIMACY_STAGES, aheadGroups, groupsAt, stageOf, heatLevel, buildQuestsPrompt, cleanShifts, closingLine, closingShifts, currentStep, groupQuests, progressOf, questCue, questId, questsOf, dueText, startText, daysLeft, QUEST_STATUSES,
+  heatLevel, buildQuestsPrompt, cleanShifts, closingLine, closingShifts, currentStep, groupQuests, progressOf, questCue, questId, questsOf, dueText, startText, daysLeft, QUEST_STATUSES,
   currentLocation,
   normalizeNames, normalizeAlias,
   cardNameEntry, updateLibraryCharacter, privateText, stripLatinAliases, normalizePersonaCards, addBond, updateBond, removeBond, selectBonds, buildBondsPrompt, buildPersonaPrompt, findPersonaCard, migratePersonaCards, addFolder, addLibraryCharacter,
@@ -182,7 +174,8 @@ import { dormantItemIds } from './src/integration/item-tidy.js';
 import { createWardrobeCallbacks, createWardrobeStore } from './src/integration/wardrobe-actions.js';
 import { needsSplit } from './src/core/skills-split.js';
 import { makeSection } from './src/core/index.js';
-import { withMissingSections } from './src/core/character-cards.js';
+import { repairPlates } from './src/integration/card-bonds.js';
+import { keepCardSections } from './src/core/character-cards.js';
 import { answerLinks } from './src/core/location-library.js';
 import { splitSkills } from './src/integration/skills-split.js';
 import { createHoraeCallbacks } from './src/integration/horae-import.js';
@@ -209,6 +202,7 @@ import { getAnalysisTokenUsage } from './src/integration/analyzer.js';
 import { onChangeBusy, getBusy, resetBusy, withBusy } from './src/integration/busy.js';
 import { clearLog, formatLog, logEvent, timed, watchLongTasks } from './src/integration/diagnostics.js';
 import { askWhere } from './src/integration/where-model.js';
+import { parseSongDescription, songChoices, songDescriptionPrompt, songSearchUrl } from './src/core/song-search.js';
 import { AUX_PURPOSES, auxEnabledFor, auxGenerate, fetchAuxModels, listAuxProfiles, ownModelFor, routedContext } from './src/integration/llm.js';
 import { collectRecords, triangleEdges } from './src/core/records.js';
 import { mountExtensionShell, mountWindowButtons } from './src/integration/shell.js';
@@ -226,7 +220,7 @@ import { startCheck } from './src/core/start-check.js';
 import { rhythmDue, sameSceneRun } from './src/core/rhythm.js';
 import { pauseLong, recapOf } from './src/core/recap.js';
 import { BOND_KINDS, STANDING_RULE, addStatus, renameWithMemory, standingLines, updateStatus } from './src/core/standing.js';
-import { TASTE_AWARE, TASTE_KINDS, addTaste, applyTasteSet, changeTasteSet, listTastes, putTasteSet, renameTasteSet, tasteIds, tasteKey, tasteLines, tasteTemplate, updateTastes } from './src/core/tastes.js';
+import { TASTE_AWARE, TASTE_FEELS, TASTE_KINDS, addTaste, applyTasteSet, changeTasteSet, editTaste, listTastes, putTasteSet, renameTasteSet, tasteIds, tasteKey, tasteLines, tasteTemplate, updateTastes } from './src/core/tastes.js';
 import { betweenLines, groupKey, newHook, newPast, updateCard as updateBetween, moveTop, updateWorldNotes, worldLines, mergeChanges, postsText, reviewDue, reviewEvery } from './src/core/between.js';
 import { applyReview, reviewChapter } from './src/integration/between-ai.js';
 import { applyStale, askStale, staleCandidates } from './src/integration/stale-check.js';
@@ -239,7 +233,7 @@ import { materializePlace, materializeSceneLocation } from './src/integration/wo
 import { scanAcquaintances } from './src/integration/acquaintance-scan.js';
 import { guessGenders } from './src/integration/genders.js';
 import { cleanHeight, heightOf, heightText } from './src/core/heights.js';
-import { intimBlock, intimSections, intimText, isMinor, cleanOrientation, orientationLine, orientationOf } from './src/core/intim.js';
+import { INTIM_FIELDS, applyChoice, chatPicks, cleanIntim, fieldLines, intimBlock, intimFieldsOf, intimSections, intimText, isMinor, leadLine, cleanOrientation, orientationLine, orientationOf } from './src/core/intim.js';
 import { applyCycle, cycleAhead, cycleDay, cyclePrompt, describeCycle, normalizeCycle, phaseOf, withoutHidden, PHASES as CYCLE_PHASE_NAMES } from './src/core/cycle.js';
 import { cycleSignList } from './src/core/cycle.js';
 import { conditionUntil, cyclePhaseUntil } from './src/core/state-view.js';
@@ -465,6 +459,7 @@ async function initKulisy() {
   const locationLibrary = createLocationLibraryStore({
     settings: () => settings,
     save: () => context.saveSettingsDebounced(),
+    shape: keepCardSections,
     backing: libraryInFile ? { read: () => worldsStore.library, write: library => { worldsStore.setLibrary(library); } } : null,
     onChange: () => {
       storeChanged();
@@ -480,7 +475,8 @@ async function initKulisy() {
   const wardrobeStore = createWardrobeStore({ settings: () => settings, save: () => context.saveSettingsDebounced(), onChange: storeChanged });
   // Corrections after a slip, sent with the next reply only.
   const reminders = createReminders();
-  const storage = createChatStorage(() => SillyTavern.getContext(), createDefaultState, importState);
+  const storage = createChatStorage(() => SillyTavern.getContext(), createDefaultState, importState,
+    () => globalThis.toastr?.error('Данные этого чата не читаются. Они не тронуты: ничего в чат не записывается, пока это не исправлено.', 'Закулисье', { timeOut: 0, extendedTimeOut: 0 }));
   const listeners = [];
   const subscribers = new Set();
   let state = storage.load();
@@ -574,7 +570,6 @@ async function initKulisy() {
       songsChat: normalizeSongState(state.ui?.songs, { songIds: normalizeSongs(settings.songLibrary).songs.map(song => song.id) }),
       songsReport,
       songsTokens,
-      dice: { rollMode: normalizeDice(settings.intimacyDice).rollMode, avoidRepeat: normalizeDice(settings.intimacyDice).avoidRepeat, autoRoll: normalizeDice(settings.intimacyDice).autoRoll, groups: describeGroups(settings.intimacyDice), historyCount: normalizeDice(settings.intimacyDice).history.length },
       weather: currentWeather(state),
       weatherSet: state.world?.weather ?? null,
       weatherPlan: normalizePlan(state.ui?.weatherPlan),
@@ -856,7 +851,6 @@ async function initKulisy() {
     }
     refreshPrompt();
     notify();
-    autoDice(before, state).catch(error => console.error('[Kulisy] Auto dice failed.', error));
     return state;
   }
 
@@ -1183,21 +1177,41 @@ async function initKulisy() {
   const promptParts = { chronicle: '', scene: '', continuity: '', calendar: '', knowledge: '', cards: '', encyclopedia: '', persona: '', bonds: '', names: '', birthdays: '', quests: '', gm: '', phone: '', songs: '', relationships: '', direction: '' };
   let directionTokens = 0;
   /** Whoever a stage cue is bringing in counts as on stage for this reply. */
-  /** [INTIMATE SIDE]: the grown characters in the scene (not those left out of the dice), their card text and the fetishes of the chat. */
+  /** [INTIMATE SIDE]: the grown characters in the scene, their page «Интим» and the fetishes of the chat. */
   function intimNow() {
     try {
       const personaId = state.ui?.personaId || '';
       const byEntity = cardsByEntity(state, locationLibrary.get());
-      const out = new Set(Object.entries(diceNow?.roles ?? {}).filter(([, role]) => role === 'out').map(([id]) => id));
+      const scene = state.world?.clock?.mode === 'intim';
       const here = [...new Set([...presentIds(state), ...calledIds()])]
-        .filter(id => state.entities?.[id] && id !== personaId && !out.has(id) && !isMinor(byEntity.get(id)));
-      const people = here.map(id => ({ name: state.entities[id].name, text: [orientationLine(orientationOf(state, id, byEntity.get(id))), intimText(state, id, byEntity.get(id))].filter(Boolean).join('\n') }));
+        .filter(id => state.entities?.[id] && id !== personaId && !isMinor(byEntity.get(id)));
+      const people = here.map(id => ({ name: state.entities[id].name, text: [orientationLine(orientationOf(state, id, byEntity.get(id))), fieldLines(intimFieldsOf(state, id, byEntity.get(id)), { scene, picks: chatPicks(state, id) }), intimText(state, id, byEntity.get(id))].filter(Boolean).join('\n') }));
       const lines = settings.sendTastes === false ? [] : tasteLines(state, new Set([...here, personaId].filter(Boolean)), { maxCharacters: 9000 });
-      return intimBlock(people, lines, { scene: state.world?.clock?.mode === 'intim' });
+      const lead = scene && here.length ? leadLine(state) : '';
+      return intimBlock(people, lead ? [...lines, lead] : lines, { scene });
     } catch (error) {
       console.error('[Kulisy] Intimate block failed.', error);
       return '';
     }
+  }
+
+  /** The face of a hero: the picture of the card, else the avatar of the tavern character of that name. */
+  function heroPicture(entity, card) {
+    if (card?.image) return imageUrl(card.image);
+    const found = (SillyTavern.getContext().characters ?? []).find(character => namesMatch(entity.name, character?.name));
+    return found?.avatar && found.avatar !== 'none' ? `characters/${encodeURIComponent(found.avatar)}` : '';
+  }
+
+  /** «Кто ведёт» for the window «Интим»: the choice and the grown heroes of the chat who may be chosen, those on stage first. */
+  function leadView() {
+    const personaId = state.ui?.personaId || '';
+    const byEntity = cardsByEntity(state, locationLibrary.get());
+    const present = new Set(presentIds(state));
+    const lead = String(state.ui?.intimLead ?? '');
+    const leads = Object.values(state.entities ?? {})
+      .filter(entity => entity.id !== personaId && (present.has(entity.id) || entity.id === lead) && !isMinor(byEntity.get(entity.id)))
+      .map(entity => ({ id: entity.id, name: entity.name, image: heroPicture(entity, byEntity.get(entity.id)) }));
+    return { lead, leads };
   }
 
   function calledIds() {
@@ -1398,7 +1412,7 @@ async function initKulisy() {
     const present = new Set(presentIds(state));
     const onStage = heroes.filter(entity => present.has(entity.id));
     const intim = (onStage.length ? onStage : heroes)
-      .filter(entity => !intimText(state, entity.id, byEntity.get(entity.id)) && !orientationOf(state, entity.id, byEntity.get(entity.id)) && !state.ui?.tastes?.[entity.id]?.items?.length)
+      .filter(entity => !intimText(state, entity.id, byEntity.get(entity.id)) && !orientationOf(state, entity.id, byEntity.get(entity.id)) && !Object.keys(intimFieldsOf(state, entity.id, byEntity.get(entity.id))).length && !Object.keys(chatPicks(state, entity.id)).length && !state.ui?.tastes?.[entity.id]?.items?.length)
       .map(entity => entity.name);
     return startCheck(state, {
       messages: (SillyTavern.getContext().chat ?? []).filter(message => !message?.is_system).length,
@@ -1843,7 +1857,6 @@ ${replyText}` });
           state, library: locationLibrary.get(), config: armedShots.has('cards') ? fullGate(settings.loreGate) : settings.loreGate,
           presentIds: [...presentIds(state), ...calledIds()],
           mode: state.world?.clock?.mode ?? 'calm',
-          calmIds: (() => { try { return Object.entries(diceNow.roles ?? {}).filter(([, role]) => role === 'out').map(([id]) => id); } catch { return []; } })(),
           turn: (ctx.chat ?? []).filter(message => message?.is_user && !message.is_system).length,
           tracker: cardTracker,
           extraNames: cardNameForms(state, locationLibrary.get(), normalizeNames(settings.nameLibrary), recognitionForms),
@@ -2608,51 +2621,6 @@ ${replyText}` });
     },
   };
 
-  /** The intimacy dice settings (Мир → Кубик). */
-  const diceCallbacks = {
-    onDiceSettings: ({ patch }) => {
-      settings.intimacyDice = updateDice(settings.intimacyDice, patch);
-      context.saveSettingsDebounced();
-      notify();
-    },
-  };
-
-  /** The characters the narrator plays and who are on stage: the persona is never among them, nor the dead. */
-  function diceNpcs() {
-    const personaId = state.ui?.personaId ?? '';
-    return presentIds(state).filter(id => id !== personaId).map(id => ({ id, name: state.entities[id].name }));
-  }
-
-  // The roll of the intimacy dice for this chat: what burns in the drawer, what is locked, whether it went out as a direction.
-  let diceNow = { picks: [], locked: [], released: [], sent: false, recorded: false, roles: {} };
-  const resetDice = () => { diceNow = { picks: [], locked: [], released: [], sent: false, recorded: false, roles: {} }; };
-  /** Who only watches and who stays out of the scene (the roles she set on the dice card); only those on stage. */
-  const diceRoleNames = () => {
-    const here = diceNpcs();
-    const named = role => here.filter(npc => diceNow.roles[npc.id] === role).map(npc => npc.name);
-    return { watchers: named('watch'), absent: named('out') };
-  };
-  /** Tastes of those who take part (not watching, not out): what steers the roll toward what they like and away from their «no». */
-  const diceTastes = () => {
-    const out = new Set(Object.entries(diceNow.roles).filter(([, role]) => role === 'watch' || role === 'out').map(([id]) => id));
-    const here = new Set([...presentIds(state), state.ui?.personaId].filter(id => id && state.entities[id] && !out.has(id)));
-    const result = { like: [], dislike: [], limit: [] };
-    for (const subject of listTastes(state)) {
-      if (!subject.ids.every(id => here.has(id))) continue;
-      for (const item of subject.items) {
-        if (item.enabled === false) continue;
-        if (item.kind === 'like' && item.aware !== 'unknown') result.like.push(item.text);
-        else if (item.kind === 'dislike') result.dislike.push(item.text);
-        else if (item.kind === 'limit') result.limit.push(item.text);
-      }
-    }
-    return result;
-  };
-  /** A pick from a later stage than the scene is at waits («ahead») unless the user let it through. */
-  const isAhead = pick => {
-    const stage = state.world?.intimacy?.stage;
-    return Boolean(stage) && aheadGroups(stage).includes(pick.group) && !diceNow.released.includes(`${pick.group}:${pick.id}`);
-  };
   // What really went to the model with the last generation, read back from the prompt blocks at that moment:
   // shown on the strip, so that «did it work» can be checked by eye instead of guessed.
   let lastSent = null;
@@ -2660,12 +2628,10 @@ ${replyText}` });
     try {
       const prompts = SillyTavern.getContext().extensionPrompts ?? {};
       const scene = String(prompts[SCENE_PROMPT_KEY]?.value ?? '');
-      const stageId = /intimacy stage: \d\/\d (\w+)/.exec(scene)?.[1];
       const nameOf = id => state.entities?.[id]?.name ?? id;
       lastSent = {
         at: Date.now(),
         type: String(type ?? ''),
-        stage: stageId ? { label: stageOf(stageId)?.label ?? stageId, note: state.world?.intimacy?.note ?? '' } : null,
         cues: directionState().cues.filter(cue => cue.used).map(cue => `${cueBadge(cue)} ${cueLabel(cue, nameOf)}`),
         // The library entries of this request: which sections of the character cards went (and why the others did not), what of the place and the things.
         cards: (cardsReport?.people ?? []).filter(person => person.present || person.named).map(person => ({
@@ -2696,152 +2662,6 @@ ${replyText}` });
       refreshChatOverlay();
     } catch (error) { console.error('[Kulisy] Could not record what was sent.', error); }
   }
-  /** The ladder of the intimate scene for the drawer (core/intimacy-stage.js). */
-  const stageView = () => {
-    const found = state.world?.intimacy;
-    const stage = stageOf(found?.stage);
-    return { id: stage?.id ?? '', label: stage?.label ?? '', hint: stage?.hint ?? '', ru: stage?.ru ?? '', lock: Boolean(found?.lock), why: found?.why ?? '', note: found?.note ?? '', stages: INTIMACY_STAGES.map(({ id, label, icon, hint }) => ({ id, label, icon, hint })) };
-  };
-  // The stage the dice show: the running one; with none, the act itself in an intimate scene, the spark otherwise (the dice is always at hand).
-  const diceStage = () => state.world?.intimacy?.stage || (state.world?.clock?.mode === 'intim' ? 'act' : 'spark');
-  const diceView = () => (true
-    ? { shown: groupsAt(diceStage()), rollMode: normalizeDice(settings.intimacyDice).rollMode, stage: stageView(), groups: viewGroups(settings.intimacyDice, diceNpcs()), picks: diceNow.picks.map(pick => ({ group: pick.group, id: pick.id, text: pick.text, ahead: isAhead(pick), ...(pick.who ? { who: pick.who } : {}) })), locked: diceNow.locked, sent: diceNow.sent, autoEach: normalizeDice(settings.intimacyDice).autoEach, people: diceNpcs().map(npc => ({ id: npc.id, name: npc.name, role: diceNow.picks.some(pick => pick.id === `npc:${npc.id}`) ? 'lead' : (diceNow.roles[npc.id] ?? '') })) }
-    : null);
-
-  /** The roll goes out as a stage direction for the next reply (a new one replaces the old). */
-  async function diceSend({ quiet = false } = {}) {
-    try {
-      if (!settings.enabled) throw new Error('Закулисье выключено.');
-      // Safety net: the persona never leads, whatever came in.
-      const personaId = state.ui?.personaId ?? '';
-      const safe = diceNow.picks.filter(pick => pick.id !== `npc:${personaId}`);
-      const roled = diceRoleNames();
-      if (!safe.length && !roled.watchers.length && !roled.absent.length) throw new Error('Нечего отправлять: сначала бросьте кубик.');
-      const stageId = state.world?.intimacy?.stage ?? '';
-      await saveDirection(armCue(directionState(), { kind: 'dice', ...diceCue(safe.map(pick => ({ ...pick, ahead: isAhead(pick) })), { stage: stageId, ...diceRoleNames() }), id: uniqueId('cue') }, Object.keys(state.entities)));
-      settings.intimacyDice = recordDice(settings.intimacyDice, safe, { replaceLast: diceNow.recorded });
-      context.saveSettingsDebounced();
-      diceNow.sent = true;
-      diceNow.recorded = true;
-      if (!quiet) refreshChatOverlay();
-      return true;
-    } catch (error) {
-      globalThis.toastr?.error?.(error.message, 'Закулисье');
-      return false;
-    }
-  }
-  /** After a change by hand: when the roll is already out, it goes out again as it is now. */
-  async function diceChanged() {
-    // What burns goes out at once: no separate «send» step to forget.
-    if (!settings.enabled) { refreshChatOverlay(); return; }
-    // Who only watches goes out even with nothing rolled: the roles are not lost when the last pick is switched off.
-    const roled = diceRoleNames();
-    if (diceNow.picks.length || roled.watchers.length || roled.absent.length) await diceSend(); else await diceClear();
-  }
-  async function diceRoll(only) {
-    // what was picked for one character only stays through a roll of the common ones
-    const keep = diceNow.picks.filter(pick => pick.who || diceNow.locked.includes(pick.group) || (only && pick.group !== only));
-    diceNow.picks = rollDice(settings.intimacyDice, { npcs: diceNpcs(), keep, only, stage: diceStage(), tastes: diceTastes() });
-    await diceChanged();
-  }
-  /** After the stage moved: a roll that is already out goes out again, so what waited ahead comes alive. */
-  async function diceResend() {
-    // Every stage has its own buttons: what was picked at the stage before does not go on into this one.
-    const here = groupsAt(diceStage());
-    const left = diceNow.picks.filter(pick => here.includes(pick.group));
-    if (left.length !== diceNow.picks.length) {
-      diceNow.picks = left;
-      diceNow.locked = diceNow.locked.filter(group => here.includes(group));
-      if (!left.length && diceNow.sent) {
-        const cue = directionState().cues.find(item => item.kind === 'dice');
-        if (cue) await saveDirection(removeCue(directionState(), cue.id)).catch(error => console.error('[Kulisy] Dice cue not removed.', error));
-        diceNow.sent = false;
-      }
-    }
-    if (diceNow.sent && diceNow.picks.length) await diceSend({ quiet: true });
-    else refreshChatOverlay();
-  }
-  /** «Сейчас» on a pick that waits ahead: it goes to the narrator without waiting for its stage. */
-  async function diceRelease(group, option) {
-    const key = `${group}:${option}`;
-    if (!diceNow.released.includes(key)) diceNow.released = [...diceNow.released, key];
-    await diceChanged();
-  }
-  async function diceToggle(group, option, who = '') {
-    diceNow.picks = togglePick(settings.intimacyDice, diceNow.picks, group, option, diceNpcs(), who);
-    await diceChanged();
-  }
-  /** A person on the card: «участвует» → «ведёт» → «смотрит» → «не участвует» → back. Those who lead are the picks of «Кто ведёт»; the other roles are kept apart. */
-  async function diceRole(id) {
-    try {
-      if (!diceNpcs().some(npc => npc.id === id)) return;
-      const leading = diceNow.picks.some(pick => pick.id === `npc:${id}`);
-      const role = leading ? 'lead' : (diceNow.roles[id] ?? '');
-      const next = { '': 'lead', lead: 'watch', watch: 'out', out: '' }[role];
-      const roles = { ...diceNow.roles };
-      delete roles[id];
-      if (next === 'watch' || next === 'out') roles[id] = next;
-      diceNow.roles = roles;
-      if (leading !== (next === 'lead')) diceNow.picks = togglePick(settings.intimacyDice, diceNow.picks, 'initiative', `npc:${id}`, diceNpcs());
-      // A scene that is intimate (or has a stage) takes the roles at once; before it, they wait and go out with the first roll.
-      if (diceNow.picks.length || state.world?.clock?.mode === 'intim' || state.world?.intimacy?.stage) await diceChanged(); else refreshChatOverlay();
-    } catch (error) { console.error('[Kulisy] The role on the dice card was not changed.', error); }
-  }
-  /** «Авто»: after every reply of an intimate scene the dice roll again (the place stays, what is locked stays). */
-  function diceAuto(on) {
-    settings.intimacyDice = updateDice(settings.intimacyDice, { autoEach: on === undefined ? !normalizeDice(settings.intimacyDice).autoEach : Boolean(on) });
-    context.saveSettingsDebounced();
-    refreshChatOverlay();
-    notify();
-  }
-  async function diceEachReply() {
-    try {
-      if (!settings.enabled || !normalizeDice(settings.intimacyDice).autoEach || state.world?.clock?.mode !== 'intim') return;
-      const keep = diceNow.picks.filter(pick => diceNow.locked.includes(pick.group) || pick.group === 'setting');
-      const picks = rollDice(settings.intimacyDice, { npcs: diceNpcs(), keep, stage: state.world?.intimacy?.stage ?? '', tastes: diceTastes() });
-      diceNow.picks = picks;
-      await diceChanged();
-    } catch (error) { console.error('[Kulisy] The dice did not roll after the reply.', error); }
-  }
-  async function diceLock(group) {
-    diceNow.locked = diceNow.locked.includes(group) ? diceNow.locked.filter(id => id !== group) : [...diceNow.locked, group];
-    refreshChatOverlay();
-  }
-  /** Her own option typed in the drawer: it joins the group and burns at once. */
-  async function diceAdd(group, text) {
-    const before = new Set(normalizeDice(settings.intimacyDice).groups[group]?.custom.map(item => item.id) ?? []);
-    settings.intimacyDice = updateDice(settings.intimacyDice, { group, addCustom: text });
-    context.saveSettingsDebounced();
-    const added = normalizeDice(settings.intimacyDice).groups[group].custom.find(item => !before.has(item.id));
-    if (added) diceNow.picks = togglePick(settings.intimacyDice, diceNow.picks, group, added.id, diceNpcs());
-    await diceChanged();
-    notify();
-  }
-  async function diceClear() {
-    const cue = directionState().cues.find(item => item.kind === 'dice');
-    resetDice();
-    if (cue) await saveDirection(removeCue(directionState(), cue.id)).catch(error => console.error('[Kulisy] Dice cue not removed.', error));
-    refreshChatOverlay();
-  }
-  /**
-   * The scene became intimate: the dice roll by themselves and go out as a direction (the chronicler moves the
-   * type after a reply, so the next reply already follows it). Switch it off in Мир → Кубик.
-   */
-  async function autoDice(before, after) {
-    const was = before?.world?.clock?.mode;
-    const now = after?.world?.clock?.mode;
-    // The scene type went back to «Быт»: the roll is dropped, but the ladder stays: only «Сцена закончена» takes it away.
-    if (was === 'intim' && now !== 'intim') { resetDice(); return; }
-    if (now !== 'intim' || was === 'intim' || !settings.enabled || !normalizeDice(settings.intimacyDice).autoRoll) return;
-    const roles = diceNow.roles; // who was set to watch beforehand stays so when the scene turns intimate
-    resetDice();
-    diceNow.roles = roles;
-    diceNow.picks = rollDice(settings.intimacyDice, { npcs: diceNpcs(), stage: state.world?.intimacy?.stage ?? '', tastes: diceTastes() });
-    if (!diceNow.picks.length && !Object.keys(roles).length) return;
-    if (await diceSend({ quiet: true })) globalThis.toastr?.info?.(`🎲 ${diceCue(diceNow.picks).text}`, 'Кубик близости');
-    refreshChatOverlay();
-  }
-
   const weatherCallbacks = {
     onSetWeather: payload => worldCallbacks.onSetWeather(payload),
     onWeatherPlan: ({ climateId, month }) => commitWeatherPlan(plan => ({
@@ -3122,6 +2942,15 @@ ${replyText}` });
       let made = null;
       saveSongs(library => { made = addSong(library, { title, artist, folderId, aliases: more.aliases, keys: more.keys, mood: more.mood, sound: more.sound, lyrics: more.lyrics }); return made.library; });
       return made.song;
+    },
+    onSongSearch: async ({ query }) => {
+      const response = await fetch(songSearchUrl(query), { signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw new Error(`База песен не ответила (${response.status})`);
+      return songChoices(await response.json());
+    },
+    onSongDescribe: async song => {
+      const ctx = SillyTavern.getContext();
+      return parseSongDescription(await routedContext(ctx, settings, 'ask').generateRaw({ prompt: songDescriptionPrompt(song), trimNames: false }));
     },
     onSongUpdate: ({ id, patch }) => saveSongs(library => updateSong(library, id, patch)),
     onSongRemove: ({ ids }) => saveSongs(library => removeSongs(library, ids ?? [])),
@@ -3738,7 +3567,6 @@ ${replyText}` });
     } catch (error) { logEvent('warn', 'Карточки персон не перенесены в библиотеку', error); }
   }
 
-  /** The cards of «Бонтен» came from notes whose «Публичная информация», «Навыки» and «Биография» were blank, so they never got them: once. */
   /** Once: the ties chosen before they became mutual get their answering plate. */
   function answerOldBonds() {
     try {
@@ -3752,27 +3580,22 @@ ${replyText}` });
     } catch (error) { logEvent('warn', 'Ответные плашки отношений не добавлены', error); }
   }
 
-  function addBontenSections() {
+  /** Every character card keeps its required sections, in order: what the reading added is written down. */
+  function settleCardSections() {
+    try { locationLibrary.settle(); } catch (error) { logEvent('warn', 'Разделы карточек не расставлены', error); }
+  }
+
+  /** Plates that lost their person or their gallery (questionnaires taken in by an older code) are put back: once. */
+  function mendPlates() {
     try {
-      if (settings.bontenSections) return;
+      if (settings.platesMended) return;
       const library = locationLibrary.get();
-      const folders = new Map((library?.folders ?? []).map(folder => [folder.id, folder]));
-      const inBonten = id => { for (let folder = folders.get(id), depth = 0; folder && depth < 20; folder = folders.get(folder.parentId), depth++) if (/бонтен/i.test(folder.name)) return true; return false; };
-      const mine = (library?.characters ?? []).filter(card => !card.persona && inBonten(card.folderId));
-      if (!mine.length) return;
-      let count = 0;
-      const characters = library.characters.map(card => {
-        if (!mine.includes(card)) return card;
-        const sections = withMissingSections(card.sections);
-        if (sections.length === card.sections.length) return card;
-        count++;
-        return { ...card, sections };
-      });
-      if (count) locationLibrary.set({ ...library, characters });
-      settings.bontenSections = true;
+      if (!library?.characters?.length) return;
+      const characters = repairPlates(library.characters);
+      if (characters !== library.characters) locationLibrary.set({ ...library, characters });
+      settings.platesMended = true;
       context.saveSettingsDebounced();
-      if (count) logEvent('info', `Карточкам Бонтена добавлены пустые разделы: ${count}`);
-    } catch (error) { logEvent('warn', 'Разделы карточек Бонтена не добавлены', error); }
+    } catch (error) { logEvent('warn', 'Плашки отношений не починены', error); }
   }
 
   /** Descriptions written before «не видно» was forbidden lose those remarks: once. */
@@ -4268,12 +4091,6 @@ ${replyText}` });
           if (!owner || (state.world?.wardrobe?.[hint.entityId]?.makeovers ?? []).some(item => item.text.toLocaleLowerCase('ru-RU') === String(hint.text).toLocaleLowerCase('ru-RU'))) continue;
           const knowers = (hint.knownBy ?? []).filter(id => id !== hint.entityId && state.entities[id]).map(id => state.entities[id].name);
           hints.push({ messageIndex, id: hint.id, icon: 'fa-wand-magic-sparkles', title: `${owner.name} теперь выглядит иначе?`, detail: [hint.text, hint.was ? `Обычно: ${hint.was}.` : '', knowers.length ? `Знают: ${knowers.join(', ')}.` : 'Пока никто не знает.', 'Те, кто не знает, отреагируют как на новость; знающие — как знающие.'].filter(Boolean).join(' '), confirm: 'Запомнить перемену', confirmTitle: 'Записать во вкладку «Состояние»: модель заставит незнающих заметить, знающих — отреагировать по-своему' });
-        } else if (hint.kind === 'stage') {
-          // The intimate stage is proposed on the same plaque; it counts only while it still fits the scene.
-          const current = state.world?.intimacy;
-          const to = stageOf(hint.to);
-          if (!to || current?.lock || (current?.stage ?? null) !== (hint.from ?? null)) continue;
-          hints.push({ messageIndex, id: hint.id, icon: 'fa-heart', title: `Сцена дошла до стадии «${to.label}»?`, detail: [hint.why, 'Рассказчик будет писать только эту стадию.'].filter(Boolean).join(' '), confirm: `Перейти: ${to.label}`, confirmTitle: 'Поставить эту стадию: рассказчик пишет только её, один шаг за ответ' });
         } else if (hint.kind === 'end') {
           if (!quest || quest.status !== 'active') continue;
           const label = hint.status === 'done' ? 'выполнен' : 'провален';
@@ -4994,8 +4811,6 @@ ${replyText}` });
       } else if (hint.kind === 'makeover') {
         if (!state.entities[hint.entityId]) throw new Error('Этого героя уже нет.');
         operations.push(createOperation('makeover.add', { entityId: hint.entityId, item: { id: uniqueId('makeover'), text: hint.text, was: hint.was ?? '', knownBy: hint.knownBy ?? [] } }, meta(`Перемена облика: ${hint.text}`)));
-      } else if (hint.kind === 'stage') {
-        operations.push(createOperation('intimacy.set', { stage: hint.to, why: hint.why ?? '' }, meta(`Стадия близости: ${stageOf(hint.to)?.label ?? hint.to}`)));
       } else if (hint.kind === 'step') {
         if (!quest) throw new Error('Квест уже удалён.');
         operations.push(createOperation('quest.step', { questId: quest.id, stepId: hint.stepId, done: true }, meta(`Квест «${quest.name}»: шаг выполнен`)));
@@ -5012,7 +4827,6 @@ ${replyText}` });
       await forgetQuestHint(messageIndex, hintId);
       refreshPrompt();
       notify();
-      if (hint.kind === 'stage') await diceResend();
     },
     onQuestHintDismiss: async ({ messageIndex, hintId }) => {
       await forgetQuestHint(messageIndex, hintId);
@@ -5616,7 +5430,6 @@ ${replyText}` });
       }
       return { count, failed };
     },
-    ...diceCallbacks,
     ...questCallbacks,
     ...libraryCallbacks,
     ...encyclopediaCallbacks,
@@ -6210,10 +6023,10 @@ ${replyText}` });
       notify();
     },
     onTemplatesView: () => ({
-      groups: describeGroups(settings.intimacyDice),
       sets: (settings.tasteSets ?? []).map(set => ({ id: set.id, name: set.name, items: (set.items ?? []).map(item => ({ text: item.text })) })),
       texts: (settings.intimSets ?? []).map(item => ({ id: item.id, name: item.name, text: item.text })),
       orientations: (settings.orientationSets ?? []).map(item => ({ id: item.id, name: item.name, text: item.text })),
+      variants: (settings.intimVariants ?? []).map(item => ({ ...item })),
     }),
     onOrientationSetMake: ({ name, text }) => {
       const made = cleanOrientation({ name, text });
@@ -6262,19 +6075,13 @@ ${replyText}` });
       const present = new Set(presentIds(state));
       const count = id => (state.ui?.tastes?.[id]?.items ?? []).length;
       if (!ids.length) {
-        const picture = entity => {
-          const card = byEntity.get(entity.id);
-          if (card?.image) return imageUrl(card.image);
-          const found = (ctx.characters ?? []).find(character => namesMatch(entity.name, character?.name));
-          return found?.avatar && found.avatar !== 'none' ? `characters/${encodeURIComponent(found.avatar)}` : '';
-        };
         const heroes = Object.values(state.entities ?? {}).filter(entity => entity.id !== personaId)
-          .map(entity => ({ id: entity.id, name: entity.name, image: picture(entity), present: present.has(entity.id), minor: isMinor(byEntity.get(entity.id)), hasText: Boolean(intimText(state, entity.id, byEntity.get(entity.id))), count: count(entity.id) }))
+          .map(entity => ({ id: entity.id, name: entity.name, image: heroPicture(entity, byEntity.get(entity.id)), present: present.has(entity.id), minor: isMinor(byEntity.get(entity.id)), hasText: Object.keys(intimFieldsOf(state, entity.id, byEntity.get(entity.id))).length > 0 || Object.keys(chatPicks(state, entity.id)).length > 0 || Boolean(intimText(state, entity.id, byEntity.get(entity.id))), count: count(entity.id) }))
           .sort((left, right) => Number(right.present) - Number(left.present) || left.name.localeCompare(right.name, 'ru-RU'));
         // pairs, companies and whatever was written for the persona before: nothing that goes to the model is left without a door
         const groups = listTastes(state).filter(subject => subject.ids.length > 1 || subject.ids[0] === personaId)
           .map(subject => ({ ids: subject.ids, label: subject.label, count: subject.items.length }));
-        return { heroes, groups };
+        return { heroes, groups, ...leadView() };
       }
       if (ids.some(id => !state.entities?.[id])) throw new Error('Персонаж не найден.');
       if (ids.some(id => isMinor(byEntity.get(id)))) throw new Error('Для героев младше 18 эта карточка закрыта.');
@@ -6285,13 +6092,61 @@ ${replyText}` });
         ids, key,
         name: ids.map(id => state.entities[id].name).join(' & '),
         onCard: Boolean(card),
+        female: ids.length === 1 && (state.ui?.genders?.[ids[0]] || card?.gender) === 'female',
         sections: ids.length > 1 ? [] : card ? intimSections(card).map(section => ({ id: section.id, text: section.text, off: Boolean(section.off) })) : note ? [{ id: '', text: note.text, off: Boolean(note.off) }] : [],
         items: (state.ui?.tastes?.[key]?.items ?? []).map(item => ({ ...item })),
         sets: (settings.tasteSets ?? []).map(set => ({ id: set.id, name: set.name, items: (set.items ?? []).map(item => ({ text: item.text })) })),
         texts: (settings.intimSets ?? []).map(item => ({ id: item.id, name: item.name, text: item.text })),
         orientation: ids.length === 1 ? orientationOf(state, ids[0], card) : null,
+        fields: ids.length === 1 ? intimFieldsOf(state, ids[0], card) : {},
+        picks: ids.length === 1 ? chatPicks(state, ids[0]) : {},
+        chatOwn: structuredClone(state.ui?.intimOwn ?? {}),
+        variants: (settings.intimVariants ?? []).map(item => ({ ...item })),
+        ...leadView(),
         orientations: (settings.orientationSets ?? []).map(item => ({ id: item.id, name: item.name, text: item.text })),
       };
+    },
+    /** A press or a typed line in one field of the page «Интим». What she typed by hand lives in this chat only. */
+    onIntimChoice: async ({ id, field, action, kind, value }) => {
+      if (!state.entities?.[id]) throw new Error('Персонаж не найден.');
+      const item = INTIM_FIELDS.find(entry => entry.id === field);
+      if (!item) throw new Error('Такого поля нет.');
+      const card = cardsByEntity(state, locationLibrary.get()).get(id);
+      if (isMinor(card)) throw new Error('Для героев младше 18 эта карточка закрыта.');
+      const current = intimFieldsOf(state, id, card);
+      const done = applyChoice(item, { value: current[field], picks: chatPicks(state, id)[field] ?? [], list: state.ui?.intimOwn?.[field] ?? [] },
+        { action, kind, text: value }, (settings.intimVariants ?? []).filter(entry => entry.field === field).map(entry => entry.name));
+      const fields = cleanIntim({ ...current, [field]: done.value }) ?? {};
+      if (card && JSON.stringify(fields) !== JSON.stringify(current)) {
+        await libraryCallbacks.onLibraryUpdateCharacter({ cardId: card.id, changes: { intim: fields } });
+      }
+      const next = structuredClone(state);
+      next.ui ??= {};
+      if (!card) next.ui.intimNotes = { ...next.ui.intimNotes, [id]: { text: '', off: false, ...next.ui.intimNotes?.[id], fields } };
+      next.ui.intimOwn = { ...next.ui.intimOwn, [field]: done.list };
+      next.ui.intimPicks = { ...next.ui.intimPicks, [id]: { ...next.ui.intimPicks?.[id], [field]: done.picks } };
+      await commit(next, true);
+      refreshPrompt();
+      notify();
+    },
+    onIntimVariantMake: ({ field, name }) => {
+      const title = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (!title || !INTIM_FIELDS.some(item => item.id === field)) throw new Error('Впишите вариант.');
+      const same = item => item.field === field && item.name.toLocaleLowerCase('ru-RU') === title.toLocaleLowerCase('ru-RU');
+      settings.intimVariants = [...(settings.intimVariants ?? []).filter(item => !same(item)), { id: uniqueId('variant'), field, name: title }].slice(-500);
+      SillyTavern.getContext().saveSettingsDebounced();
+    },
+    onIntimVariantRemove: ({ id }) => {
+      settings.intimVariants = (settings.intimVariants ?? []).filter(item => item.id !== id);
+      SillyTavern.getContext().saveSettingsDebounced();
+    },
+    onIntimLead: async ({ lead }) => {
+      const next = structuredClone(state);
+      next.ui ??= {};
+      next.ui.intimLead = lead === 'user' || next.entities?.[lead] ? lead : '';
+      await commit(next, true);
+      refreshPrompt();
+      notify();
     },
     onIntimText: async ({ id, sectionId, text, off }) => {
       if (!state.entities?.[id]) throw new Error('Персонаж не найден.');
@@ -6320,7 +6175,20 @@ ${replyText}` });
       SillyTavern.getContext().saveSettingsDebounced();
       notify();
     },
-    onTaste: async ({ action, ids, key: given, id, text, kind, aware, name, on, drop }) => {
+    onTaste: async ({ action, ids, key: given, id, text, old, kind, aware, way, name, on, drop }) => {
+      if (action === 'editSet') {
+        const result = editTaste(settings.tasteSets, state, { id, key: given, old, text, name });
+        settings.tasteSets = result.sets;
+        SillyTavern.getContext().saveSettingsDebounced();
+        if (JSON.stringify(result.tastes) !== JSON.stringify(state.ui?.tastes ?? {})) {
+          const next = structuredClone(state);
+          next.ui ??= {};
+          next.ui.tastes = result.tastes;
+          await commit(next, true);
+          refreshPrompt();
+        } else notify();
+        return;
+      }
       if (action === 'removeSet') {
         settings.tasteSets = (settings.tasteSets ?? []).filter(set => set.id !== id);
         SillyTavern.getContext().saveSettingsDebounced();
@@ -6348,15 +6216,15 @@ ${replyText}` });
         // a template by id, or one lone taste by its words; on / off, kind, awareness or drop
         const template = id ? (settings.tasteSets ?? []).find(set => set.id === id) : { items: [{ text }] };
         if (!template) throw new Error('Шаблон не найден.');
-        tastes = changeTasteSet(state, key, template, { on, kind, aware, drop });
+        tastes = changeTasteSet(state, key, template, { on, kind, aware, way, drop });
       } else if (action === 'applySet') {
         const template = (settings.tasteSets ?? []).find(set => set.id === id);
         if (!template) throw new Error('Шаблон не найден.');
-        const result = applyTasteSet(state, key, template, { kind, aware });
+        const result = applyTasteSet(state, key, template, { kind, aware, way });
         if (!result.added) throw new Error('Всё из шаблона уже записано.');
         tastes = result.tastes;
       } else if (action === 'add') {
-        const result = addTaste(state, key, { text, kind, aware });
+        const result = addTaste(state, key, { text, kind, aware, way });
         if (!result.added) throw new Error('Пусто или такое уже записано.');
         tastes = result.tastes;
       } else {
@@ -6365,7 +6233,7 @@ ${replyText}` });
           if (!item) return;
           if (action === 'remove') entry.items = entry.items.filter(one => one.id !== id);
           else if (action === 'toggle') item.enabled = item.enabled === false;
-          else if (action === 'set') { if (kind) item.kind = kind; if (aware) item.aware = aware; }
+          else if (action === 'set') { if (kind) { const feel = TASTE_FEELS[kind]; item.kind = feel?.kind ?? kind; if (feel) item.feel = kind; else delete item.feel; } if (aware) item.aware = aware; }
         });
       }
       const next = structuredClone(state);
@@ -7142,7 +7010,7 @@ ${replyText}` });
     if (isStale()) return skip('чат или текст сообщения изменились');
     const hadPairs = new Set(Object.keys(next.relationships));
     const applied = applyAnalysisResult(next, result, { transactionId, messageId: String(messageIndex), messageIndex }, acceptedNewCharacters,
-      { linkedScales: settings.linkedScales !== false, tempo: state.ui?.tempo ?? 'normal', pairTempo: state.ui?.pairTempo ?? {}, allowNewPair, headcanonKeys, storyWhen: source => storyStamp(source)?.when ?? '', text: read.mes, reply: message.mes, trackKnowledge: Boolean(knowledge), trackWorld, eventsFromChronicle: settings.enabled && chronicleConfig(settings.chronicle).enabled, places: chroniclePlaces(), lockPlace: Boolean(encyclopedia.placeMark().here), library: locationLibrary.get(), wardrobe: wardrobeFor(next) });
+      { linkedScales: settings.linkedScales !== false, tempo: state.ui?.tempo ?? 'normal', pairTempo: state.ui?.pairTempo ?? {}, allowNewPair, headcanonKeys, storyWhen: source => storyStamp(source)?.when ?? '', text: read.mes, textBefore: previousReading(ctx.chat, messageIndex), reply: message.mes, trackKnowledge: Boolean(knowledge), trackWorld, eventsFromChronicle: settings.enabled && chronicleConfig(settings.chronicle).enabled, places: chroniclePlaces(), lockPlace: Boolean(encyclopedia.placeMark().here), library: locationLibrary.get(), wardrobe: wardrobeFor(next) });
     next = applied.state;
     // A pair that has just appeared starts with what the cards say about it: the model reads them after this analysis is saved (seedFreshPairs).
     const freshPairs = new Set(Object.keys(next.relationships).filter(id => !hadPairs.has(id)));
@@ -7549,7 +7417,6 @@ ${replyText}` });
     chatEpoch += 1;
     tokenMeter.reset();
     state = storage.load();
-    resetDice();
     phoneWindow?.reset();
     clearTimeout(phoneReadTimer);
     autoBindPersona(state).catch(error => console.error('[Kulisy] Persona auto-bind failed.', error)).then(() => syncPersonaFromTavern()).then(() => encyclopedia.load()).then(adoptTavernPersonas).then(enterWorldSafely).then(startNewStory);
@@ -7627,15 +7494,6 @@ ${replyText}` });
   });
   listen(events.GENERATION_STOPPED, () => consoleLog.add('event', 'Генерацию остановили: кнопкой «стоп», сменой чата или обрывом связи'));
   // The model sent nothing (the provider cut the answer): one more swipe at once. SillyTavern's own Auto-Swipe skips empty texts on purpose, so this is separate.
-  // «Авто» on the dice card: a fresh roll after every finished reply of an intimate scene
-  listen(events.CHARACTER_MESSAGE_RENDERED, (messageIndex, type) => {
-    try {
-      if (type !== 'normal') return;
-      const message = SillyTavern.getContext().chat?.[messageIndex];
-      if (!message || message.is_user || message.is_system || !String(message.mes ?? '').trim()) return;
-      diceEachReply();
-    } catch (error) { console.error('[Kulisy] The dice did not roll after the reply.', error); }
-  });
   const retriedEmpty = new Set();
   listen(events.CHARACTER_MESSAGE_RENDERED, (messageIndex, type) => {
     if (!['normal', 'regenerate', 'swipe'].includes(type)) return;
@@ -8267,7 +8125,6 @@ ${replyText}` });
       },
       clock: { time: state.world?.clock?.time ?? '', day: state.world?.clock?.day ?? 0, label: state.world?.clock?.label ?? '' },
       startCheck: (() => { try { return settings.enabled && settings.startNudge !== false && settings.trackWorld !== false ? startCheckNow() : []; } catch { return []; } })(),
-      dice: diceView(),
       songs: songsView(),
       calendar: enabled ? calendarGlance() : null,
       calendarCustom: enabled ? clockOf(calendarOf()).custom : false,
@@ -8364,15 +8221,13 @@ ${replyText}` });
   }
 
   const LEAK_ACTIONS = { swipe: 'onLeakSwipe', knows: 'onLeakKnows', dismiss: 'onLeakDismiss' };
-  // «Шаблоны»: the ready phrases of the intimacy dice and the saved sets of tastes, one window for the dock and for the page «Вкусы»
+  // «Шаблоны»: the saved sets of tastes and texts, one window for the dock and for the page «Вкусы»
   const templatesWindow = createTemplatesWindow({ call: (op, payload) => callbacks[op](payload), notify: (text, danger) => drawerNotify(text, danger), changed: () => intimWindow.refresh() });
   // «Интим»: the heroes of the chat and their intimate cards, from the button of the dock
   const intimWindow = createIntimWindow({ call: async (op, payload) => callbacks[op](payload), notify: (text, danger) => drawerNotify(text, danger), openTemplates: tab => templatesWindow.open(tab) });
   const chatOverlay = mountChatOverlay({
     onIntim: () => intimWindow.open(),
     onTemplates: tab => templatesWindow.open(tab),
-    onStage: payload => Promise.resolve(worldCallbacks.onSetStage(payload)).then(() => diceResend()).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
-    onDiceRelease: ({ group, option }) => diceRelease(group, option),
     onWhere: payload => editWhereabouts(payload).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onConditionOff: payload => Promise.resolve().then(() => worldCallbacks.onRemoveCondition(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onCycle: async op => {
@@ -8413,14 +8268,6 @@ ${replyText}` });
     onQuestStep: payload => Promise.resolve(worldCallbacks.onQuestStep(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onSong: payload => Promise.resolve(songsCallbacks.onSongChat(payload)).catch(error => globalThis.toastr?.error?.(error.message, 'Закулисье')),
     onQuestPush: payload => questCallbacks.onQuestPush(payload),
-    onDiceRoll: ({ only }) => diceRoll(only || ''),
-    onDiceToggle: ({ group, option, who }) => diceToggle(group, option, who || ''),
-    onDiceLock: ({ group }) => diceLock(group),
-    onDiceRole: ({ id }) => diceRole(id),
-    onDiceAuto: () => diceAuto(),
-    onDiceAdd: ({ group, text }) => diceAdd(group, text),
-    onDiceSend: () => diceSend(),
-    onDiceClear: () => diceClear(),
     onSetTime: async payload => {
       try { await worldCallbacks.onSetClock(payload); return true; } catch (error) { globalThis.toastr?.error?.(error.message, 'Закулисье'); return false; }
     },
@@ -8757,7 +8604,8 @@ ${replyText}` });
     character: shelfTags('characters', updateLibraryCharacter, card => (card.persona ? 'persona' : 'character')),
     location: shelfTags('locations', updateLocation),
     item: shelfTags('items', updateLibraryItem),
-    wardrobe: wardrobeTagged('cards', updateCard, card => card.category),
+    // one list for the whole wardrobe: a tag made for a dress is offered for shoes too
+    wardrobe: wardrobeTagged('cards', updateCard),
     look: wardrobeTagged('looks', updateLook),
     song: {
       cards: () => normalizeSongs(settings.songLibrary).songs,
@@ -8949,7 +8797,8 @@ ${replyText}` });
   movePersonaPrivateToCards();
   moveItemsToWardrobe();
   cleanUnseenDescriptions();
-  addBontenSections();
+  mendPlates();
+  settleCardSections();
   answerOldBonds();
   tidyAliasesOnce();
   refreshPrompt();

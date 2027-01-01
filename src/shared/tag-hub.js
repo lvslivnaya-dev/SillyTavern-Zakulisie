@@ -31,11 +31,15 @@ const cardsOf = kind => {
 const groupOfCard = (kind, card) => String(stores[kind]?.group?.(card) ?? '');
 const inGroup = (kind, group) => cardsOf(kind).filter(card => groupOfCard(kind, card) === group);
 const scope = (kind, group) => `${kind}|${group}`;
-const created = (kind, group) => cleanTags(lists.read()?.[scope(kind, group)], TAG_LIMITS.list);
+/** A kind that is one list takes in whatever was once kept for its subcategories. */
+const keysOf = (kind, group) => (stores[kind]?.group ? [scope(kind, group)]
+  : Object.keys(lists.read() ?? {}).filter(key => key.startsWith(`${kind}|`)));
+const created = (kind, group) => cleanTags(keysOf(kind, group).flatMap(key => lists.read()?.[key] ?? []), TAG_LIMITS.list);
 
 function keep(kind, group, tags) {
   const next = { ...(lists.read() ?? {}) };
   const list = cleanTags(tags, TAG_LIMITS.list);
+  for (const key of keysOf(kind, group)) delete next[key];
   if (list.length) next[scope(kind, group)] = list;
   else delete next[scope(kind, group)];
   lists.write(next);

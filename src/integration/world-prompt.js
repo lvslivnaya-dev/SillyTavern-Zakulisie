@@ -7,7 +7,7 @@
  *   time → place → outfits → important things → conditions → features of the place
  *   → ordinary things → the library description of the place → of the things.
  */
-import { HEAT_RULE, STAGE_RULE, activeConditions, currentLocation, dressLine, heatLine, isDead, locationPath, presentIds, stageLine, weatherLine } from '../core/index.js';
+import { HEAT_RULE, activeConditions, currentLocation, dressLine, heatLine, isDead, locationPath, presentIds, weatherLine } from '../core/index.js';
 import { conditionUntil } from '../core/state-view.js';
 import { freshMakeovers, makeoverText } from '../core/makeover.js';
 import { effectiveLocation } from './location-links.js';
@@ -67,7 +67,6 @@ function rulesFor(lines) {
   let rules = RULES;
   if (lines.some(line => line.weather)) rules += `\n${WEATHER_RULE}`;
   if (lines.some(line => line.heat)) rules += `\n${HEAT_RULE}`;
-  if (lines.some(line => line.stage)) rules += `\n${STAGE_RULE}`;
   if (lines.some(line => line.hair)) rules += `\n${HAIR_RULE}`;
   if (lines.some(line => line.states)) rules += `\n${STATES_RULE}`;
   return rules;
@@ -114,8 +113,6 @@ export function sceneLines(state, { library = null, reminders = [], wardrobe = n
   if (weather && !clock.flashback) { add(2, weatherLine(weather), { weather: true }); add(2, dressLine(weather), { weather: true }); }
   // How charged the whole scene is (core/heat.js); not while a flashback is told.
   if (!clock.flashback) add(2, heatLine(state.world?.heat), { heat: true });
-  // The stage of an intimate scene (core/intimacy-stage.js): set by the user, so it goes whatever the scene type says now.
-  if (!clock.flashback) add(1, stageLine(state.world?.intimacy), { stage: true });
   const card = currentLocation(state);
   let place = card ? effectiveLocation(card, library) : null;
   const path = card ? locationPath(state, card.id) : [];

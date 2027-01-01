@@ -21,7 +21,6 @@ export const NAV_GROUPS = Object.freeze([
     ['wardrobe', 'Гардероб', 'shirt'],
     ['calendar', 'Календарь', 'calendar'],
     ['quests', 'Квесты', 'flag'],
-    ['dice', 'Кубик', 'dice'],
     ['names', 'Имена', 'tag'],
     ['songs', 'Песни', 'music'],
     ['player', 'Плеер', 'play'],
@@ -74,7 +73,7 @@ export const WINDOWS = Object.freeze([
  * Pages that moved out of the Studio into the settings window of the tavern («Закулисье» on the top bar): Studio tab -> tab of that window.
  * The Studio does not show them any more: a link to one opens the settings window on the right tab (options.onMoved).
  */
-export const MOVED_TABS = Object.freeze({ names: 'k-names', journal: 'k-journal', leaks: 'k-checks', dice: 'k-dice', settings: 'k-modules' });
+export const MOVED_TABS = Object.freeze({ names: 'k-names', journal: 'k-journal', leaks: 'k-checks', settings: 'k-modules' });
 /** Sections of the old settings page -> tab of the settings window of the tavern. */
 export const MOVED_SECTIONS = Object.freeze({ modules: 'k-modules', behaviour: 'k-modules', relations: 'k-modules', scene: 'k-modules', chronicle: 'k-modules', loregate: 'k-modules', encyclopedia: 'k-modules', diagnostics: 'k-diagnostics', layout: 'k-layout', models: 'k-models', prompt: 'k-prompt', data: 'k-data' });
 

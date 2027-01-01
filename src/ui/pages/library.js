@@ -4,7 +4,7 @@ import { button, characterId, characterName, downloadJson, element, infoDot } fr
 import { libraryFocus, wardrobeFocus } from '../wardrobe-focus.js';
 import { icon } from '../icons.js';
 import { reflistPrompt } from '../../core/reflist-prompt.js';
-import { cardIsEnglish, cardRussianSections, looksParts, textIsRussian, AU_FIELDS, CARD_SECTION_KINDS, CARD_WHEN, auIsEmpty, auPrompt, auSummary, folderAu, normalizeAu, sameAu, KEY_REGEX_MODES, tidyAlias, WARDROBE_CATEGORIES, WARDROBE_GENDERS, WARDROBE_SHELVES, cardLabel, folderPath, personalPieces, folderWithDescendants, keyFromRegex, keyToRegex, listExport, selectFromExport, makeSection, normalizeAlias, searchLibraryCharacters, searchLibraryItems, searchLocations, splitKeys } from '../../core/index.js';
+import { cardIsEnglish, cardRussianSections, looksParts, textIsRussian, AU_FIELDS, CARD_SECTION_KINDS, CARD_WHEN, isRequiredSection, auIsEmpty, auPrompt, auSummary, folderAu, normalizeAu, sameAu, KEY_REGEX_MODES, tidyAlias, WARDROBE_CATEGORIES, WARDROBE_GENDERS, WARDROBE_SHELVES, cardLabel, folderPath, personalPieces, folderWithDescendants, keyFromRegex, keyToRegex, listExport, selectFromExport, makeSection, normalizeAlias, searchLibraryCharacters, searchLibraryItems, searchLocations, splitKeys } from '../../core/index.js';
 import { GATE_SECTIONS, GATE_WHEN } from '../../integration/lore-gate.js';
 import { fileToDataUrl, imageUrl } from '../../integration/wardrobe-images.js';
 import { needsSplit } from '../../core/skills-split.js';
@@ -1853,6 +1853,14 @@ const BASICS = 'basics';
     setTimeout(fitText, 0);
     text.addEventListener('input', () => { section.text = text.value; showCount(); fitText(); hideSplit(); });
 
+    // Under the text: its Russian original, for the author only (a translation puts it here by itself; it is never sent to a model)
+    s.ruOpen ??= new Set();
+    const ruText = element('textarea', { rows: 7, value: section.ru ?? '', 'aria-label': `Русский текст раздела ${section.title}`, placeholder: 'Русский оригинал этого раздела. Модели он не уходит: он нужен тебе, чтобы читать и править по-русски. Перевод на английский кладёт сюда русский текст сам.' });
+    ruText.addEventListener('input', () => { if (ruText.value.trim()) section.ru = ruText.value; else delete section.ru; });
+    const ruBox = element('details', { className: 'ku-ru' }, [element('summary', { text: section.ru?.trim() ? 'Русский текст' : 'Русский текст (пусто)' }), ruText]);
+    ruBox.open = s.ruOpen.has(section.id);
+    ruBox.addEventListener('toggle', () => { if (ruBox.open) s.ruOpen.add(section.id); else s.ruOpen.delete(section.id); });
+
     // Select a piece of the text: a plaque «Создать раздел» appears; the piece moves into a new section and goes out of this one.
     const textWrap = element('div', { className: 'ku-textwrap' });
     const splitPlaque = element('div', { className: 'ku-splitplaque', hidden: true, role: 'status' });
@@ -2003,6 +2011,8 @@ const BASICS = 'basics';
 
     const drop = Object.assign(button('Убрать раздел', 'btn small danger', () => { draft.sections.splice(position, 1); render(); }, personaMode && ['visual', 'voice', 'private'].includes(section.kind) ? 'Внешность, голос и скрытый характер обязательны у карточки персоны' : 'Убрать раздел'),
       { disabled: (personaMode && ['visual', 'voice', 'private'].includes(section.kind)) || Boolean(gallery && draft.sections.some(isBond)) });
+    // the required sections of a character card stay for good: there is nothing to press
+    drop.hidden = !personaMode && isRequiredSection(section);
     // The head of the pane: the writing by the model, folded away (closed when the card is opened), and «Убрать раздел».
     const head = bar => {
       const fold = bar ? element('details', { className: 'ku-gfold' }, [element('summary', { text: '✨ Написать или исправить с моделью' }), bar]) : null;
@@ -2053,7 +2063,7 @@ const BASICS = 'basics';
       ...(trimmedNote ? [trimmedNote] : []),
       withLooks(element('div', { className: 'ku-fld' }, [element('div', { className: 'ku-ctitlerow' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-text', text: section.kind === 'skills' ? 'Боевые навыки' : 'Текст раздела' }), ...(chip ? [chip] : []),
         ...(section.kind === 'voice' ? [button('Заготовка досье голоса', 'btn small', () => { const template = ['Манера речи: темп, громкость, длина фраз, любимые обороты', 'Фирменные фразы: ', 'Ласковые обращения: ', 'Грубости и ругательства: ', 'Как говорит, когда злится: ', 'Как говорит, когда нежничает: ', 'Как говорит, когда смущается: ', 'Привычки в речи (слова-паразиты, междометия, смех): '].join('\n'); section.text = section.text?.trim() ? `${section.text.trim()}\n\n${template}` : template; render(); }, 'Вставляет в текст раздела готовые строки для голоса героя (манера, фирменные фразы, обращения, грубости, речь в гневе, нежности и смущении). Остаётся заполнить.')] : []),
-      ]), ...(translateRow ? [translateRow] : []), textWrap, count])),
+      ]), ...(translateRow ? [translateRow] : []), textWrap, count, ...(entry ? [ruBox] : [])])),
       ...(personaMode ? [] : [whenBox]),
       ...(personaMode ? [element('p', { className: 'ku-hint', text: 'Разделы персоны уходят модели всегда: ни правил отправки, ни ключевых слов тут не нужно.' })] : []),
       ...(personaMode || !byKeys ? [] : [element('div', { className: 'ku-fld' }, [element('label', { className: 'ku-clabel', htmlFor: 'ku-card-keys', text: 'Ключевые слова' }), keys, regexRow, ...(suggestRow ? [suggestRow] : []), element('p', { className: 'ku-hint', text: byKeys ? 'Раздел попадёт в запрос, только если одно из этих слов встретится в вашем последнем посте или в предыдущем ответе. Каждое слово с новой строки (или через запятую). Без слов такой раздел не уйдёт никогда. Обычное слово находится и внутри других слов («байк» найдёт и «байкер»); «Надеть регекс» делает поиск точнее: только слово с окончаниями, только целиком или любое начинающееся так. Свой регекс можно писать вручную: /байк(а|у)?/i.' : 'Поле работает, когда правило раздела — «по ключевым словам». Сейчас у раздела другое правило, слова не нужны: выберите «Своё правило» → «по ключевым словам» выше.' })])]),

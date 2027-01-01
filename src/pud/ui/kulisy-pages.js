@@ -18,7 +18,6 @@ export const KULISY_PAGES = [
   { id: 'k-models', title: 'Вспомогательное соединение', icon: 'plug', spec: { tab: 'settings', section: 'models', sections: ['models'] } },
   { id: 'k-prompt', title: 'Что получает модель', icon: 'doc', spec: { tab: 'settings', section: 'prompt', sections: ['prompt'] } },
   { id: 'k-data', title: 'Данные', icon: 'archive', spec: { tab: 'settings', section: 'data', sections: ['data'] } },
-  { id: 'k-dice', title: 'Кубик', icon: 'swap', spec: { tab: 'dice' } },
   { id: 'k-layout', title: 'Расположение', icon: 'gallery', spec: { tab: 'settings', section: 'layout', sections: ['layout'] } },
 ];
 

@@ -7,7 +7,8 @@
  *   lang   — 'en' once the card was translated into English (absent = as written, Russian);
  *   source — { path, hash, stale? } where the card came from: a note of the Obsidian folder (path inside it; hash of what was
  *            read; stale — the note has changed since). The note stays the Russian original, the card holds the working copy.
- * section = { id, kind, title, text, when?, keys[]?, off?, about? }
+ * section = { id, kind, title, text, ru?, when?, keys[]?, off?, about? }
+ *   ru     — the Russian original of a translated section: for the author only, it never goes to a model (a translation keeps it, the author may edit it)
  *   about — only for «relationships»: the id of the card this text is about (a plate of the gallery, integration/card-bonds.js)
  *   off    — switched off by hand: the text stays on the card, but is never sent to a model
  *   text   — the section; ONE text per section, so the card never holds two languages at once
@@ -141,6 +142,7 @@ export function makeSection(raw = {}, { id } = {}) {
     id: String(id ?? raw?.id ?? '') || uniqueId('sec'),
     kind, title,
     text: cleanProse(raw?.text, CARD_LIMITS.text),
+    ...(cleanProse(raw?.ru, CARD_LIMITS.text).trim() ? { ru: cleanProse(raw?.ru, CARD_LIMITS.text) } : {}),
     ...(when ? { when } : {}),
     ...(keys.length ? { keys } : {}),
     ...(raw?.off === true ? { off: true } : {}),
@@ -175,6 +177,57 @@ export function withMissingSections(sections) {
     result.splice(at < 0 ? result.length : at, 0, makeSection(wanted));
   });
   return result;
+}
+
+/** The sections every character card always has, in the order they stand in. Personas have their own set. */
+const REQUIRED_SECTIONS = Object.freeze([
+  ['Базовая информация', item => item.kind === 'basic'],
+  ['Внешность', item => item.kind === 'visual'],
+  ['Голос', item => item.kind === 'voice'],
+  ['Публичная информация', item => /публичн|репутац|public/i.test(item.title)],
+  ['Навыки', item => item.kind === 'skills'],
+  ['Бытовые навыки', item => item.kind === 'daily'],
+  ['Биография', item => /биограф|biograph/i.test(item.title)],
+  ['Отношения', item => item.kind === 'relationships' && !item.about],
+  ['Характер и психология', item => item.kind === 'character'],
+]);
+
+/** One of them: it cannot be taken off a character card (only emptied). */
+export const isRequiredSection = section => !section?.about && REQUIRED_SECTIONS.some(([, is]) => is(section));
+
+/** The required ones first and in order (a missing one comes back empty), the plates after «Отношения», everything else after them as it stood. */
+export function fixedSections(sections) {
+  const left = [...(sections ?? [])];
+  const take = is => {
+    const found = left.filter(is);
+    for (const item of found) left.splice(left.indexOf(item), 1);
+    return found;
+  };
+  const result = [];
+  for (const [title, is] of REQUIRED_SECTIONS) {
+    const own = take(is);
+    result.push(...(own.length ? own : [makeSection(TEMPLATE_SECTIONS.find(item => item.title === title))]));
+    if (title === 'Отношения') result.push(...take(item => Boolean(item.about)));
+  }
+  return [...result, ...left];
+}
+
+/** The library with every character card shaped so; the same object when nothing had to change. */
+export function keepCardSections(library) {
+  if (!library?.characters?.length) return library;
+  const folders = new Map((library.folders ?? []).map(folder => [folder.id, folder]));
+  const persona = card => card.persona || (card.sections ?? []).some(section => section.kind === 'private') || /персон/i.test(folders.get(card.folderId)?.name ?? '');
+  let changed = false;
+  const characters = library.characters.map(card => {
+    if (persona(card)) return card;
+    const sections = fixedSections(card.sections);
+    // never past the limit: the tail of a full card would be cut off on the next save
+    if (sections.length > CARD_LIMITS.sections) return card;
+    if (sections.length === card.sections?.length && sections.every((section, index) => section === card.sections[index])) return card;
+    changed = true;
+    return { ...card, sections };
+  });
+  return changed ? { ...library, characters } : library;
 }
 
 /** Repair a stored list of sections: unknown kinds become «other», ids stay unique, the count is capped. */

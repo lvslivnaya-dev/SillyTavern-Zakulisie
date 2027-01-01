@@ -27,27 +27,45 @@ const IDS = { places: 'place', items: 'thing', characters: 'card' };
 const LABELS = { places: 'Локации', items: 'Вещи', characters: 'Карточки' };
 
 /**
+ * A section with its translation put in. The Russian text it had is kept as its original (`ru`: for the author, never sent to a model);
+ * an original written earlier stays, it is not overwritten by a later pass.
+ */
+export const withRussianKept = (section, translated) => {
+  const english = translated.get(section.id);
+  if (english === undefined) return section;
+  return { ...section, text: english, ...(!section.ru?.trim() && textIsRussian(section.text) ? { ru: section.text } : {}) };
+};
+
+/**
  * The people of the worlds (folders, cards of characters and personas, bonds), repaired once per session and cached.
  * `backing` ({ read() → the saved library or null, write(library) }): where it lives. The encyclopedia's own file (worlds-store.js) in the
  * tavern; without it, `settings().locationLibrary` (the old place; the tests use it).
  */
-export function createLocationLibraryStore({ settings, save, onChange, backing = null }) {
+export function createLocationLibraryStore({ settings, save, onChange, backing = null, shape = library => library }) {
   let cache = null;
+  let unsaved = false;
   return {
     get() {
       if (!cache) {
-        try { cache = normalizeLibrary(backing ? backing.read() : settings().locationLibrary); }
+        try {
+          const stored = normalizeLibrary(backing ? backing.read() : settings().locationLibrary);
+          cache = shape(stored);
+          unsaved = cache !== stored;
+        }
         catch (error) { console.error('[Kulisy] Location library could not be read; starting empty.', error); cache = emptyLibrary(); }
       }
       return cache;
     },
     set(next) {
-      cache = normalizeLibrary(next);
+      cache = shape(normalizeLibrary(next));
+      unsaved = false;
       if (backing) backing.write(cache);
       else { settings().locationLibrary = cache; save(); }
       try { onChange?.(); } catch (error) { console.error('[Kulisy] Library change listener failed.', error); }
       return cache;
     },
+    /** What `shape` added on reading is written down (nothing to add: nothing is written). */
+    settle() { this.get(); if (unsaved) this.set(cache); return !unsaved; },
   };
 }
 
@@ -575,7 +593,7 @@ export function createLibraryCallbacks(deps) {
         || looksParts(now).some(part => sent.find(item => item.id === part.id)?.text !== part.text)
         || (now.records ?? []).some(record => sent.find(item => item.id === `record:${record.id}`)?.text !== record.text)) throw new Error('Карточка изменилась во время перевода — запустите перевод ещё раз.');
       library.set(updateLibraryCharacter(library.get(), cardId, {
-        sections: now.sections.map(section => ({ ...section, text: translated.get(section.id) ?? section.text })),
+        sections: now.sections.map(section => withRussianKept(section, translated)),
         ...(now.records?.length ? { records: now.records.map(record => ({ ...record, text: translated.get(`record:${record.id}`) ?? record.text })) } : {}),
         ...(now.looks ? { looks: withLooksTexts(now.looks, translated) } : {}),
         lang: 'en',
@@ -616,7 +634,7 @@ export function createLibraryCallbacks(deps) {
       if (!now || now.sections.some(section => sent.some(item => item.id === section.id && item.text !== section.text))
         || looksParts(now).some(part => sent.some(item => item.id === part.id && item.text !== part.text))
         || (now.records ?? []).some(record => sent.some(item => item.id === `record:${record.id}` && item.text !== record.text))) throw new Error('Раздел изменился во время перевода — запустите перевод ещё раз.');
-      const sections = now.sections.map(section => ({ ...section, text: translated.get(section.id) ?? section.text }));
+      const sections = now.sections.map(section => withRussianKept(section, translated));
       const looks = now.looks ? withLooksTexts(now.looks, translated) : null;
       library.set(updateLibraryCharacter(library.get(), cardId, {
         sections,

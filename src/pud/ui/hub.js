@@ -35,7 +35,7 @@ export const HUB_GROUPS = [
 /** Блок «Родные настройки»: то, что есть в самой таверне (порядок — как здесь). */
 export const NATIVE_TABS = ['ai', 'api', 'format', 'user', 'wi', 'wand'];
 /** Блок «Сливовые приблуды»: всё своё от Закулисья. Неизвестные вкладки попадают сюда же, в конец. */
-export const SLIVA_TABS = ['assistants', 'chips', 'prompts', 'mpresets', 'repeats', 'k-names', 'k-modules', 'k-journal', 'k-diagnostics', 'k-checks', 'k-models', 'k-prompt', 'k-data', 'k-dice', 'relgraph', 'threads', 'peek'];
+export const SLIVA_TABS = ['assistants', 'chips', 'prompts', 'mpresets', 'repeats', 'k-names', 'k-modules', 'k-journal', 'k-diagnostics', 'k-checks', 'k-models', 'k-prompt', 'k-data', 'relgraph', 'threads', 'peek'];
 /** Блок «Визуал»: идёт после своих приблуд и перед ссылками. */
 export const VISUAL_TABS = ['vpresets', 'skins', 'bg', 'palette', 'icons', 'ornament', 'k-layout'];
 

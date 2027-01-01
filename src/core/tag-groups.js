@@ -3,6 +3,7 @@
  * Only the way the filter is drawn: nothing is written on the cards, an unknown tag simply goes to the last shelf.
  */
 import { tagKey } from './tags.js';
+import { TAG_GROUPS } from './wardrobe-tags.js';
 
 /** The shelves in the order they stand. `words` are listed in the order they are read in (small → huge). */
 const SHELVES = [
@@ -16,6 +17,7 @@ const SHELVES = [
   ['mana', 'Мана и магия', 'мана, без магии, поглощает ману, впитывает ману, отдаёт ману, копит ману, чует ману, дурная мана, взрыв маны, подпитка дара, глушит дар, сосуд маны'],
   ['use', 'Польза', 'еда, напиток, пряность, мясо, молоко, яйца, икра, мёд, шерсть, тёплый пух, шкуры, воск, чернила, перламутр, жемчужина, лекарство, лекарственный, лечебный, жаропонижающее, обезболивающее, от ожогов, зелья, любовные зелья, краска, древесина, волокно, плетение, топливо, масло, смола, кровля, утеплитель, набивка, фитили, веники, листья-посуда, дубление кож, удобрение, корм, корм скота, корм пчёл, корм рыбе, культурное, огородное, ранний урожай, долго хранится, даёт воду, украшение, духи, благовония, оберег, обряды, святыня, любимец, ездовой, вьючный, тягловый, боевой, сторож, дозорный, ловчий, вестник, проводник, крысолов, садовник, светильник, живая изгородь, живая ограда, крепит почву, чистит металл, линзы, полезный'],
   ['habitat', 'Где обитает', 'везде, лес, джунгли, луга, степь, поля, пастбища, пустыня, оазис, пустоши, горы, предгорья, скалы, склоны, пещеры, гроты, разломы, вулкан, снега, север, болото, сырые места, река, озеро, пруд, пресная вода, горячие ключи, тёплые ключи, берег, мелководье, море, риф, глубины, острова, тёплые воды, тёплые края, сад, на деревьях'],
+  ...TAG_GROUPS.map(item => [`w-${item.id}`, item.title, item.tags.join(', ')]),
   ['names', 'Земли, народы и названия', ''],
   ['other', 'Умения и особенности', ''],
 ];
@@ -52,5 +54,8 @@ export function groupTags(entries) {
 
 /** Shelves are worth drawing: many tags, and they speak of several known things (a world's records, not a dozen own tags). */
 export function worthShelving(tags) {
-  return tags.length >= 20 && new Set(tags.map(shelfOf).filter(id => NAMED.has(id))).size >= 3;
+  const shelves = tags.map(shelfOf);
+  // the categories of the wardrobe stand on their shelves as soon as there are a few of them
+  if (tags.length >= 8 && new Set(shelves.filter(id => id.startsWith('w-'))).size >= 2) return true;
+  return tags.length >= 20 && new Set(shelves.filter(id => NAMED.has(id))).size >= 3;
 }

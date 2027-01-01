@@ -9,10 +9,12 @@
  *
  * Pure: no DOM, no SillyTavern. The file itself is read and rewritten by exchange.js.
  */
+import { cardByName } from './card-bonds.js';
 import { addWorld, archiveEntries, updateWorld } from '../core/worlds.js';
 import { moveToWorld } from '../core/world-cards.js';
 import { addLibraryCharacter, cleanCardAliases, updateLibraryCharacter } from '../core/location-library.js';
-import { sectionsFromParts } from '../core/character-cards.js';
+import { bodyFields } from '../core/intim.js';
+import { isRequiredSection, sectionsFromParts } from '../core/character-cards.js';
 import { applySync, compareNotes } from './worlds-sync.js';
 import { draftFromPersonaNote, draftFromQuestionnaire } from './character-import.js';
 import { parseNote } from './worlds-import.js';
@@ -48,6 +50,13 @@ function personOf(draft, world, systems, path, problems) {
       if (birthday) Object.assign(out, { birthday, birthCalendar: system?.id ?? '', birthdayShown: birthdayWords(birthday, system) });
       else problems.push({ path, reason: `день рождения «${draft.birthdayText}» не день календаря ${system ? `«${system.name}»` : 'земного'}: поле пропущено` });
     }
+  }
+  if (draft.bodyText) {
+    const body = bodyFields(draft.bodyText);
+    for (const [key, word] of [['age', 'возраст'], ['height', 'рост'], ['weight', 'вес']]) {
+      if (draft.bodyText[key] && !body[key]) problems.push({ path, reason: `${word} «${draft.bodyText[key]}» не число (рост в сантиметрах, вес в килограммах): поле пропущено` });
+    }
+    if (Object.keys(body).length) out.body = body;
   }
   if (draft.formsText?.length) out.words = readForms(draft.formsText, path, problems);
   return out;
@@ -133,8 +142,17 @@ function placeOf(file) {
 
 const GENDER_WORDS = { male: 'мужской', female: 'женский' };
 
+/** «### Отношения: Дракен» of a note is the plate about that card (integration/card-bonds.js), not a general section. */
+function tiedPlates(sections, people) {
+  return sections.map(section => {
+    const name = /^отношения\s*:\s*(.+)$/i.exec(section.title)?.[1];
+    const other = name && cardByName(name, people);
+    return other ? { ...section, kind: 'relationships', about: other.id } : section;
+  });
+}
+
 /** What differs between a questionnaire and a card of the library: new nicknames, new and changed sections. */
-function cardChanges(card, draft) {
+function cardChanges(card, draft, people = []) {
   const changes = [];
   const push = change => changes.push({ id: `${card.id}:${changes.length}`, ...change });
   const known = new Set([card.name, ...(card.aliases ?? [])].map(norm));
@@ -144,6 +162,15 @@ function cardChanges(card, draft) {
   if (draft.person?.birthday && (draft.person.birthday !== (card.birthday ?? '') || draft.person.birthCalendar !== (card.birthCalendar ?? ''))) {
     push({ kind: 'birthday', title: 'День рождения', before: card.birthday ?? '', after: draft.person.birthdayShown, value: { birthday: draft.person.birthday, birthCalendar: draft.person.birthCalendar } });
   }
+  const body = draft.person?.body;
+  const bodyNow = bodyFields(card);
+  const bodyChanged = body ? Object.keys(body).filter(key => body[key] !== bodyNow[key]) : [];
+  if (bodyChanged.length) {
+    const word = { age: 'возраст', height: 'рост', weight: 'вес' };
+    const unit = { age: '', height: ' см', weight: ' кг' };
+    const show = values => bodyChanged.map(key => `${word[key]} ${values[key] ? `${values[key]}${unit[key]}` : '—'}`).join(', ');
+    push({ kind: 'body', title: 'Возраст, рост, вес', before: show(bodyNow), after: show(body), value: Object.fromEntries(bodyChanged.map(key => [key, body[key]])) });
+  }
   if (fresh.length) push({ kind: 'aliases', title: 'Другие названия', before: (card.aliases ?? []).join(', '), after: [...card.aliases, ...fresh].join(', '), value: [...card.aliases, ...fresh] });
   const stored = new Map((card.words ?? []).map(item => [norm(item.word), item]));
   const forms = (draft.person?.words ?? []).filter(item => !sameForms(item, stored.get(norm(item.word))));
@@ -152,9 +179,9 @@ function cardChanges(card, draft) {
   }
   for (const title of draft.dropSections ?? []) {
     const own = card.sections.find(item => norm(item.title) === norm(title));
-    if (own) push({ kind: 'section-remove', title: own.title, before: own.text, after: 'раздел удаляется', value: own.title });
+    if (own && (card.persona || !isRequiredSection(own))) push({ kind: 'section-remove', title: own.title, before: own.text, after: 'раздел удаляется', value: own.title });
   }
-  for (const section of sectionsFromParts(draft.sections)) {
+  for (const section of tiedPlates(sectionsFromParts(draft.sections), people.filter(other => other.id !== card.id))) {
     const own = card.sections.find(item => norm(item.title) === norm(section.title));
     if (!own || !flat(own.text)) push({ kind: 'section-add', title: section.title, before: '', after: section.text, value: section });
     else if (flat(own.text) !== flat(section.text)) push({ kind: 'section', title: section.title, before: own.text, after: section.text, value: section });
@@ -281,14 +308,14 @@ export function runInbox(data, library, files, { calendars = [] } = {}) {
       }
       if (!card) {
         try {
-          books = addLibraryCharacter(books, { name: draft.name, aliases: cleanCardAliases(draft.aliases, { latin: false }), sections: sectionsFromParts(draft.sections), worldId: world.id, ...(draft.raceId ? { raceId: draft.raceId } : {}), gender: draft.person.gender, birthday: draft.person.birthday, birthCalendar: draft.person.birthCalendar, ...(draft.person.words?.length ? { words: draft.person.words } : {}), ...(persona ? { persona: true } : {}) }).library;
+          books = addLibraryCharacter(books, { name: draft.name, aliases: cleanCardAliases(draft.aliases, { latin: false }), sections: sectionsFromParts(draft.sections), worldId: world.id, ...(draft.raceId ? { raceId: draft.raceId } : {}), gender: draft.person.gender, birthday: draft.person.birthday, birthCalendar: draft.person.birthCalendar, ...(draft.person.body ?? {}), ...(draft.person.words?.length ? { words: draft.person.words } : {}), ...(persona ? { persona: true } : {}) }).library;
           added.push({ world: world.name, name: draft.name, persona });
           done.push(file);
         } catch (error) { problems.push({ path: file.path, reason: error?.message ?? String(error) }); done.push(file); }
         continue;
       }
       draft.raceBefore = out.entries.find(entry => entry.id === card.raceId)?.name ?? '';
-      const changes = cardChanges(card, draft);
+      const changes = cardChanges(card, draft, (books.characters ?? []).filter(other => other.worldId === card.worldId));
       if (changes.length) pending.push({ path: file.path, text: file.text, kind: 'card', world: world.name, worldId: world.id, name: card.name, persona, cardId: card.id, changes });
       else done.push(file);
     }
@@ -354,6 +381,7 @@ export function applyPending(data, library, pending, changeIds, { calendars = []
         else if (change.kind === 'race') books = updateLibraryCharacter(books, card.id, { raceId: change.value });
         else if (change.kind === 'gender') books = updateLibraryCharacter(books, card.id, { gender: change.value });
         else if (change.kind === 'birthday') books = updateLibraryCharacter(books, card.id, change.value);
+        else if (change.kind === 'body') books = updateLibraryCharacter(books, card.id, change.value);
         else if (change.kind === 'archive') books = moveToWorld(books, [card.id], '');
         else if (change.kind === 'section-remove') books = updateLibraryCharacter(books, card.id, { sections: card.sections.filter(section => norm(section.title) !== norm(change.value)) });
         else if (change.kind === 'words') {

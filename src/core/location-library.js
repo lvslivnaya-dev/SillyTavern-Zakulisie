@@ -25,7 +25,7 @@
  *
  * Every function returns a new library and never mutates its input.
  */
-import { bodyFields, cleanOrientation } from './intim.js';
+import { bodyFields, cleanIntim, cleanOrientation } from './intim.js';
 import { cleanTags, tagged } from './tags.js';
 import { addBond, cleanBonds } from './bond-records.js';
 import { uniqueId } from './ids.js';
@@ -307,6 +307,7 @@ function characterEntry(id, folderId, name, raw) {
     ...birthdayFields(raw?.birthday, raw?.birthCalendar),
     ...bodyFields(raw),
     ...(cleanOrientation(raw?.orientation) ? { orientation: cleanOrientation(raw.orientation) } : {}),
+    ...(cleanIntim(raw?.intim) ? { intim: cleanIntim(raw.intim) } : {}),
     // the record of «Народы и расы» of the card's world
     ...(cleanText(raw?.raceId, 80) ? { raceId: cleanText(raw.raceId, 80) } : {}),
     ...(raw?.persona !== true && cleanNarrators(raw?.narrators).length ? { narrators: cleanNarrators(raw.narrators) } : {}),
@@ -630,6 +631,7 @@ function applyCharacterFields(next, card, fields) {
     Object.assign(card, body);
   }
   if (fields.orientation !== undefined) { const orientation = cleanOrientation(fields.orientation); if (orientation) card.orientation = orientation; else delete card.orientation; }
+  if (fields.intim !== undefined) { const intim = cleanIntim(fields.intim); if (intim) card.intim = intim; else delete card.intim; }
   if (fields.gender !== undefined) { if (fields.gender === 'male' || fields.gender === 'female') card.gender = fields.gender; else delete card.gender; }
   if (fields.raceId !== undefined) { const raceId = cleanText(fields.raceId, 80); if (raceId) card.raceId = raceId; else delete card.raceId; }
   if (fields.lang !== undefined) { if (fields.lang === 'en') card.lang = 'en'; else delete card.lang; }

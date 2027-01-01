@@ -62,6 +62,9 @@ export function importState(source) {
   // States saved before the scene module have no world yet.
   state.world ??= emptyWorld();
   if (state.baseline && typeof state.baseline === 'object') state.baseline.world ??= emptyWorld();
+  // The closeness die was removed: chats saved with its stage must still open, not be replaced by an empty state.
+  delete state.world.intimacy;
+  if (state.baseline?.world) delete state.baseline.world.intimacy;
   const result = validateState(state);
   if (!result.valid) throw new TypeError(`Invalid relationship state: ${result.errors.join('; ')}`);
   validateReplay(state);

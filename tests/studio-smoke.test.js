@@ -989,49 +989,6 @@ test('names page: folders hold names, switch as a whole, and the ticked ones are
   } finally { studio?.destroy(); }
 });
 
-test('dice page: groups with their options, switching, hiding and adding your own', async () => {
-  const calls = [];
-  const snapshot = {
-    ...sampleState(),
-    dice: { avoidRepeat: true, historyCount: 2, groups: [
-      { id: 'pace', label: 'Темп', icon: '🕰', off: false, options: [{ id: 'tender', text: 'нежно', hidden: false }, { id: 'rough', text: 'грубо', hidden: true }, { id: 'c1', text: 'под дождём', hidden: false, custom: true }] },
-      { id: 'mood', label: 'Настроение', icon: '🎭', off: true, options: [{ id: 'shy', text: 'смущённо', hidden: false }] },
-    ] },
-  };
-  let studio;
-  const errors = captureErrors(() => {
-    studio = createRelationshipStudio({ store: { getSnapshot: () => snapshot }, open: true, layout: { mode: 'window', tab: 'dice' }, callbacks: {
-      onDiceSettings: payload => { calls.push(payload.patch); return Promise.resolve(); },
-    } });
-  });
-  try {
-    assert.deepEqual(errors, [], errors.join('\n'));
-    const root = studio.element.shadowRoot;
-    assert.match(root.textContent, /персона никогда не ведёт/);
-    assert.equal(root.querySelectorAll('.ku-dice-group').length, 2);
-    assert.ok(root.querySelectorAll('.ku-dice-group')[1].classList.contains('off'));
-    assert.ok(root.querySelector('.ku-dice-option.off'), 'a hidden option looks struck out');
-    const groups = [...root.querySelectorAll('.ku-dice-group')];
-    // Hide an option.
-    groups[0].querySelectorAll('.ku-dice-option input')[0].click();
-    assert.deepEqual(calls.at(-1), { group: 'pace', option: 'tender', hidden: true });
-    // Switch a group.
-    groups[1].querySelector('.ku-dice-head input').click();
-    assert.deepEqual(calls.at(-1), { group: 'mood', off: false });
-    // Add your own.
-    const input = groups[0].querySelector('.row input');
-    input.value = 'в тишине';
-    input.dispatchEvent(new window.Event('input'));
-    [...groups[0].querySelectorAll('button')].find(item => item.textContent === 'Добавить').click();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(calls.at(-1), { group: 'pace', addCustom: 'в тишине' });
-    // Remove an own one; forget the history.
-    groups[0].querySelector('.ku-dice-option button').click();
-    assert.deepEqual(calls.at(-1), { group: 'pace', removeCustom: 'c1' });
-    [...root.querySelectorAll('button')].find(item => /Забыть прошлые броски \(2\)/.test(item.textContent)).click();
-    assert.deepEqual(calls.at(-1), { clearHistory: true });
-  } finally { studio?.destroy(); }
-});
 
 test('own calendar: the grid follows its weekdays and months, dates are typed as day / month / year', async () => {
   const { normalizeSystem } = await import('../src/core/calendar-system.js');
@@ -1274,11 +1231,10 @@ test('the old settings window is gone: its pages are embedded pages, a link to o
     const items = [...root.querySelectorAll('.nav button .nav-label')].map(node => node.textContent);
     assert.ok(!items.includes('Имена') && !items.includes('Настройки') && !items.includes('Кубик'), 'no pages of the old window in the menu');
     assert.ok(!items.includes('Лорбуки') && items.includes('Настройка чата'), 'the lorebooks went to the settings, the setup of the chat joined «Сцена»');
-    studio.show('dice');
     studio.show('settings');
     studio.openSettings('models', { focus: 'x' });
     studio.openSettings('scene', {});
-    assert.deepEqual(asked, [['k-dice', {}], ['k-modules', {}], ['k-models', { section: 'models', focus: 'x' }], ['k-modules', { section: 'scene', focus: '' }]]);
+    assert.deepEqual(asked, [['k-modules', {}], ['k-models', { section: 'models', focus: 'x' }], ['k-modules', { section: 'scene', focus: '' }]]);
   } finally { studio?.destroy(); place.remove(); }
 });
 

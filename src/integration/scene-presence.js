@@ -7,6 +7,7 @@
  *   - the scene follows the persona: when she is shown leaving, she and whoever goes along stay on
  *     stage, and those left behind come off it;
  *   - leaving takes the chronicler's quote, and the quote must really be in the text;
+ *   - whoever no reply has named twice running comes off quietly: a passer-by seldom «leaves» in words;
  *   - when the scene moves to another place the new cast is trusted, but those named in the text stay;
  *   - what was set by hand while a reply was waiting to be read is not touched by that reading.
  */
@@ -76,7 +77,7 @@ export function placeChanged(before, after) {
  * so the scene is where she is.
  * → { presentIds, came, left: [{ entityId, quote }], doubts: [IDs the model wanted off without proof] }
  */
-export function decidePresence({ before = [], listed = null, entered = [], left = [], text = '', moved = false, named = new Set(), pins = new Map(), personaId = '', follow = false }) {
+export function decidePresence({ before = [], listed = null, entered = [], left = [], text = '', moved = false, named = new Set(), pins = new Map(), personaId = '', follow = false, quiet = new Set() }) {
   const was = new Set(before);
   const next = new Set([...before, ...(listed ?? []), ...entered]);
   const gone = new Map();
@@ -114,6 +115,14 @@ export function decidePresence({ before = [], listed = null, entered = [], left 
       gone.set(id, '');
     }
   }
+  // Faded out: named neither now nor in the reply before. The last one beside the persona stays (a tête-à-tête goes on as «он»).
+  for (const id of quiet) {
+    if (!was.has(id) || !next.has(id) || id === personaId || entered.includes(id)) continue;
+    if ([...next].filter(other => other !== personaId).length < 2) break;
+    next.delete(id);
+    doubts.delete(id);
+    gone.set(id, '');
+  }
   for (const [id, present] of pins) {
     if (present) next.add(id); else next.delete(id);
     gone.delete(id);
@@ -125,6 +134,21 @@ export function decidePresence({ before = [], listed = null, entered = [], left 
     left: [...gone].map(([entityId, quote]) => ({ entityId, quote })),
     doubts: [...doubts].filter(id => next.has(id)),
   };
+}
+
+/**
+ * Who of the cast has faded out: not named in the text just read nor in the one before. Put on stage by hand stays; so
+ * does one the text could never name (no name written in Cyrillic while the text is Russian).
+ * → Set of IDs.
+ */
+export function fadedOut(state, present, text, textBefore) {
+  if (!String(textBefore ?? '').trim()) return new Set();
+  const named = namedInText(state.entities, `${textBefore}\n${text}`);
+  return new Set(present.filter(id => {
+    const entity = state.entities?.[id];
+    if (!entity || named.has(id) || state.ui?.sceneHand?.[id]?.present === true) return false;
+    return [entity.name, ...(entity.aliases ?? [])].some(name => /\p{Script=Cyrillic}{3}/u.test(String(name ?? '')));
+  }));
 }
 
 /** Hand marks that outweigh the reading of the post `messageIndex`: Map id → present. */
@@ -221,6 +245,16 @@ export function withPlayerPosts(chat, index, replyText) {
   }
   if (!posts.length) return { text: replyText, posts: 0 };
   return { text: [...posts, `${REPLY_HEAD}\n${replyText}`].join('\n\n'), posts: posts.length };
+}
+
+/** The narrator's reply before post `index`, with the player's posts it answered; '' when there is none. */
+export function previousReading(chat, index) {
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const message = chat?.[at];
+    if (!message || message.is_system || message.is_user) continue;
+    return withPlayerPosts(chat, at, String(message.mes ?? '')).text;
+  }
+  return '';
 }
 
 /** The reply that answered the player's post `index`: its number, or -1. */
